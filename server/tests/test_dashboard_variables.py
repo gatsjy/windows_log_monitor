@@ -49,3 +49,18 @@ def test_shipped_dashboards_are_valid():
     for doc in docs.values():
         _validate(doc)
     assert docs["server"]["variables"][0]["key"] == "host"   # 서버 한 대 상세 — 변수의 예
+
+
+CASES = json.loads((Path(__file__).resolve().parent / "dashboard_cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
+def test_dashboard_cases(case):
+    """폼 편집기(B-07 3단계)의 저장 전 표시와 같은 규칙 — 화면 쪽은 server/tests/js/dashform.test.mjs 가 같은 표를 읽는다."""
+    if case["error"] is None:
+        _validate(case["doc"])
+        return
+    with pytest.raises(HTTPException) as exc:
+        _validate(case["doc"])
+    assert exc.value.status_code == 422
+    assert exc.value.detail.startswith(case["error"]) and exc.value.detail[len(case["error"]):][:1] in (" ", ":"), exc.value.detail

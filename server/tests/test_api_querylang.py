@@ -293,6 +293,34 @@ def test_dashboard_writes_keep_file_and_audit_in_step(ctx):
     assert admin.put("/api/dashboards/guard-new", json=base, headers={**CSRF, "If-None-Match": "*"}).status_code == 200
 
 
+def test_dashboard_create_copy_delete(ctx):
+    """B-07 3단계: 새로 만들기·복제는 If-None-Match: * 저장(감사로그 dashboard.create), 삭제는 연 판본일 때만(dashboard.delete).
+    기본 대시보드는 지울 수 없다."""
+    admin, folder = ctx["admin"], Path(os.environ["WLM_DASHBOARD_DIR"])
+    doc = {"title": "삭제 시험", "widgets": [{"type": "text", "text": "a"}]}
+    assert admin.put("/api/dashboards/del-test", json=doc, headers={**CSRF, "If-None-Match": "*"}).status_code == 200
+    created, saved = len(_audit("dashboard.create")), len(_audit("dashboard.save"))
+    assert _audit("dashboard.create")[-1]["widgets"] == 1
+    assert admin.put("/api/dashboards/del-test", json=doc, headers=CSRF).status_code == 200    # 있는 파일 = 저장
+    assert len(_audit("dashboard.create")) == created and len(_audit("dashboard.save")) == saved + 1
+    got = admin.get("/api/dashboards/del-test")
+    assert admin.post("/api/dashboards/del-test/widgets", json={"type": "hosts"}, headers=CSRF).status_code == 200
+    r = admin.request("DELETE", "/api/dashboards/del-test", headers={**CSRF, "If-Match": got.headers["ETag"]})
+    assert r.status_code == 409 and (folder / "del-test.json").exists()            # 그 사이 더한 위젯을 모르고 지우지 않는다
+    assert ctx["viewer"].request("DELETE", "/api/dashboards/del-test", headers=CSRF).status_code == 403
+    fresh = admin.get("/api/dashboards/del-test")
+    r = admin.request("DELETE", "/api/dashboards/del-test", headers={**CSRF, "If-Match": fresh.headers["ETag"]})
+    assert r.status_code == 200 and not (folder / "del-test.json").exists()
+    detail = _audit("dashboard.delete")[-1]
+    assert detail["widgets"] == 2 and len(detail["sha256"]) == 64
+    assert admin.request("DELETE", "/api/dashboards/del-test", headers=CSRF).status_code == 404
+    assert admin.request("DELETE", "/api/dashboards/overview", headers=CSRF).status_code == 409
+    assert admin.request("DELETE", "/api/dashboards/Bad.Name", headers=CSRF).status_code == 400   # 파일 이름 규칙 (경로 밖으로 못 감)
+    # 끝 줄바꿈: re.match 의 $ 는 그 앞에서도 맞아 줄바꿈이 든 파일 이름(abc\n.json)으로 저장됐다 — fullmatch 로 막는다
+    assert admin.put("/api/dashboards/nl-test%0A", json=doc, headers={**CSRF, "If-None-Match": "*"}).status_code == 400
+    assert not any("\n" in p.name for p in folder.iterdir())
+
+
 def _audit(action):
     with psycopg.connect(os.environ["WLM_DATABASE_URL"]) as conn:
         return [d for (d,) in conn.execute("SELECT detail FROM audit_log WHERE action = %s ORDER BY id", (action,)).fetchall()]

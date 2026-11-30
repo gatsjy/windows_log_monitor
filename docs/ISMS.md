@@ -78,7 +78,7 @@
   적정·부적정·해당 없음·조치로 남기고 점검자 서명 → 다른 사람 승인(반려 가능). 결재 기록은 고칠 수 없고(트리거) 감사로그 `inspection.*`·결과서 CSV(사유 필수).
   계획 대비 빠진 회차(기간 끝 + 한 주기 + 여유 14일)는 운영 준비도·점검 보고서 '점검 필요'. 위·변조 항목은 기간 안의 검증·백업 기록과 실패를 근거로 남기고
   (지금 상태만이면 풀린 실패가 가려진다), 계정·사유가 든 점검 열람도 접속기록(`inspection.view`)에 남는다.
-- **변경 이력:** `config/dashboards`, `config/alerts.yaml` 의 git 이력과 `audit_log` 의 `dashboard.save`, `alerts.config.save` 기록(내용 해시 포함)
+- **변경 이력:** `config/dashboards`, `config/alerts.yaml` 의 git 이력과 `audit_log` 의 `dashboard.save`·`dashboard.create`·`dashboard.delete`(지운 파일의 해시)·`dashboard.widget_add`, `alerts.config.save` 기록(내용 해시 포함)
 - **이상행위 대응:** 알림 화면의 이력(발생 시각, 규칙, 대상 PC, 전송 성공 여부), 메일·사내 DB 수신 기록
 - **사고 대응 기록 (2.11.5):** 알림 이력 CSV(처리 상태·확인한 사람·해결한 사람·시각·처리 기록 전체), 알림 상세의 처리 기록 타임라인, 감사로그 `alerts.ack`·`alerts.resolve`·`alerts.reopen`·`alerts.note`·`alerts.export`. 처리 기록은 DB 트리거로 수정·삭제·TRUNCATE 할 수 없습니다(`server/migrations/009_alert_handling.sql`, `010_alert_notes_no_truncate.sql`). CSV 는 로그에서 온 값이 수식으로 실행되지 않게 처리합니다(`app/csvexport.py`) 확인만 하고 정한 시간(`ack_timeout`) 안에 해결하지 않은 알림은 시스템이 다시 열고 다시 알립니다(처리 기록 '확인 시간 초과', B-43 2단계).
 - **알림 무음 이력:** 알림 > 무음 탭(범위·기간·사유·설정자·일찍 해제한 사람·보내지 않은 알림 수), 감사로그 `alerts.silence.create`·`alerts.silence.end`. 무음 중에 발생한 알림도 이력에 '무음'으로 남습니다

@@ -43,6 +43,8 @@ ACTION_LABELS = {
     "events.quarantine.view": "격리한 수집 레코드 열람",
     "retention.purge_ingest": "격리 레코드·수집 거절 장부 만료 삭제",
     "dashboard.save": "대시보드 저장",
+    "dashboard.create": "대시보드 만들기 (새로·복제)",
+    "dashboard.delete": "대시보드 삭제",
     "alerts.config.save": "알림 규칙 파일 저장",
     "backup.replicate": "외부 저장소 복제",
     "alerts.config.apply": "알림 설정 적용(판본)",

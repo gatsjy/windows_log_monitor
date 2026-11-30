@@ -29,7 +29,8 @@ WIDGET_TYPES = {"stat", "timeseries", "top", "events", "hosts", "text", "alerts"
 
 
 def _path(name: str) -> Path:
-    if not _NAME_RE.match(name):
+    # fullmatch — re.match 의 $ 는 끝 줄바꿈 앞에서도 맞아 "abc%0A" 가 줄바꿈이 든 파일 이름으로 저장됐다
+    if not _NAME_RE.fullmatch(name):
         raise HTTPException(400, "대시보드 이름은 영문 소문자/숫자/-/_ 만 가능합니다")
     return Path(settings.dashboard_dir) / f"{name}.json"
 
@@ -48,7 +49,7 @@ def _validate_variables(raw: object) -> None:
     names = set()
     for i, v in enumerate(raw):
         where = f"variables[{i}]"
-        if not isinstance(v, dict) or not isinstance(v.get("name"), str) or not VAR_NAME_RE.match(v["name"]):
+        if not isinstance(v, dict) or not isinstance(v.get("name"), str) or not VAR_NAME_RE.fullmatch(v["name"]):
             raise HTTPException(422, f"{where}.name 은 영문 소문자로 시작하는 32자 이내 이름이어야 합니다 (주소의 var-<이름>)")
         if v["name"] in names:
             raise HTTPException(422, f"{where}.name 이 겹칩니다 ({v['name']})")
@@ -89,11 +90,36 @@ def _check_text(value: object, where: str) -> None:
             _check_text(v, f"{where}[{i}]")
 
 
+# 숫자 옵션의 범위 (B-07 3단계 — 폼 편집기가 저장 전에 같은 규칙으로 표시한다: web/js/dashform.js NUMBER_RANGES,
+# 두 쪽이 server/tests/dashboard_cases.json 을 같이 읽는다). limit·buckets 는 위젯이 부르는 API 의 상한과 같게
+NUMBER_RANGES = {"w": (1, 12), "limit": (1, 1000), "buckets": (4, 400), "height": (60, 2000)}
+REFRESH_MAX = 86_400
+# 위젯·대시보드 기간은 상대 기간만 (절대 시각은 시간이 지나면 빈 위젯). 검색(filters.parse_duration)과 화면(livefilter.sinceDate)이
+# 둘 다 읽는 꼴은 모두 받는다 — m·h·d 만 받았더니 손으로 쓴 "1w"·"86400s" 대시보드가 저장도, 검색 화면의 위젯 추가도 막혔다.
+# fullmatch 로 — re.match 의 $ 는 끝 줄바꿈 앞에서도 맞아 "7d\n" 이 서버만 통과했다(화면은 못 읽음). 0 과 9999일 넘음은 막는다
+RELATIVE_RE = re.compile(r"([0-9]{1,8}) *([smhdw])")
+UNIT_SEC = {"s": 1, "m": 60, "h": 3_600, "d": 86_400, "w": 604_800}
+RELATIVE_MAX_SEC = 9_999 * 86_400
+
+
+def _is_relative(value: object) -> bool:
+    m = RELATIVE_RE.fullmatch(value) if isinstance(value, str) else None
+    return m is not None and 0 < int(m.group(1)) * UNIT_SEC[m.group(2)] <= RELATIVE_MAX_SEC
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _validate(doc: dict) -> None:
     if not isinstance(doc, dict):
         raise HTTPException(422, "대시보드는 JSON 객체여야 합니다")
     _check_text(doc, "대시보드")
     _validate_variables(doc.get("variables"))
+    if "time_range" in doc and not _is_relative(doc["time_range"]):
+        raise HTTPException(422, "time_range 는 상대 기간이어야 합니다 (예: 24h, 7d, 2w — 9999일 이내)")
+    if "refresh_sec" in doc and not (_is_int(doc["refresh_sec"]) and 0 <= doc["refresh_sec"] <= REFRESH_MAX):
+        raise HTTPException(422, f"refresh_sec 는 0~{REFRESH_MAX} 정수여야 합니다 (0 = 주기 동기화 끔)")
     widgets = doc.get("widgets")
     if not isinstance(widgets, list):
         raise HTTPException(422, "widgets 배열이 필요합니다")
@@ -104,6 +130,11 @@ def _validate(doc: dict) -> None:
             raise HTTPException(422, f"widgets[{i}].query 는 객체여야 합니다")
         if "title" in widget and not (isinstance(widget["title"], str) and len(widget["title"]) <= MAX_TITLE):
             raise HTTPException(422, f"widgets[{i}].title 은 {MAX_TITLE}자 이내 문자열이어야 합니다")
+        for key, (low, high) in NUMBER_RANGES.items():
+            if key in widget and not (_is_int(widget[key]) and low <= widget[key] <= high):
+                raise HTTPException(422, f"widgets[{i}].{key} 는 {low}~{high} 정수여야 합니다")
+        if "since" in widget and not _is_relative(widget["since"]):
+            raise HTTPException(422, f"widgets[{i}].since 는 상대 기간이어야 합니다 (예: 7d, 2w — 9999일 이내)")
         # 검색 문장(query.query)만 미리 확인한다. 옛 키는 지금처럼 그대로 저장 (기존 JSON 이 모두 저장되게)
         text = (widget.get("query") or {}).get("query")
         if text is not None:
@@ -204,14 +235,45 @@ async def save_dashboard(name: str, request: Request, response: Response, doc: d
                                      "편집기를 닫고 다시 열어 고치세요")
         text = _write(path, doc)
     response.headers["ETag"] = _etag(text.encode("utf-8"))
+    # 새 파일이면 dashboard.create — 감사로그만 보고도 '언제 누가 만들었나'가 보이게 (복제·새로 만들기 모두 이 길)
     await db.audit(
         admin.username,
-        "dashboard.save",
+        "dashboard.save" if exists else "dashboard.create",
         name,
         {"widgets": len(doc["widgets"]), "sha256": hashlib.sha256(text.encode()).hexdigest()},
         actor_ip=client_ip(request),
     )
     return doc
+
+
+HOME = "overview"   # 메뉴의 대시보드가 여는 기본 — 지우면 첫 화면이 404
+
+
+@router.delete("/api/dashboards/{name}")
+async def delete_dashboard(name: str, request: Request, if_match: str | None = Header(default=None),
+                           admin: User = Depends(require_permission("dashboards.edit"))):
+    """대시보드 파일 삭제 (B-07 3단계). If-Match 가 있으면 연 판본일 때만 — 그 사이 더한 위젯까지 모르고 지우지 않게.
+    감사로그에 지운 파일의 sha256·위젯 수를 남긴다(되살리려면 git 이력·백업에서 그 판본을 찾는다)."""
+    path = _path(name)
+    if name == HOME:
+        raise HTTPException(409, "기본 대시보드(overview)는 지울 수 없습니다 — 내용을 고치세요")
+    async with _APPEND_LOCK:
+        if not path.exists():
+            raise HTTPException(404, "대시보드가 없습니다")
+        data = path.read_bytes()
+        if if_match and not _matches(if_match, data):
+            raise HTTPException(409, "편집하는 사이 다른 곳에서 대시보드가 바뀌었습니다 — 다시 열어 확인한 뒤 지우세요")
+        try:
+            widgets = len(json.loads(data.decode("utf-8")).get("widgets") or [])
+        except (ValueError, AttributeError):
+            widgets = None   # 깨진 파일도 지울 수 있게
+        try:
+            path.unlink()
+        except OSError as exc:
+            raise HTTPException(500, f"삭제 실패: {exc}") from exc
+    await db.audit(admin.username, "dashboard.delete", name,
+                   {"widgets": widgets, "sha256": hashlib.sha256(data).hexdigest()}, actor_ip=client_ip(request))
+    return {"ok": True}
 
 
 @router.post("/api/dashboards/{name}/widgets")

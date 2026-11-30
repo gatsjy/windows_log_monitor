@@ -247,7 +247,8 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
 | `GET /api/searches/recent` | 최근 30일 내가 검색한 문장 (접속기록 `events.search` 에서, 같은 문장은 한 번·최근 순 10개) |
 | `GET /api/suggest?key=&prefix=&since=&limit=` | 값 자동완성 (B-65): `key` = host·user·ip·channel·provider·source, 기간·조회 범위 안에서 `prefix` 로 시작하는(대소문자 무시, LIKE 특수 글자는 글자로) 값을 많은 순. 문장 조건은 보지 않음. 시간 상한 3초. 사용자·IP 는 접속기록(`events.stats`, `suggest:<key>`) |
 | `GET /api/search/parse?query=` | 검색 문장 해석만 (`terms`·정규형 `canonical`·모순 `never`). 데이터 조회 없음 — 실시간 화면이 오류 위치를 받는 데 쓴다 |
-| `GET/PUT /api/dashboards/{name}` | 대시보드 JSON 읽기/저장 (저장은 audit_log 기록). GET 은 `ETag`(파일 sha256) — 편집기는 `If-Match` 로 저장해 그 사이 바뀌었으면 409(검색 화면에서 더한 위젯을 덮지 않게, 압축 프록시가 바꾼 `W/"…"`·`"…-gzip"` 도 받음), 새 이름 저장은 `If-None-Match: *`(있으면 409). 헤더 없이는 예전처럼 덮어씀. NUL·잘린 이모지·200자 넘는 제목은 422 |
+| `GET/PUT /api/dashboards/{name}` | 대시보드 JSON 읽기/저장 (저장은 audit_log 기록). GET 은 `ETag`(파일 sha256) — 편집기는 `If-Match` 로 저장해 그 사이 바뀌었으면 409(검색 화면에서 더한 위젯을 덮지 않게, 압축 프록시가 바꾼 `W/"…"`·`"…-gzip"` 도 받음), 새 이름 저장은 `If-None-Match: *`(있으면 409). 헤더 없이는 예전처럼 덮어씀. NUL·잘린 이모지·200자 넘는 제목, 범위 밖 숫자(`w` 1~12·`limit` 1~1000·`buckets` 4~400·`height` 60~2000·`refresh_sec` 0~86400), 상대 기간이 아닌 `since`·`time_range`(검색·화면이 둘 다 읽는 꼴 — 단위 s·m·h·d·w, 0 보다 크고 9999일 이내)는 422. 새 파일이면 감사로그 `dashboard.create`, 있던 파일이면 `dashboard.save` |
+| `DELETE /api/dashboards/{name}` | 대시보드 파일 삭제 (B-07 3단계, `dashboards.edit`) — `If-Match` 면 연 판본일 때만(아니면 409), `overview` 는 409. 감사로그 `dashboard.delete`(지운 파일의 sha256·위젯 수 — git 이력·백업에서 그 판본을 찾는다) |
 | `POST /api/dashboards/{name}/widgets` | 위젯 하나를 맨 뒤에 (B-07 1단계, 검색 화면 [대시보드에 추가]) — 서버가 파일을 읽어 덧붙임(옛 JSON 으로 덮지 않게), 검증·`dashboards.edit`·감사로그 `dashboard.widget_add`(제목·문장은 잘라서, 조건 전체는 `query_sha256`). 위젯 16KB 까지 |
 | `GET /api/alerts?since=&rule=&severity=&host=&status=` | 알림 이력 (전송·처리 상태 포함) + `counts`(기간 안 처리 상태별 수). `status` = `open`·`acked`·`resolved`·`unresolved` |
 | `GET /api/alerts?format=csv` | 알림 이력 CSV (처리 상태·처리자·처리 시각·무음·전송·처리 기록, 최대 1만 건 — 넘으면 마지막 줄·`X-WLM-Truncated`·감사로그에 표시). 수식 주입 방지 — 감사로그 `alerts.export` |
@@ -385,6 +386,11 @@ event_id:4625 ip:10.0.0.5 -user:svc_backup level:오류,심각 "잘못된 암호
 PC 현황·알림·PC 수 위젯은 그대로). 위젯을 눌러 검색으로 넘길 때는 누른 값이 같은 키의 변수보다 먼저입니다. 문자열 치환이 아니라 검색 문장 편집(`addTerm`)이라
 서버 SQL·실시간 갱신·검색으로 넘기기가 같은 문장을 봅니다(ADR-033). 값은 한 값으로만 들어갑니다(`a,b`·`x -user:y` 가 다른 조건이 되지 않음).
 `key`: host·user·ip·channel·provider·source·category·event_id·level·`f.<경로>`, 기본값도 저장 때 확인합니다. 서버 한 대 상세 대시보드를 PC 마다 복제하지 않습니다.
+
+**폼 편집 (B-07 3단계):** [편집] 패널의 '폼' 탭 — 대시보드(제목·설명·기본 기간·동기화 주기)·변수·위젯 목록(⠿ 끌어 옮기기·↑↓·복제·삭제), 위젯을 펼치면 종류·너비·제목·조건(검색 문장 입력 칸)·기간과
+종류별 칸. 'JSON' 탭은 같은 초안을 글로 고칩니다. **파일 형식은 그대로** — 폼이 모르는 키(`icon_level` 등)와 옛 조건 키(`host`·`f.경로`)는 남기고(옛 조건은 칩, ×로 빼기만), 빈 칸은 그 키를 지웁니다.
+저장 전 검사는 서버와 같은 규칙(`web/js/dashform.js` ↔ `routers/dashboards._validate`, 케이스 표 `server/tests/dashboard_cases.json`)으로 칸마다 표시하고, 고칠 곳이 있으면 저장 단추를 막습니다.
+[새 대시보드]·[복제]는 새 이름으로(`If-None-Match: *`), [삭제]는 확인 뒤 연 판본으로만.
 
 **기본 대시보드:** `overview`(전체 현황), `iis`(웹 서버), `mssql`(DB), `security`(보안 감사 — 로그온 실패 계정·출발지 IP, RDP), `server`(서버 상세 — PC 변수).
 

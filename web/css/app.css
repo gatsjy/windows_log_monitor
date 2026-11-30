@@ -1175,3 +1175,22 @@ body.auth-open .app { visibility: hidden; }
   from { opacity: 1; }
   to { opacity: 0; }
 }
+/* 대시보드 폼 편집 (B-07 3단계) */
+.dw-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dw-item { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.dw-item.open { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.dw-item.dragging { opacity: 0.5; }
+.dw-item.drop-target { box-shadow: 0 -2px 0 var(--accent); }
+.dw-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; min-width: 0; }
+.dw-handle { cursor: grab; color: var(--muted); padding: 4px 6px; user-select: none; font-size: 16px; line-height: 1; }
+.dw-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 6px 4px; cursor: pointer; text-align: left; color: var(--ink); font: inherit; font-size: 13.5px; }
+.dw-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.dw-actions { display: flex; gap: 2px; flex: none; }
+.dw-body { display: flex; flex-direction: column; gap: 12px; padding: 6px 12px 14px; border-top: 1px solid var(--border); }
+.dw-var { align-items: flex-end; }
+.dw-problems { font-size: 13px; color: var(--bad-ink); border: 1px solid color-mix(in srgb, var(--critical) 35%, transparent); background: color-mix(in srgb, var(--critical) 6%, transparent); border-radius: var(--radius-sm); padding: 10px 12px; }
+.dw-body [aria-invalid="true"], .form-section [aria-invalid="true"] { border-color: var(--critical); }
+@media (max-width: 600px) {
+  .dw-head { flex-wrap: wrap; }
+  .dw-actions { width: 100%; justify-content: flex-end; }
+}
