@@ -8,39 +8,13 @@
 import * as api from '../api.js';
 import { can } from '../auth.js';
 import { applyVars, varValues } from '../dashvars.js';
-import { closeDrawer, openDrawer } from '../drawer.js';
+import { openDashboardEditor } from '../dasheditor.js';
 import { levelIcon } from '../levels.js';
 import { matchesQuery } from '../livefilter.js';
 import { WIDGETS } from '../widgets/index.js';
 import { TIME_RANGES, errorBox, fmtNum, html, navigate, replaceParams, store } from '../util.js';
 
 const FLUSH_MS = 1000; // 실시간 이벤트를 모아서 화면에 반영하는 주기
-
-const REFERENCE = html`
-  <div class="section-title">위젯 종류 (type)</div>
-  <ul class="ref-list">
-    <li><code>stat</code> 숫자 카드 — <code>metric</code>: count | agents | rate, <code>up_is_good</code>, <code>color</code></li>
-    <li><code>timeseries</code> 시간대별 막대 — <code>group</code>: level | channel | host | source | event_id | f.경로</li>
-    <li><code>top</code> 상위 값 — <code>field</code>: host | event_id | provider | channel | level | f.경로, <code>limit</code></li>
-    <li><code>events</code> 최근 이벤트 표 — <code>limit</code></li>
-    <li><code>hosts</code> PC 현황 카드</li>
-    <li><code>text</code> 안내문 — <code>text</code></li>
-    <li><code>alerts</code> 최근 알림 — <code>limit</code></li>
-  </ul>
-  <div class="section-title">공통 옵션</div>
-  <ul class="ref-list">
-    <li><code>title</code> 제목, <code>w</code> 너비(1~12칸)</li>
-    <li><code>query</code> 조건 — <code>{"level":"1,2", "host":"WEB-01", "channel":"Security", "event_id":"4625", "q":"timeout", "f.StringInserts.5":"admin"}</code></li>
-    <li><code>query</code> 안의 <code>"query"</code> = 검색 문장 (이벤트 검색과 같은 문법, 다른 조건과 AND) — <code>{"query":"event_id:4625 -user:svc_backup"}</code>. 저장할 때 문장을 확인합니다.</li>
-    <li><code>since</code> 이 위젯만 다른 기간 (예: "7d")</li>
-  </ul>
-  <div class="section-title">대시보드 옵션</div>
-  <ul class="ref-list">
-    <li><code>time_range</code> 기본 기간, <code>refresh_sec</code> 전체 동기화 주기(초, 기본 60). 그 사이에는 실시간 스트림으로 갱신</li>
-    <li><code>variables</code> 변수(5개까지) — <code>[{"name":"host", "key":"host", "label":"PC", "default":""}]</code>. 화면 위 입력 칸·주소 <code>?var-host=EMR-DB-01</code> 의 값이
-      모든 위젯 조건에 <code>host:EMR-DB-01</code> 로 더해집니다(비우면 조건 없음). <code>key</code>: host·user·ip·channel·provider·source·category·event_id·level·f.경로 — 서버 한 대 상세 대시보드를 PC 마다 복제하지 않게</li>
-  </ul>
-  <p class="muted" style="font-size:12.5px">파일 위치: <code>config/dashboards/&lt;이름&gt;.json</code> — 편집기로 직접 고쳐도 된다.</p>`;
 
 function iconFor(cfg) {
   const level = cfg.icon_level ?? Math.min(...String(cfg.query?.level || '').split(',').filter(Boolean).map(Number));
@@ -259,49 +233,8 @@ export async function mount(root, params, sub) {
     if (el) el.textContent = varErrors.join(' · ');
   }
 
-  async function openEditor() {
-    const body = openDrawer({ title: '대시보드 편집', subtitle: `config/dashboards/${name}.json` });
-    // 편집은 지금 파일로 — 화면을 연 뒤 검색 화면에서 더한 위젯이 있을 수 있다. 저장할 때 이 판본(ETag)이 아니면 서버가 409
-    let fresh;
-    try {
-      fresh = await api.getWithEtag(`/api/dashboards/${name}`);
-    } catch (err) {
-      body.innerHTML = errorBox(err);
-      return;
-    }
-    body.innerHTML = html`
-      <textarea class="input editor" spellcheck="false" data-json>${JSON.stringify(fresh.data, null, 2)}</textarea>
-      <div class="toolbar" style="margin:10px 0">
-        <button class="btn primary" data-save>저장</button>
-        <input class="input" data-newname placeholder="다른 이름으로 저장 (영문 소문자)" style="width:220px">
-        <button class="btn" data-saveas>새 대시보드로 저장</button>
-      </div>
-      <div data-msg></div>
-      ${REFERENCE}`;
-    const msg = body.querySelector('[data-msg]');
-    const save = async (target) => {
-      let parsed;
-      try {
-        parsed = JSON.parse(body.querySelector('[data-json]').value);
-      } catch (err) {
-        msg.innerHTML = errorBox(new Error(`JSON 문법 오류: ${err.message}`));
-        return;
-      }
-      try {
-        await api.put(`/api/dashboards/${target}`, parsed,
-          target === name ? (fresh.etag ? { 'If-Match': fresh.etag } : {}) : { 'If-None-Match': '*' });
-        closeDrawer();
-        if (target === name) { doc = parsed; await load(); } else navigate(`dashboard/${target}`);
-      } catch (err) {
-        msg.innerHTML = errorBox(err);
-      }
-    };
-    body.querySelector('[data-save]').addEventListener('click', () => save(name));
-    body.querySelector('[data-saveas]').addEventListener('click', () => {
-      const target = body.querySelector('[data-newname]').value.trim();
-      if (target) save(target);
-    });
-  }
+  // 폼·JSON 편집 패널 (B-07 3단계) — 저장하면 지금 파일로 다시 그린다
+  const openEditor = () => openDashboardEditor({ name, onSaved: () => { if (!disposed) load(); } });
 
   root.innerHTML = '<div class="skeleton" style="height:40px;margin-bottom:16px"></div><div class="skeleton" style="height:320px"></div>';
   try {

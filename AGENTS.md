@@ -91,6 +91,8 @@ web/js/
   savedsearch.js     저장한 검색 패널 (저장·적용·더하기·최근 검색)
   livefilter.js      대시보드 실시간 갱신용 조건 판단 (querylang.compileQuery 에 맡김)
   dashadd.js         검색 화면 [대시보드에 추가] — 위젯 JSON(buildWidget)·POST /api/dashboards/<이름>/widgets
+  dashform.js        대시보드 폼 ↔ JSON·저장 전 검사 (B-07 3단계, import·DOM 없음 — 서버 routers/dashboards._validate 와 케이스 표 tests/dashboard_cases.json 공유)
+  dasheditor.js      대시보드 편집 패널 (폼·JSON 탭, 끌어 옮기기, 새로·복제·삭제)
   dashvars.js        대시보드 변수 → 위젯 문장에 addTerm (B-07, import·DOM 없음 — node 로 시험, 서버 키 목록 routers/dashboards.VAR_KEYS 와 같게)
   responsive.js      좁은 화면 보정: 표 칸에 data-label(모바일 카드), 카드 격자 줄 단위 재배치 (MutationObserver)
   ruleform.js        알림 규칙 편집 패널 (Snort 식 규칙 문장·우리말 요약·미리보기)
@@ -140,7 +142,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 | 작업 | 방법 |
 |---|---|
 | 새 로그 소스 | `normalizers/새소스.py` 작성 → `normalizers/__init__.py` 의 `BY_SOURCE` 등록 → 에이전트에서 `log_source: 새소스` 부착 → 테스트 추가 |
-| 새 위젯 | `web/js/widgets/이름.js` (`render(body, cfg, ctx)`, 실시간이면 `live(body, cfg, ctx, events)` 도) → `widgets/index.js` 등록 → `server/app/routers/dashboards.py` 의 `WIDGET_TYPES` 추가 → `views/dashboard.js` 의 REFERENCE 설명 추가 |
+| 새 위젯 | `web/js/widgets/이름.js` (`render(body, cfg, ctx)`, 실시간이면 `live(body, cfg, ctx, events)` 도) → `widgets/index.js` 등록 → `server/app/routers/dashboards.py` 의 `WIDGET_TYPES` 추가 → `web/js/dashform.js` 의 `WIDGET_TYPES`·`TYPE_LABELS`·`DEFAULT_W`·`TYPE_OPTIONS`(없으면 폼 검사가 새 종류를 막고, `limit` 같은 공용 옵션은 폼으로 저장할 때 지워진다)·`newWidget` → `dasheditor.js` 의 폼 칸·REFERENCE 설명 → 케이스 표 `tests/dashboard_cases.json` 에 줄 |
 | 알림 규칙 추가 | `config/alerts.yaml` 의 `rules` (형식: docs/PROJECT.md §6.1). `tests/test_alerts.py::test_shipped_config_is_valid` 가 검증. 기본 규칙이면 `server/tests/fixtures/rules/<sid>.yaml` 에 맞음·아님 표본(B-45, 형식은 그 폴더 README) — 없으면 `test_rule_samples` 실패. 기존 규칙의 조건을 바꿔도 표본부터 |
 | 새 메신저(웹훅 형식) | `alerts/messenger.py` 에 `build_<이름>` + `FORMATS` 한 줄(호스트·필수 헤더·https·전송 간격) → `tests/test_messenger.py` 스냅샷 생성(`WLM_UPDATE_SNAPSHOTS=1`) → PROJECT.md §6.2 표. 형식은 공식 문서로 확인한 것만 |
 | 새 알림 대상 종류 | `app/alerts/notifiers.py` (Notifier 상속, `send()` 실패 시 예외) → `channels.type` CHECK 마이그레이션 → `targets.py` 의 `build_channel`/`_clean_channel_config` → `views/settings.js` → 테스트 |

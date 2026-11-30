@@ -69,7 +69,8 @@ function jsResult(text) {
 test('교차 퍼징: JS 와 Python 이 3,000 문장에서 같은 결과', { skip: !python() && 'python3 3.11+ 없음' }, () => {
   const r = rng(20261016);
   const texts = Array.from({ length: 3000 }, () => sentence(r));
-  const out = spawnSync('python3', ['-I', PYRUN], { input: texts.map((t) => JSON.stringify(t)).join('\n') + '\n', encoding: 'utf8',
+  // -X utf8: 윈도 개발 PC 의 python3 는 표준 입출력이 cp949 라 한글 문장이 깨져 늘 실패했다 (-I 는 PYTHONUTF8 도 무시)
+  const out = spawnSync('python3', ['-I', '-X', 'utf8', PYRUN], { input: texts.map((t) => JSON.stringify(t)).join('\n') + '\n', encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024 });
   assert.equal(out.status, 0, out.stderr);
   const lines = out.stdout.trim().split('\n').map((l) => JSON.parse(l));
@@ -90,7 +91,7 @@ const PIECES = ['HOSP', 'hosp', '.local', 'kim', 'KIM', 'Kim', '\\', '\\', '@', 
 test('교차 퍼징: 계정 열쇠(accountKey) 가 Python account_key 와 3,000개에서 같고 두 번 해도 같다 (B-54)', { skip: !python() && 'python3 3.11+ 없음' }, () => {
   const r = rng(20261102);
   const names = Array.from({ length: 3000 }, () => Array.from({ length: r.int(0, 7) }, () => r.pick(PIECES)).join(''));
-  const out = spawnSync('python3', ['-I', PYRUN], { input: names.map((k) => JSON.stringify({ key: k })).join('\n') + '\n', encoding: 'utf8' });
+  const out = spawnSync('python3', ['-I', '-X', 'utf8', PYRUN], { input: names.map((k) => JSON.stringify({ key: k })).join('\n') + '\n', encoding: 'utf8' });
   assert.equal(out.status, 0, out.stderr);
   const lines = out.stdout.trim().split('\n').map((l) => JSON.parse(l).key);
   names.forEach((name, i) => {

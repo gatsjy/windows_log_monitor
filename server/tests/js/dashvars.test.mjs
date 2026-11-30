@@ -62,7 +62,7 @@ test('Python 파서도 같은 조건으로 읽는다 (서버 SQL·알림과 같�
   if (ok.status !== 0 || ok.stdout.trim() !== 'True') { t.skip('python3 3.11+ 없음'); return; }
   const samples = [{ host: 'PC 01', user: 'a,b' }, { user: '"x"' }, { host: 'WEB-*', lt: '3' }, { user: 'kim', eid: '4624' }];
   const texts = samples.map((values) => applyVars({ query: 'level:경고' }, VARS, values).query.query);
-  const r = spawnSync('python3', ['-I', PYRUN], { input: texts.map((x) => JSON.stringify(x)).join('\n') + '\n', encoding: 'utf8' });
+  const r = spawnSync('python3', ['-I', '-X', 'utf8', PYRUN], { input: texts.map((x) => JSON.stringify(x)).join('\n') + '\n', encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const py = r.stdout.trim().split('\n').map((line) => JSON.parse(line));
   texts.forEach((text, i) => assert.deepEqual(py[i].terms, parseTerms(text).map(termJson), text));
