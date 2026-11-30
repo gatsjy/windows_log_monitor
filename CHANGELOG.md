@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
 ### 추가
 - **대시보드 폼 편집 (BACKLOG B-07 3단계):** 대시보드 [편집] 패널에 '폼'·'JSON' 탭이 생겼습니다(같은 초안). 폼에서 제목·설명·기본 기간·동기화 주기·변수와 위젯 목록(끌어 옮기기·↑↓·복제·삭제)을 고치고, 위젯을 펼쳐 종류·너비·제목·조건(검색 문장 입력 칸)·기간과 종류별 칸을 고칩니다. 파일 형식은 그대로입니다 — 폼이 모르는 키와 옛 조건 키(`host`·`f.경로`)는 남기고 빈 칸만 지워서, 손으로 쓴 JSON 을 폼으로 열었다 그대로 저장하면 같은 파일입니다. 저장 전 검사는 서버와 같은 케이스 표(`server/tests/dashboard_cases.json`)로 칸마다 보여 주고, 고칠 곳이 있으면 저장을 막습니다. [새 대시보드]·[복제](감사로그 `dashboard.create`)와 [삭제](`DELETE /api/dashboards/{name}`, 연 판본일 때만, `overview` 는 지울 수 없음, 감사로그 `dashboard.delete` 에 지운 파일의 해시)도 됩니다.
 
@@ -254,6 +256,7 @@ Phase 1(수집·저장·화면)과 Phase 2(알림·인증·환경설정·로그 
 - 로그 로테이션: DB(90일) → 압축 보관 파일(SHA-256) → 삭제(365일), 복원·무결성 확인.
 - 성능: 500만 건 벤치마크(`tools/bench`), PostgreSQL 설정 튜닝.
 
+[0.8.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.8.0
 [0.7.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.7.0
 [0.6.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.6.0
 [0.5.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.5.0
