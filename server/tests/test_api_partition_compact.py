@@ -75,7 +75,9 @@ def test_leftover_of_a_stopped_reindex_is_dropped(client):
     """REINDEX CONCURRENTLY 가 중간에 멈추면 INVALID 조각(…_ccnew)이 남아 수집 때마다 거기에도 쓴다 — 다음 번에 지운다."""
     sql(f"CREATE INDEX {LAST}_host_ts_idx_ccnew ON {LAST} (host, ts DESC)")
     sql("UPDATE pg_index SET indisvalid = false WHERE indexrelid = %s::regclass", (f"{LAST}_host_ts_idx_ccnew",))
-    sql(f"INSERT INTO partition_holds (name, hold_until, created_by) VALUES ('{LAST}', now() + interval '1 day', 'admin')")
+    # 유예는 판단 시각(NIGHT) 기준으로 — 실제 지금 + 1일로 넣었더니 달이 바뀐 뒤 첫 17시간 동안은 NIGHT(1일 + 41시간)보다
+    # 먼저 끝나 그 달을 정리해 버렸다(CI 12-01 00:26 에 실패, 다음 시험도 연쇄 실패). 유예를 읽는 쪽은 now 인자와만 비교한다
+    sql("INSERT INTO partition_holds (name, hold_until, created_by) VALUES (%s, %s, 'admin')", (LAST, NIGHT + timedelta(days=1)))
     from app import partitions
 
     # 복원해 잠시 두는 달은 건너뛴다 (조각도 그대로 — 그 달을 다시 만들 때 지운다)
