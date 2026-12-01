@@ -501,6 +501,83 @@
   ]
  },
  {
+  "name": "dashboard: errors[0] 심각",
+  "params": {
+   "query": "level:심각"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('level = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[1]"
+  ]
+ },
+ {
+  "name": "dashboard: errors[1] 오류",
+  "params": {
+   "query": "level:오류"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('level = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[2]"
+  ]
+ },
+ {
+  "name": "dashboard: errors[3] 시간대별 오류 (PC별)",
+  "params": {
+   "query": "level:심각,오류"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('level = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[1, 2]"
+  ]
+ },
+ {
+  "name": "dashboard: errors[4] 오류가 많은 PC",
+  "params": {
+   "query": "level:심각,오류"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('level = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[1, 2]"
+  ]
+ },
+ {
+  "name": "dashboard: errors[5] 오류를 낸 프로그램 (공급자)",
+  "params": {
+   "query": "level:심각,오류"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('level = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[1, 2]"
+  ]
+ },
+ {
+  "name": "dashboard: errors[6] 분류별 오류",
+  "params": {
+   "query": "level:심각,오류"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('level = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[1, 2]"
+  ]
+ },
+ {
+  "name": "dashboard: errors[7] 최근 오류",
+  "params": {
+   "query": "level:심각,오류"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('level = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[1, 2]"
+  ]
+ },
+ {
   "name": "dashboard: iis[0] 요청 수",
   "params": {
    "source": "iis"

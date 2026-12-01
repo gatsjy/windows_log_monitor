@@ -392,7 +392,8 @@ PC 현황·알림·PC 수 위젯은 그대로). 위젯을 눌러 검색으로 �
 저장 전 검사는 서버와 같은 규칙(`web/js/dashform.js` ↔ `routers/dashboards._validate`, 케이스 표 `server/tests/dashboard_cases.json`)으로 칸마다 표시하고, 고칠 곳이 있으면 저장 단추를 막습니다.
 [새 대시보드]·[복제]는 새 이름으로(`If-None-Match: *`), [삭제]는 확인 뒤 연 판본으로만.
 
-**기본 대시보드:** `overview`(전체 현황), `iis`(웹 서버), `mssql`(DB), `security`(보안 감사 — 로그온 실패 계정·출발지 IP, RDP), `server`(서버 상세 — PC 변수).
+**기본 대시보드:** `overview`(전체 현황), `errors`(오류 모니터링 — 심각·오류 수준만, PC·소스 변수, 왼쪽 메뉴에서 바로), `iis`(웹 서버), `mssql`(DB), `security`(보안 감사 — 로그온 실패 계정·출발지 IP, RDP), `server`(서버 상세 — PC 변수).
+업그레이드하면 새 기본 대시보드 파일은 없을 때만 복사됩니다(`install.sh` — 이미 있으면 `*.new`).
 
 ### 5.2 대시보드 실시간 갱신 (ADR-010)
 
