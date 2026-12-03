@@ -1,6 +1,6 @@
 # 폐쇄망 배포 가이드
 
-> 최종 갱신: 2026-12-03 · 버전 0.8.0
+> 최종 갱신: 2026-12-03 · 버전 0.9.0
 > 인터넷이 되지 않는 사내망 서버에 Log Monitor 를 설치·업그레이드하는 절차입니다.
 > 스크립트: `deploy/airgap/make-bundle.sh`(묶음 만들기), `deploy/airgap/preflight.sh`(사전 점검), `deploy/airgap/install.sh`(설치·업그레이드, Docker 가 없으면 `--install-docker`). 리허설 기록은 §13.
 
@@ -93,8 +93,8 @@
 - 결과물 (`dist/`):
 
 ```
-log-monitor-0.8.0-amd64.tar.gz          반입 파일
-log-monitor-0.8.0-amd64.tar.gz.sha256   반입 신청서에 적을 해시
+log-monitor-0.9.0-amd64.tar.gz          반입 파일
+log-monitor-0.9.0-amd64.tar.gz.sha256   반입 신청서에 적을 해시
   └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:4.0)
           images/IMAGES.txt            이미지 ID
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
@@ -217,7 +217,7 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 
 | 반입 일시 | 반입자 | 승인자 | 파일명 | SHA-256 | 버전 | 용도 |
 |---|---|---|---|---|---|---|
-| 2026-11-__ | | | log-monitor-0.8.0-amd64.tar.gz | (`.sha256` 내용) | 0.8.0 | 신규 설치 / 업그레이드 |
+| 2026-12-__ | | | log-monitor-0.9.0-amd64.tar.gz | (`.sha256` 내용) | 0.9.0 | 신규 설치 / 업그레이드 |
 
 - 묶음 안의 `images/PACKAGES.txt`, `images/IMAGES.txt` 를 기록에 첨부하면 '어떤 소프트웨어가 들어갔는가' 를 증명할 수 있습니다.
 
@@ -226,9 +226,9 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 ### 7.1 묶음 풀기와 사전 점검 (`preflight.sh`)
 
 ```bash
-sha256sum -c log-monitor-0.8.0-amd64.tar.gz.sha256
-tar -xzf log-monitor-0.8.0-amd64.tar.gz
-cd log-monitor-0.8.0-amd64
+sha256sum -c log-monitor-0.9.0-amd64.tar.gz.sha256
+tar -xzf log-monitor-0.9.0-amd64.tar.gz
+cd log-monitor-0.9.0-amd64
 sudo ./deploy/airgap/preflight.sh --public-url https://logmon.corp.local:8080 --syslog --pgdata /appl/pgdata   # install.sh 에 줄 옵션 그대로
 ```
 
@@ -441,7 +441,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 **업그레이드** (새 버전 묶음을 §3·§6 대로 반입한 뒤):
 
 ```bash
-tar -xzf log-monitor-0.8.0-amd64.tar.gz && cd log-monitor-0.8.0-amd64
+tar -xzf log-monitor-0.9.0-amd64.tar.gz && cd log-monitor-0.9.0-amd64
 sudo ./deploy/airgap/install.sh --upgrade --syslog        # 처음 설치와 같은 --syslog / --target
 ```
 
@@ -479,7 +479,7 @@ cd /opt/log-monitor
 sudo sed -i 's|^WLM_API_IMAGE=.*|WLM_API_IMAGE=log-monitor-api:0.5.0|' .env
 # 2) DB 도 업그레이드 전으로 되돌려야 할 때만 (업그레이드 이후 수집된 로그는 사라짐)
 sudo docker compose -f docker-compose.yml stop api collector
-sudo docker compose -f docker-compose.yml run --rm backup restore before-0.8.0-<시각>.dump --yes   # 해시 확인 후 복원
+sudo docker compose -f docker-compose.yml run --rm backup restore before-0.9.0-<시각>.dump --yes   # 해시 확인 후 복원
 # 3) 기동
 sudo docker compose -f docker-compose.yml --profile syslog up -d --no-build --pull never
 ```
