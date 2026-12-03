@@ -8,10 +8,13 @@
 #   --out       결과 폴더 (기본 dist)
 #   --no-agent-download  Fluent Bit Windows 설치 파일을 자동으로 받지 않음 (agent-installers 에 직접 넣은 것만 사용)
 #   FLUENTBIT_VERSION=4.0.14  에이전트용 Fluent Bit 버전 (서버 수신기와 같은 4.0 계열 권장)
+#   --no-docker          서버용 Docker Engine·Compose 오프라인 설치 파일을 넣지 않음 (서버에 Docker 가 이미 있어 묶음을 줄이려면)
+#   DOCKER_VERSION=29.9.3 COMPOSE_VERSION=5.7.2  묶음에 넣을 Docker 정적 바이너리·Compose 버전 (install.sh --install-docker 가 설치)
 #
 # 결과: <out>/log-monitor-<버전>-<arch>.tar.gz 와 .sha256
 #   안에: 컨테이너 이미지(images/images.tar.gz), 실행 파일(compose·설정·에이전트·문서·소스), SHA256SUMS, VERSION
 #   deploy/airgap/agent-installers/ 에 넣어 둔 Fluent Bit 설치 파일도 함께 묶는다.
+#   docker-installers/ 에는 Docker 가 없는 서버용 설치 파일(정적 바이너리, 해시는 deploy/airgap/docker-installers/*.sha256 에 고정).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -19,12 +22,16 @@ PLATFORM=linux/amd64
 OUT=dist
 AGENT_DOWNLOAD=1
 FLUENTBIT_VERSION=${FLUENTBIT_VERSION:-4.0.14}
+WITH_DOCKER=1
+DOCKER_VERSION=${DOCKER_VERSION:-29.9.3}
+COMPOSE_VERSION=${COMPOSE_VERSION:-5.7.2}
 while [ $# -gt 0 ]; do
   case "$1" in
     --platform) PLATFORM=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
     --no-agent-download) AGENT_DOWNLOAD=0; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    --no-docker) WITH_DOCKER=0; shift ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "알 수 없는 옵션: $1 (--help 참고)" >&2; exit 2 ;;
   esac
 done
@@ -77,13 +84,44 @@ if [ "$AGENT_DOWNLOAD" = 1 ]; then
   (cd "$FB_DIR" && sha256 -c "$FB_ZIP.sha256") || { echo "Fluent Bit 설치 파일 해시가 맞지 않습니다 — 지우고 다시 실행하세요" >&2; exit 1; }
 fi
 
+if [ "$WITH_DOCKER" = 1 ]; then
+  # Docker 가 없는 폐쇄망 서버용 (install.sh --install-docker, ADR-071) — 정적 바이너리라 서버 OS 종류와 무관
+  case "$ARCH" in amd64) DARCH=x86_64 ;; arm64) DARCH=aarch64 ;; *) echo "Docker 정적 바이너리가 없는 CPU: $ARCH (--no-docker)" >&2; exit 1 ;; esac
+  step "서버용 Docker 오프라인 설치 파일 (Docker ${DOCKER_VERSION}, Compose ${COMPOSE_VERSION}, ${DARCH})"
+  DK_DIR=deploy/airgap/docker-installers
+  DK_TGZ="docker-${DOCKER_VERSION}-${DARCH}.tgz"                  # 받은 파일 이름에 CPU 를 붙인다 (두 CPU 묶음이 같은 이름으로 겹치지 않게)
+  DK_COMPOSE="docker-compose-${COMPOSE_VERSION}-linux-${DARCH}"
+  mkdir -p "$DK_DIR"
+  if [ ! -f "$DK_DIR/$DK_TGZ" ]; then
+    curl -fL --retry 3 -o "$DK_DIR/$DK_TGZ.part" "https://download.docker.com/linux/static/stable/${DARCH}/docker-${DOCKER_VERSION}.tgz"
+    mv "$DK_DIR/$DK_TGZ.part" "$DK_DIR/$DK_TGZ"
+  fi
+  if [ ! -f "$DK_DIR/$DK_COMPOSE" ]; then
+    curl -fL --retry 3 -o "$DK_DIR/$DK_COMPOSE.part" "https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-${DARCH}"
+    mv "$DK_DIR/$DK_COMPOSE.part" "$DK_DIR/$DK_COMPOSE"
+  fi
+  # 해시는 저장소에 고정한 값으로 확인한다. 버전을 올려 고정값이 없으면: Compose 는 공식 .sha256 을 받아 이름만 바꿔 두고,
+  # Docker 정적 바이너리는 공식 해시 파일이 없어(404) 받은 파일로 만든다 — 다른 망에서 한 번 더 받아 같은지 확인한 뒤 커밋하라고 알린다
+  if [ ! -f "$DK_DIR/$DK_COMPOSE.sha256" ]; then
+    curl -fsSL --retry 3 "https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-${DARCH}.sha256" \
+      | awk -v f="$DK_COMPOSE" '{print $1 "  " f}' > "$DK_DIR/$DK_COMPOSE.sha256"
+    echo "  (주의) $DK_DIR/$DK_COMPOSE.sha256 을 공식 해시로 새로 만들었습니다 — 확인한 뒤 저장소에 커밋하세요" >&2
+  fi
+  if [ ! -f "$DK_DIR/$DK_TGZ.sha256" ]; then
+    (cd "$DK_DIR" && sha256 "$DK_TGZ" | awk -v f="$DK_TGZ" '{print $1 "  " f}' > "$DK_TGZ.sha256")
+    echo "  (주의) $DK_DIR/$DK_TGZ.sha256 을 받은 파일로 만들었습니다(공식 해시 없음) — 다른 망에서 받은 것과 같은지 확인한 뒤 커밋하세요" >&2
+  fi
+  (cd "$DK_DIR" && sha256 -c "$DK_TGZ.sha256" "$DK_COMPOSE.sha256") \
+    || { echo "Docker 설치 파일 해시가 맞지 않습니다 — $DK_DIR 의 받은 파일을 지우고 다시 실행하세요" >&2; exit 1; }
+fi
+
 step "묶음 폴더 만들기: ${STAGE}"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/images"
 # 운영에 필요한 파일만. 개발용 override, .env(비밀값), 보관 파일, 캐시는 넣지 않는다.
 tar "${TAR_OPTS[@]}" -cf - \
   --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' --exclude='.ruff_cache' --exclude='.DS_Store' \
-  --exclude='config/oracle' --exclude='deploy/airgap/agent-installers' \
+  --exclude='config/oracle' --exclude='deploy/airgap/agent-installers' --exclude='deploy/airgap/docker-installers' \
   docker-compose.yml .env.example .dockerignore README.md AGENTS.md \
   agent collector config docs server web deploy tools/simulate.py \
   | tar -xf - -C "$STAGE"
@@ -93,6 +131,11 @@ if [ -d deploy/airgap/agent-installers ] && [ -n "$(ls -A deploy/airgap/agent-in
   echo "  에이전트 설치 파일: $(ls "$STAGE/agent-installers" | tr '\n' ' ')"
 else
   echo "  (참고) deploy/airgap/agent-installers/ 가 비어 있음 — Fluent Bit 설치 파일은 따로 반입해야 합니다"
+fi
+if [ "$WITH_DOCKER" = 1 ]; then
+  mkdir -p "$STAGE/docker-installers"
+  cp "$DK_DIR/$DK_TGZ" "$DK_DIR/$DK_TGZ.sha256" "$DK_DIR/$DK_COMPOSE" "$DK_DIR/$DK_COMPOSE.sha256" "$STAGE/docker-installers/"
+  echo "  서버용 Docker 설치 파일: $(ls "$STAGE/docker-installers" | tr '\n' ' ')"
 fi
 
 step "이미지 저장 (${PLATFORM}만)"

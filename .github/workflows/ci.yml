@@ -98,6 +98,10 @@ jobs:
       # 볼륨에 실제로 쓰는지·down -v 뒤 다시 잇기는 Docker-in-Docker 리허설로 (docs/AIRGAP.md §13)
       - name: 서버 설치 --pgdata 판단 시험
         run: bash tools/ci/test_airgap_pgdata.sh
+      # 묶음의 Docker 설치(--install-docker): 버전 비교·파일 고르기·해시·임시 루트에 배치, 거절할 경우와 install.sh 가 일찍 멈추는지, 사전 점검이 오류 없이 도는지.
+      # systemd 로 실제 dockerd 를 띄우고 재부팅 뒤 다시 뜨는지는 Rocky 9 systemd 컨테이너 리허설로 (docs/AIRGAP.md §13)
+      - name: 서버 설치 Docker 오프라인 설치·사전 점검 시험
+        run: bash tools/ci/test_airgap_docker.sh
       # SQL Server ERRORLOG 묶음(multiline, B-08)은 실제로 돌린다: 고정 ERRORLOG 를 묶은 결과가 기대값과 같은지,
       # 서버가 꺼진 채 묶던 중에 멈췄다 다시 띄워도 레코드가 정확히 한 번 나오는지 (storage.type: memory 면 실패)
       - name: Fluent Bit MSSQL multiline 실행 시험

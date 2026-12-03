@@ -4,6 +4,8 @@ archive/
 backups/
 dist/
 deploy/airgap/agent-installers/
+deploy/airgap/docker-installers/
+docker-installers/
 config/oracle/
 **/__pycache__/
 **/*.pyc

@@ -966,6 +966,27 @@
     (스레드에서 해시, 가져오기는 천 행씩 — 수집을 오래 막지 않게). 많으면 `WLM_EVENT_DIGEST_VERIFY_HOURS` 를 줄인다.
   - 복원한 옛 보관 파일(v1)은 공통 필드·EventData 이름을 다시 구해 넣으므로 다이제스트와 다를 수 있다 — 매일 검증 범위(최근)에는 들지 않는다.
 
+## ADR-071 Docker 가 없는 폐쇄망 서버: 묶음에 정적 바이너리를 넣고 install.sh --install-docker 가 systemd 서비스로 설치
+- **상태:** 채택 (2026-12-03). 리눅스 폐쇄망 배포 준비 — '서버에 Docker 가 없다'가 첫 설치의 가장 큰 걸림돌이었다(인터넷 PC 에서 OS 버전에 맞는 RPM/DEB 를 따로 받아 반입).
+- **결정:**
+  - `make-bundle.sh` 가 Docker Engine 정적 묶음(download.docker.com/linux/static, dockerd·containerd·runc 포함)과 Compose 플러그인(GitHub 릴리스)을 받아 묶음의 `docker-installers/` 에 넣는다(`--no-docker` 로 뺌).
+    해시는 저장소에 고정(`deploy/airgap/docker-installers/*.sha256`) — Compose 는 공식 `.sha256` 과 같은 값, Docker 정적 묶음은 공식 해시가 없어 처음 받을 때 계산해 고정(TOFU — 버전을 올릴 때 검토해 커밋).
+  - `install.sh --install-docker` 는 서버에 `docker` 명령이 없을 때만 실행 파일을 `/usr/bin`(sudo 의 secure_path 에 `/usr/local/bin` 이 없는 배포판이 있다), Compose 를 `/usr/local/lib/docker/cli-plugins` 에 넣고
+    `/etc/systemd/system/docker.service`(dockerd 가 containerd 를 직접 띄움 — 서비스 하나)를 등록·시작한다. `--docker-data-root` 는 `daemon.json` 의 `data-root`.
+  - 바꾸기 전에 `docker_offline_precheck` 가 다 본다: 파일·해시, data-root 경로, 이미 있는 `daemon.json`(덮지 않음)·`docker.service`(예전 설치의 흔적), systemd, `iptables`. **`preflight.sh` 가 같은 함수로 미리 보여 준다.**
+  - **이미 Docker 가 있으면 건드리지 않는다**(OS 패키지·데이터 위치·버전과 엉킴). 업그레이드에 `--install-docker` 를 붙여도 건너뛴다. `docker` 명령이 podman(`podman-docker`)이면 Docker 로 보지 않고 바로 이유를 말한다.
+  - Compose 는 2.24 이상을 요구한다(`docker-compose.yml` 의 `env_file.required`) — 그 전에는 기동 직전에 알기 어려운 파싱 오류로 멈췄다. install.sh 1단계·`preflight.sh` 가 확인.
+  - 묶음의 Docker 에는 `container-selinux` 정책이 없다(컨테이너에 SELinux 격리를 걸지 않는다) → `chcon -t container_file_t` 실패를 알리고 계속한다(예전에는 `set -e` 로 멈췄을 것).
+  - 해시 파일은 `.gitattributes` 로 LF 고정(`*.sha256 text eol=lf`)하고, 설치 쪽도 줄 끝 `\r` 을 지우고 읽는다 — 묶음은 윈도 PC(autocrlf)에서 만들기도 하는데,
+    RHEL 9 의 `sha256sum -c`(coreutils 8.32)는 `\r` 을 파일 이름으로 읽어 '파일 없음'으로 실패한다(재현).
+- **기각:**
+  - OS 별 RPM/DEB 를 묶음에 넣기 — 서버 OS·버전(RHEL 8/9, Ubuntu 22/24)마다 의존성이 달라 묶음이 여러 벌이 되고, 최소 설치 OS 에서 빠진 의존성을 반입 뒤에야 안다. 정적 바이너리는 하나로 x86_64 전부. OS 패키지가 사내 기준이면 지금처럼 문서의 방법 B·C.
+  - 있는 Docker 를 묶음의 버전으로 바꾸기·덮기 — 데이터 위치·OS 패키지 관리와 엉키고 되돌리기 어렵다. 옛 Compose 만 문제면 플러그인 파일 하나를 바꾸는 명령을 오류 문구에 준다.
+  - rootless Docker·podman 으로 설치 — compose 의 포트 514(특권 포트)·볼륨 소유자(uid 70·10001) 전제와 맞지 않는다.
+  - 소켓 활성화(docker.socket)·별도 containerd 서비스 — 정적 묶음 공식 안내와 같은 단일 서비스가 단순하고, 재부팅 뒤 자동 기동만 필요하다.
+- **결과:** Docker 가 없는 서버도 묶음 하나·명령 하나로 설치(묶음 약 110MB 늘어남). SELinux 로 컨테이너를 격리해야 하는 곳은 방법 B 를 쓴다. Docker 를 올리는 것은 자동이 아니다(AIRGAP.md §4 방법 0 의 명령).
+- **시험:** `tools/ci/test_airgap_docker.sh`(CI) — 버전 비교·파일 고르기·임시 루트 설치·거부 경우·podman·옛 Compose·사전 점검. systemd 로 dockerd 를 실제로 띄우고 재부팅 뒤 다시 뜨는지는 Rocky Linux 9 systemd 컨테이너 리허설(AIRGAP.md §13).
+
 ## ADR-070 DB 데이터를 다른 디스크에: 기동 전에 만든 bind 볼륨 (compose 의 볼륨 정의는 그대로)
 - **상태:** 채택 (2026-12-03). 폐쇄망 서버에서 DB 를 별도 파티션(`/appl`)에 두려는 요구.
 - **배경:** DB 데이터는 compose 의 이름 있는 볼륨 `log-monitor_pgdata`(compose 파일의 `name: log-monitor` → 설치 폴더 이름과 무관)로 `/var/lib/docker` 에 쌓인다.
