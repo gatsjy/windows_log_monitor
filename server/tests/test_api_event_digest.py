@@ -129,12 +129,16 @@ def test_tampering_with_collected_logs_is_detected(client, change, word):
 def test_daily_verify_includes_recent_digests_and_cli_window(client):
     from app import integrity
 
-    window = datetime.now(UTC) - HOUR + timedelta(hours=1)
-    result = client.portal.call(partial(integrity.verify, None, (), window))
+    # 검증은 끝난 뒤 정리 대기(SETTLE)가 지난 시간만 본다 — 달의 첫 시간 안에 돌면 HOUR 가 아직 끝나지 않아 0시간이었다
+    # (CI 12-01 00:26 에 실패, 다음 시험도 연쇄 실패). 그때만 판단 시각을 HOUR 가 닫힌 뒤로 미룬다. 과거로 당기지는 않는다 —
+    # 체인 검사가 판단 시각보다 늦은 감사 기록을 '미래 기록'으로 본다
+    now = max(datetime.now(UTC), HOUR + timedelta(hours=1, minutes=11))
+    window = now - HOUR + timedelta(hours=1)
+    result = client.portal.call(partial(integrity.verify, now, (), window))
     assert result["ok"], result["problems"]
     assert result["events_hours"] == 1
     sql("UPDATE events SET message = '다시 고침' WHERE id = (SELECT min(id) FROM events WHERE host = 'DIGEST-PC')")
-    result = client.portal.call(partial(integrity.verify, None, (), window))
+    result = client.portal.call(partial(integrity.verify, now, (), window))
     assert not result["ok"] and any("수집 로그" in p and "고쳐짐" in p for p in result["problems"])
 
 

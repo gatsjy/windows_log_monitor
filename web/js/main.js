@@ -56,8 +56,12 @@ async function route() {
   const my = seq;
   const { name, sub, params, denied } = parseHash();
   if (denied) toast('이 화면을 볼 권한이 없습니다 — 관리자에게 요청하세요.', { type: 'error' });
-  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === name));
-  const current = document.querySelector(`[data-nav="${name}"] span`);
+  // 대시보드 하나를 바로 여는 메뉴(오류 모니터링 = dashboard/errors)는 하위 주소까지 맞춰 그 메뉴만 강조한다 — 화면 이름만 보면
+  // '대시보드'와 둘 다 켜졌다. 하위 주소는 사용자가 정하는 글이라 선택자에 넣지 않고 값으로 비교한다
+  const links = [...document.querySelectorAll('[data-nav]')];
+  const navKey = sub && links.some((a) => a.dataset.nav === `${name}/${sub}`) ? `${name}/${sub}` : name;
+  links.forEach((a) => a.classList.toggle('active', a.dataset.nav === navKey));
+  const current = links.find((a) => a.dataset.nav === navKey)?.querySelector('span');
   document.getElementById('topbar-page').textContent = current ? current.textContent : VIEW_TITLES[name] ?? '';
   setNavOpen(false);
   // 화면마다 새 그릇 — 첫 불러오기가 늦게 끝난 앞 화면(정리 함수를 아직 돌려주지 않음)이 새 화면을 덮어 그렸다(검토에서 재현).

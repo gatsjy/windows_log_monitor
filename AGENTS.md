@@ -213,6 +213,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
   - 보관 파일: 기본 메타가 그 달의 **완료 표시**다(`archive.is_archived`) — 등급 파일만 있는 달·기본 파일이 먼저 만료된 달도 `file: null` 메타로 남긴다. 표시를 지우거나 '기본 파일이 있어야 보관됨'으로 되돌리면 복원한 달을 지금 설정으로 다시 보관해 등급 파일을 덮어쓴다(검토에서 재현).
 - 점검 보고서(`reports`)는 트리거로 내용 수정·삭제·TRUNCATE 를 막는다(확인은 한 번, 전송 결과만 나중에 채움, 보관기간 정리만 `SET LOCAL wlm.report_purge`). 보고서 HTML 에는 로그에서 온 값이 들어가므로 `render.py` 에서 반드시 `escape` 한다(화면은 같은 출처 iframe).
 - 테스트에서는 `WLM_REPORT_SCHEDULER=off`(conftest)라 정기 실행이 돌지 않는다. 정기 실행 시험은 `scheduler.tick(now)` 을 직접 부른다.
+- 시험에서 '실제 지금'과 정한 판단 시각(`NIGHT`·`HOUR` 등 이번 달 1일에서 잰 시각)을 섞지 않는다 — 유예·창을 실제 지금으로 넣고 판단은 정한 시각으로 하면 달이 바뀐 직후 몇 시간에만 실패한다(2026-12-01 CI: 파티션 정리 유예, 하루 검증 창). 판단 시각을 미래로 미는 것은 괜찮지만 과거로 당기면 감사 체인 검사가 그 뒤의 기록을 '미래 기록'으로 본다.
 - 표시 시간대는 `config.display_zone()` 으로 얻는다(`ZoneInfo(settings.display_tz)` 를 직접 부르지 않는다 — 이름이 틀리면 UTC 로).
 - 점검 보고서 `payload` 는 고칠 수 없으므로 렌더러(`reports/render.py`)는 예전 형식도 그려야 한다. 전송 기록(`deliveries`)은 덮어쓰지 말고 `repository.add_report_deliveries` 로 덧붙인다.
 - **자동 해결 (B-35 2단계):** `alert_deliveries` 의 키는 `(alert_id, notifier, action)` 이다(action = trigger·resolve, 마이그레이션 019). 행을 고치는 새 SQL 은 action 까지 조건에 넣는다.
