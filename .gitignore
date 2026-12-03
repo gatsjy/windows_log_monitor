@@ -16,6 +16,11 @@ deploy/airgap/agent-installers/*
 !deploy/airgap/agent-installers/*.sha256
 # 반입 묶음을 푼 서버의 ./agent-installers (docker-compose.yml)
 /agent-installers/
+# 서버용 Docker 오프라인 설치 파일(ADR-071) — 파일은 받고 해시만 저장소에
+deploy/airgap/docker-installers/*
+!deploy/airgap/docker-installers/README.md
+!deploy/airgap/docker-installers/*.sha256
+/docker-installers/
 # TLS 인증서·개인키, CA 개인키 (ADR-036) — 저장소·이미지에 넣지 않는다
 tls/
 tls-ca/

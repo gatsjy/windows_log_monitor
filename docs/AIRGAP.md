@@ -1,15 +1,15 @@
 # 폐쇄망 배포 가이드
 
-> 최종 갱신: 2026-11-30 · 버전 0.8.0
+> 최종 갱신: 2026-12-03 · 버전 0.8.0
 > 인터넷이 되지 않는 사내망 서버에 Log Monitor 를 설치·업그레이드하는 절차입니다.
-> 스크립트: `deploy/airgap/make-bundle.sh`(묶음 만들기), `deploy/airgap/install.sh`(설치·업그레이드). 리허설 기록은 §13.
+> 스크립트: `deploy/airgap/make-bundle.sh`(묶음 만들기), `deploy/airgap/preflight.sh`(사전 점검), `deploy/airgap/install.sh`(설치·업그레이드, Docker 가 없으면 `--install-docker`). 리허설 기록은 §13.
 
 ## 0. 한눈에 보기
 
 ```
  [인터넷 PC]                         [반입 절차]                  [폐쇄망]
- ① make-bundle.sh ─ 묶음(.tar.gz) ─┐  (Fluent Bit Windows 설치 파일 자동 포함)
- ② Docker 오프라인 설치 파일 ───────┼─▶ 해시·백신 검사·승인 ─▶ ④ 서버: Docker 설치 → install.sh
+ ① make-bundle.sh ─ 묶음(.tar.gz) ─┐  (Docker Engine·Compose, Fluent Bit Windows 설치 파일 자동 포함)
+ ② (선택) Docker RPM/DEB ──────────┼─▶ 해시·백신 검사·승인 ─▶ ④ 서버: preflight.sh → install.sh --install-docker
  ③ (Linux 에이전트용 패키지) ───────┘   (망연계/USB)          ⑤ 서버 화면에서 '에이전트 설치 묶음' zip 을 받아
                                                                  PC 에 배포 (PC 도 폐쇄망 — 인터넷 불필요)
                                                               ⑥ 설치 확인 체크리스트
@@ -18,10 +18,10 @@
 | 단계 | 어디서 | 하는 일 | 결과물 |
 |---|---|---|---|
 | ① | 인터넷 PC (Docker 설치) | `make-bundle.sh` 실행 | `log-monitor-<버전>-amd64.tar.gz` + `.sha256` |
-| ② | 인터넷 PC | 서버 OS 에 맞는 Docker Engine·Compose 설치 파일 받기 | `docker-*.tgz` 또는 `*.rpm` / `*.deb` |
+| ② | 인터넷 PC | **보통 할 일 없음** — ①이 Docker Engine·Compose 정적 설치 파일을 넣습니다(§4 방법 0). 사내 기준이 OS 패키지 설치면 RPM/DEB 를 받음(§4 방법 B·C) | (`*.rpm` / `*.deb`) |
 | ③ | 인터넷 PC | (Linux 서버에도 설치할 때) Fluent Bit Linux 패키지 받기. Windows 용은 ①이 자동으로 받음 | `*.rpm` / `*.deb` |
 | — | 반입 | 해시 확인, 백신 검사, 반입 승인·기록 | 반입 기록 (§6) |
-| ④ | 폐쇄망 서버 | Docker 설치 → 묶음 풀기 → `install.sh` | 기동된 서비스 |
+| ④ | 폐쇄망 서버 | 묶음 풀기 → `preflight.sh`(사전 점검, §7.1) → `install.sh` (Docker 가 없으면 `--install-docker` 로 함께 설치) | 기동된 서비스 |
 | ⑤ | 폐쇄망 PC·서버 | 서버 화면 '수집 PC > 에이전트 설치' 에서 zip 내려받기 → PC 에서 `install.cmd` | 수집 PC 화면에 나타남 |
 | ⑥ | 폐쇄망 | 설치 확인 | 점검 기록 (§9) |
 
@@ -30,13 +30,15 @@
 - 파이썬 패키지는 이미지 안에 들어 있고, 실행 중에 아무것도 내려받지 않습니다.
 - Oracle 연동은 thin 모드라 Oracle Client 설치가 필요 없습니다.
 - `install.sh` 는 이미지를 묶음에서 불러오고, 기동할 때 내려받기를 막습니다(`--pull never`).
+- Docker 도 묶음에 들어 있습니다(정적 바이너리 — OS 저장소·인터넷 없이 설치, §4 방법 0).
 
 ## 1. 준비물 체크리스트
 
 | 구분 | 항목 | 비고 |
 |---|---|---|
-| 반입 파일 | 반입 묶음 `log-monitor-<버전>-<arch>.tar.gz` (+ `.sha256`) | 약 260MB. 이미지 3개 + 설정·에이전트·문서·소스 + Fluent Bit Windows 설치 파일 |
-| 반입 파일 | Docker Engine + Compose 플러그인 오프라인 설치 파일 | §4. 서버에 이미 있으면 생략 |
+| 반입 파일 | 반입 묶음 `log-monitor-<버전>-<arch>.tar.gz` (+ `.sha256`) | 약 370MB. 이미지 3개 + 설정·에이전트·문서·소스 + Fluent Bit Windows 설치 파일 + Docker Engine·Compose 설치 파일(약 110MB, `--no-docker` 면 빠짐) |
+| 반입 파일 | (선택) Docker RPM/DEB | 묶음의 Docker 대신 OS 패키지로 설치할 때만 (§4 방법 B·C) |
+| 서버 OS | `iptables` 명령 (RHEL 계열 `iptables-nft`, Ubuntu `iptables`) | 묶음의 Docker 가 필요로 함. 최소 설치 OS 면 설치 DVD(로컬 저장소)에서. `preflight.sh` 가 확인 |
 | 반입 파일 | (선택) Fluent Bit Linux 패키지 | §5. Windows 용은 묶음에 자동 포함 |
 | 사내 정보 | 서버 IP·DNS 이름, 사용자가 접속할 주소(`--public-url`, https 권장) | 알림 메일 링크·TLS 인증서 이름(§7.5). DNS 에 등록하지 않은 이름이어도 됨 |
 | 사내 정보 | (선택) 사내 PKI 서버 인증서·개인키·루트 CA | 없으면 install.sh 가 자체 CA 로 만듦 (§7.5) |
@@ -53,7 +55,7 @@
 | OS | Linux x86_64: RHEL·Rocky·AlmaLinux 8/9, Ubuntu 22.04/24.04 (커널 4.x 이상, systemd) |
 | CPU 종류 | **묶음과 같아야 합니다.** 일반 서버는 `amd64`(x86_64). `uname -m` 으로 확인 |
 | 사양 | PC 50대 기준 4코어 · 메모리 8GB · 디스크 100GB(SSD). 200대 이상은 8코어 · 16~32GB · 500GB+ ([PERFORMANCE.md](PERFORMANCE.md) §5) |
-| 디스크 배치 | Docker 데이터(`/var/lib/docker`, DB 포함)와 `/opt/log-monitor/archive`(보관 파일)를 넉넉한 볼륨에. DB 만 별도 파티션(예: `/appl`)에 두려면 `install.sh --pgdata /appl/pgdata` (§7.6), 프로그램·보관 파일·백업까지면 `--target /appl/log-monitor` |
+| 디스크 배치 | Docker 데이터(`/var/lib/docker`, DB 포함)와 `/opt/log-monitor/archive`(보관 파일)를 넉넉한 볼륨에. DB 만 별도 파티션(예: `/appl`)에 두려면 `install.sh --pgdata /appl/pgdata` (§7.6), 프로그램·보관 파일·백업까지면 `--target /appl/log-monitor`, Docker 이미지·컨테이너까지면(묶음의 Docker 로 새로 설치할 때) `--docker-data-root /appl/docker` (§4 방법 0) |
 | 메모리 설정 | 기본값은 4GB 서버 기준. 8GB 이상이면 `.env` 의 `WLM_PG_*`·`WLM_*_MEM_LIMIT` 를 올림 (docs/PERFORMANCE.md §4). 기존 서버의 `.env` 는 업그레이드해도 그대로이니 직접 고칠 것 |
 
 **포트 (방화벽):**
@@ -85,6 +87,9 @@
   - 해시는 저장소에 고정한 `deploy/airgap/agent-installers/<zip>.sha256` 으로 확인합니다. 버전을 올리면 새 `.sha256` 을 확인해 커밋합니다(CI 윈도 작업도 같은 파일을 씁니다).
   - 이 파일이 서버 화면의 '에이전트 설치 묶음' zip 에 그대로 들어가므로, 폐쇄망 PC 에 따로 반입할 것이 없습니다.
   - 인터넷이 안 되는 빌드 PC 라면 `--no-agent-download` 로 끄고 `deploy/airgap/agent-installers/` 에 직접 넣습니다.
+- Docker Engine(29.9.3)·Compose(5.7.2) 정적 설치 파일도 받아 해시를 확인하고 묶음의 `docker-installers/` 에 넣습니다(§4 방법 0). 버전은 `DOCKER_VERSION`·`COMPOSE_VERSION`, 빼려면 `--no-docker`(서버에 Docker 가 이미 있거나 OS 패키지로 설치할 때).
+  - 해시는 저장소에 고정한 `deploy/airgap/docker-installers/*.sha256` 으로 확인합니다. Compose 는 공식 릴리스의 `.sha256` 과 같은 값이고, Docker 정적 묶음은 공식 해시가 없어 처음 받을 때 계산해 고정했습니다.
+  - 버전을 올리면 고정 파일이 없어 받은 파일로 새 `.sha256` 을 만들고 경고합니다 — 내용을 검토해 커밋해야 다음부터 그 값으로 확인합니다(받은 파일 자체는 `.gitignore`).
 - 결과물 (`dist/`):
 
 ```
@@ -95,6 +100,7 @@ log-monitor-0.8.0-amd64.tar.gz.sha256   반입 신청서에 적을 해시
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
           docker-compose.yml, .env.example, config/, collector/, agent/, docs/, server/(소스), deploy/
           agent-installers/            Fluent Bit Windows 설치 파일 (+ .sha256)
+          docker-installers/           Docker Engine 정적 묶음·Compose 플러그인 (+ .sha256, install.sh --install-docker 가 씀)
           VERSION, SHA256SUMS          버전·대상 CPU, 파일별 해시
 ```
 
@@ -102,12 +108,31 @@ log-monitor-0.8.0-amd64.tar.gz.sha256   반입 신청서에 적을 해시
 
 ## 4. [인터넷 PC] Docker 오프라인 설치 파일
 
-서버에 Docker Engine 과 Compose 플러그인이 없으면 준비합니다. 모두 오픈소스입니다(Moby·containerd·Compose: Apache 2.0).
-Docker Desktop 은 서버에 쓰지 않습니다. 세 방법 중 하나를 고르고, 서버 OS 의 공식 설치 문서(docs.docker.com/engine/install)도 함께 확인합니다.
+서버에 Docker Engine 과 Compose 플러그인이 없으면 준비합니다. 모두 오픈소스입니다(Moby·containerd·runc·Compose: Apache 2.0, docker-init(tini): MIT).
+Docker Desktop 은 서버에 쓰지 않습니다. **보통은 방법 0** — 묶음에 이미 들어 있어 따로 준비할 것이 없습니다. 사내 기준이 OS 패키지 설치이거나 SELinux 로 컨테이너를 격리해야 하면 방법 B·C 를 씁니다.
+Compose 는 **2.24 이상**이어야 합니다(`docker-compose.yml` 의 `env_file.required` — 그 전 버전은 파일을 읽지 못함). `install.sh`·`preflight.sh` 가 확인합니다.
 
-### 방법 A — 정적 바이너리 (OS 종류와 무관, 가장 단순)
+### 방법 0 — 묶음의 Docker (`install.sh --install-docker`, ADR-071)
 
-인터넷 PC에서:
+`make-bundle.sh` 가 넣은 정적 바이너리(Docker Engine 29.9.3 — `dockerd`·`containerd`·`runc` 포함, Compose 5.7.2)를 `install.sh` 가 설치합니다. 인터넷 PC 에서 할 일은 없습니다.
+
+```bash
+sudo ./deploy/airgap/preflight.sh --public-url https://logmon.corp.local:8080 --docker-data-root /appl/docker   # 먼저 점검만 (§7.1)
+sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker --public-url https://logmon.corp.local:8080
+```
+
+- **하는 일:** 해시 확인 → 실행 파일을 `/usr/bin`, Compose 를 `/usr/local/lib/docker/cli-plugins/docker-compose` 에 → systemd 서비스 `docker` 를 등록·시작(`/etc/systemd/system/docker.service`, 재부팅해도 자동 시작) → 이어서 Log Monitor 설치.
+- **`--docker-data-root DIR`**(선택): 이미지·컨테이너를 둘 곳(기본 `/var/lib/docker`). `/etc/docker/daemon.json` 의 `data-root` 로 적습니다. `--pgdata`(DB)·`--target`(프로그램·보관 파일·백업)과 같이 주면 모두 `/appl` 에 둡니다.
+- **조건:** systemd, `iptables` 명령(최소 설치 OS 면 설치 DVD 에서 `iptables-nft`), 서버 CPU 와 같은 묶음.
+- **Docker 가 이미 있으면 건드리지 않습니다** — 설치를 건너뛰고 그 Docker 로 설치합니다(데이터 위치·OS 패키지와 엉키지 않게). 그때 `--docker-data-root` 를 주면 멈춥니다.
+- **멈추는 경우(아무것도 바꾸기 전에):** 설치 파일의 해시가 다름, `/etc/docker/daemon.json` 이 이미 있는데 `--docker-data-root` 를 줌, 예전 설치의 `docker.service` 가 남아 있음, systemd 가 아님, `iptables` 없음, `docker` 명령이 podman(`podman-docker` 패키지 — `sudo dnf remove podman-docker` 후 다시). `preflight.sh` 가 같은 판단을 미리 보여 줍니다.
+- **SELinux:** 이 Docker 는 `container-selinux` 정책 없이 돌고 컨테이너에 SELinux 격리를 걸지 않습니다. `install.sh` 의 레이블 단계는 '[참고] SELinux 레이블을 붙이지 못했습니다' 한 줄로 넘어가며 정상입니다. 컨테이너 SELinux 격리가 사내 기준이면 방법 B(`docker-ce` + `container-selinux` RPM)를 씁니다.
+- **Docker 만 나중에 올리기:** 새 묶음의 `docker-installers/` 에서 `sudo systemctl stop docker && sudo tar -xzf docker-<버전>-x86_64.tgz --strip-components=1 -C /usr/bin && sudo install -m 755 docker-compose-<버전>-linux-x86_64 /usr/local/lib/docker/cli-plugins/docker-compose && sudo systemctl start docker` (컨테이너는 `restart: unless-stopped` 로 다시 뜸). `--install-docker` 는 있는 Docker 를 올리지 않습니다.
+- **지우기:** `sudo systemctl disable --now docker`, `/etc/systemd/system/docker.service`·`/etc/docker/daemon.json`·`/usr/local/lib/docker/cli-plugins/docker-compose` 와 `/usr/bin` 의 `dockerd docker containerd containerd-shim-runc-v2 ctr runc docker-init docker-proxy` 를 지우고 `sudo systemctl daemon-reload`. 데이터(`/var/lib/docker` 또는 `--docker-data-root`)는 따로.
+
+### 방법 A — 정적 바이너리를 손으로 (방법 0 과 같은 파일, 스크립트 없이)
+
+인터넷 PC에서 (또는 묶음의 `docker-installers/` 를 그대로):
 - `https://download.docker.com/linux/static/stable/x86_64/` → `docker-<버전>.tgz`
 - `https://github.com/docker/compose/releases` → `docker-compose-linux-x86_64`
 
@@ -198,19 +223,34 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 
 ## 7. [폐쇄망 서버] 설치
 
-### 7.1 Docker 확인
-
-```bash
-docker version && docker compose version && uname -m      # x86_64 이면 amd64 묶음
-```
-
-### 7.2 묶음 풀고 설치
+### 7.1 묶음 풀기와 사전 점검 (`preflight.sh`)
 
 ```bash
 sha256sum -c log-monitor-0.8.0-amd64.tar.gz.sha256
 tar -xzf log-monitor-0.8.0-amd64.tar.gz
 cd log-monitor-0.8.0-amd64
+sudo ./deploy/airgap/preflight.sh --public-url https://logmon.corp.local:8080 --syslog --pgdata /appl/pgdata   # install.sh 에 줄 옵션 그대로
+```
+
+아무것도 바꾸지 않고 모자란 것을 한 번에 보여 줍니다. 항목마다 **[통과]**·**[확인]**(되지만 운영 전에 볼 것)·**[실패]**(이대로는 설치·운영이 안 됨), 끝에 요약. [실패]가 있으면 종료 코드 1 입니다.
+
+| 묶음 | 보는 것 |
+|---|---|
+| 서버 | OS(시험한 배포판인지), CPU 가 묶음과 같은지, systemd, 코어·메모리(2코어·3.5GB 미만 실패, 4코어·8GB 권장), 커널, overlay, 시간 동기화(NTP) |
+| Docker | Engine 20.10·Compose 2.24 이상. 없으면 묶음의 Docker 로 설치할 수 있는지(§4 방법 0 — 해시·`daemon.json`·예전 `docker.service`·`iptables`), `docker` 명령이 podman 인지 |
+| 디스크 | Docker 데이터·`--pgdata`·설치 폴더의 남은 공간(최소·권장), DB 와 Docker 데이터가 같은 파일 시스템인지, `--pgdata` 로 그 폴더를 쓸 수 있는지(install.sh 와 같은 판단) |
+| 포트 | 8080·6977(평문 설치면 6976)·syslog 포트를 다른 프로그램이 쓰는지 (이 설치가 쓰는 것은 통과) |
+| 보안 | SELinux, firewalld 에 열리지 않은 포트(열 명령을 함께 보여 줌), ufw |
+| 설치 상태 | 새 설치인지 업그레이드(`--upgrade`)인지 |
+
+- 같은 함수(`pgdata.sh`·`docker-offline.sh`)를 install.sh 와 함께 써서 판단이 갈리지 않습니다. 결과를 반입·설치 기록에 붙여 두면 좋습니다.
+- root 가 아니면 일부(포트를 쓰는 프로그램, Docker)를 정확히 보지 못합니다 — `sudo` 로.
+
+### 7.2 설치
+
+```bash
 sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --syslog
+# Docker 가 없는 서버: ... --install-docker [--docker-data-root /appl/docker] (§4 방법 0)
 # 사용자가 IP 로 접속: --public-url https://10.0.0.10:8080 (인증서 이름 logmon.internal + IP 로 자동)
 # 사내 PKI 인증서: ... --tls-cert server.crt --tls-key server.key --tls-ca root-ca.crt
 # DB 데이터를 다른 디스크(/appl 등)에: ... --pgdata /appl/pgdata (§7.6)
@@ -226,10 +266,13 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 | `--syslog` | syslog 수신기(514, 1514)도 기동. 업그레이드 때도 똑같이 붙입니다 |
 | `--target DIR` | 설치 위치 (기본 `/opt/log-monitor`) |
 | `--pgdata DIR` | DB 데이터를 이 **빈 폴더**에 둡니다(예: `/appl/pgdata`). 다른 디스크·파티션에 둘 때. 없으면 지금처럼 Docker 기본 위치(`/var/lib/docker`) (§7.6) |
+| `--install-docker` | 서버에 Docker 가 없으면 묶음의 Docker Engine·Compose 를 먼저 설치(systemd 서비스, §4 방법 0). 있으면 건너뜀 — 업그레이드에 붙여도 됨 |
+| `--docker-data-root DIR` | `--install-docker` 와 함께: Docker 이미지·컨테이너를 둘 곳(예: `/appl/docker`). Docker 가 이미 있으면 멈춤 |
 
 **install.sh 가 하는 일:**
-1. 사전 점검: Docker·Compose 확인, **서버 CPU 와 묶음 CPU 일치** 확인, 중복 설치 방지
-2. `SHA256SUMS` 로 모든 파일 무결성 확인 (하나라도 다르면 중단)
+0. (`--install-docker`, Docker 가 없을 때) 묶음의 Docker 설치 파일 해시 확인 → 설치 → systemd 서비스 `docker` 시작 (§4 방법 0)
+1. 사전 점검: Docker·**Compose 2.24 이상** 확인, **서버 CPU 와 묶음 CPU 일치** 확인, 중복 설치 방지
+2. (무결성) 묶음 전체는 풀기 전에 `.sha256` 으로 확인합니다(§6·§7.1). install.sh 는 묶음 안의 파일별 `SHA256SUMS` 를 다시 보지 않습니다 — 파일별로 확인하려면 묶음 폴더에서 `sha256sum --quiet -c SHA256SUMS`
 3. 이미지 불러오기 (`docker load`)
 4. 프로그램 파일을 `/opt/log-monitor` 로 복사
 5. `.env` 생성: DB 비밀번호·수집 API 키·암호화 키(`WLM_SECRET_KEY`)를 **무작위로** 만들고 권한 600. API 문서(`/docs`)는 숨김
@@ -266,6 +309,8 @@ sudo ufw allow 6977/tcp && sudo ufw allow from 10.0.10.0/24 to any port 8080 pro
 
 - Docker 가 게시한 포트는 iptables 규칙을 직접 넣기 때문에, 호스트 방화벽과 별도로 **네트워크 방화벽**에서도 출발지 대역을 제한합니다.
 - SELinux Enforcing 에서 화면 저장이 안 되면: `sudo chcon -R -t container_file_t /opt/log-monitor/config /opt/log-monitor/archive /opt/log-monitor/collector` (install.sh 가 root 로 실행되면 자동).
+  - 묶음의 Docker(§4 방법 0)는 `container-selinux` 정책이 없어 이 레이블이 없습니다 — install.sh 는 '[참고]' 한 줄로 알리고 계속하며, 그 Docker 는 컨테이너에 SELinux 격리를 걸지 않아 레이블 없이도 저장됩니다.
+- `preflight.sh`(§7.1)가 firewalld 에 열리지 않은 포트와 열 명령을 보여 줍니다.
 
 ### 7.5 HTTPS·에이전트 TLS (ISMS 2.7.1, ADR-036)
 
@@ -327,7 +372,7 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 - **경고 한 줄은 정상:** 기동할 때 compose 가 `volume "log-monitor_pgdata" already exists but was not created by Docker Compose` 를 냅니다 — 미리 만든 볼륨을 쓴다는 뜻입니다. `docker-compose.yml` 의 볼륨 정의는 일부러 바꾸지 않았습니다(바꾸면 기존 설치를 올릴 때 compose 가 볼륨을 다시 만들자고 묻습니다 — ADR-070).
 - **업그레이드:** `install.sh --upgrade` 는 기록한 폴더를 그대로 씁니다(`--pgdata` 를 다시 줄 필요 없음). 볼륨이 다른 곳을 가리키면 멈춥니다.
 - **`docker compose down -v` 를 했으면:** 볼륨 정보만 지워지고 **데이터는 `/appl/pgdata` 에 그대로** 있습니다. 올리기 전에 `sudo ./deploy/airgap/install.sh --upgrade` 를 다시 돌리면 그 데이터에 다시 잇습니다. 그냥 `docker compose up` 하면 Docker 기본 위치에 **빈 DB** 가 새로 생깁니다(§12).
-- **용량 감시:** 디스크 용량은 이 폴더 기준으로 봅니다. 백업 서비스의 남은 공간 확인도 이 폴더의 디스크를 봅니다(주간 복구 시험·복원은 DB 크기만큼 잠깐 더 씀). 컨테이너 이미지(약 1GB)는 여전히 `/var/lib/docker` 에 있습니다 — 그것까지 옮기려면 Docker 설치 직후 `/etc/docker/daemon.json` 의 `"data-root"` 를 바꿉니다.
+- **용량 감시:** 디스크 용량은 이 폴더 기준으로 봅니다. 백업 서비스의 남은 공간 확인도 이 폴더의 디스크를 봅니다(주간 복구 시험·복원은 DB 크기만큼 잠깐 더 씀). 컨테이너 이미지(약 1GB)는 여전히 `/var/lib/docker` 에 있습니다 — 그것까지 옮기려면 묶음의 Docker 로 새로 설치할 때 `--install-docker --docker-data-root /appl/docker`(§4 방법 0), 이미 있는 Docker 는 설치 직후 `/etc/docker/daemon.json` 의 `"data-root"` 를 바꿉니다.
 - **이미 설치한 서버의 DB 옮기기**(자동으로 하지 않음 — `--upgrade --pgdata` 는 이 경우 멈춥니다):
 
 ```bash
@@ -497,7 +542,15 @@ sudo docker compose -f docker-compose.yml start api
 |---|---|---|
 | `CPU 가 다릅니다` 로 중단 | arm64 묶음을 x86 서버에 (또는 반대) | 인터넷 PC에서 `--platform linux/amd64` 로 다시 만들기 |
 | `exec format error` | 위와 같음 (스크립트 없이 수동 설치한 경우) | 위와 같음 |
-| `체크섬이 맞지 않습니다` | 반입 중 손상·변조 | 원본 해시와 비교, 다시 반입 |
+| 반입 묶음의 `sha256sum -c` 실패, 또는 `Docker 설치 파일의 해시가 맞지 않습니다` | 반입 중 손상·변조 | 원본 해시와 비교, 다시 반입 |
+| `docker 가 없습니다` 로 중단 | 서버에 Docker 가 없음 | 묶음의 Docker 로: `install.sh` 에 `--install-docker` (§4 방법 0). 먼저 `preflight.sh` 로 점검 |
+| `Docker Compose … 2.24 이상이 필요합니다` | OS 패키지의 옛 Compose(compose 파일의 `env_file.required` 를 못 읽음) | 묶음의 Compose 로 바꿈: `sudo install -m 755 docker-installers/docker-compose-*-linux-x86_64 /usr/local/lib/docker/cli-plugins/docker-compose` → `docker compose version` 확인 (OS 패키지의 플러그인 `/usr/libexec/docker/cli-plugins` 보다 먼저 쓰임) |
+| `docker 명령이 podman 입니다` | RHEL 의 `podman-docker` 패키지가 `docker` 명령을 podman 으로 바꿔 둠 | `sudo dnf remove podman-docker` → `--install-docker` 로 다시 (podman 자체는 그대로 둬도 됨) |
+| `iptables 가 없습니다` (`--install-docker`) | 최소 설치 OS | 설치 DVD(로컬 저장소)에서 `sudo dnf install iptables-nft` (Ubuntu `sudo apt install iptables`) 후 다시 |
+| `docker.service 가 이미 있습니다` (`--install-docker`) | 예전에 지운 Docker 의 서비스 파일이 남음 | 그 Docker 를 다시 쓸지 정리할지 정합니다. 정리: `sudo systemctl disable docker` → 그 파일을 지우고 `sudo systemctl daemon-reload` → 다시 |
+| `/etc/docker/daemon.json 이 이미 있습니다` | `--docker-data-root` 를 줬는데 설정 파일이 이미 있음(덮지 않음) | 그 파일에 `"data-root": "/appl/docker"` 를 직접 넣고 `--docker-data-root` 없이 `--install-docker` |
+| `docker 서비스를 시작하지 못했습니다` / `60초 안에 준비되지 않았습니다` | 커널 기능(overlay·netfilter)·다른 컨테이너 런타임과 충돌 | `journalctl -u docker -b` 의 오류대로. 고친 뒤 `sudo systemctl restart docker` → `install.sh` 다시(이미 설치된 Docker 는 건너뜀) |
+| `[참고] SELinux 레이블(container_file_t)을 붙이지 못했습니다` | 묶음의 Docker(`container-selinux` 정책 없음) | 정상 — 조치 없음(§7.4). `docker-ce` RPM 인데 이 줄이 나오면 `container-selinux` 가 설치됐는지 확인 |
 | 기동 시 `pull access denied` / 인터넷 접속 시도 | `--pull never` 없이 수동으로 `docker compose up` | `up -d --no-build --pull never` 로 기동 |
 | api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의). 지금 install.sh 는 데이터가 든 옛 볼륨을 1단계에서 알리고 멈춥니다 |
 | `--pgdata` 설치가 1단계에서 멈춤 | 폴더가 비어 있지 않음, 마운트 지점 자체(`lost+found`)를 줌, 같은 이름의 볼륨이 다른 곳을 가리킴 | 메시지대로 — 비어 있는 하위 폴더(예: `/appl/pgdata`)를 주거나, 필요 없는 옛 볼륨을 확인한 뒤 지우고 다시 (§7.6) |
@@ -521,6 +574,17 @@ sudo docker compose -f docker-compose.yml start api
 | 알림 메일이 안 옴 | 릴레이 주소·포트·인증 | 환경설정 > 메일 서버 > 테스트의 오류 문구 확인 |
 
 ## 13. 검증 기록 (2026-10-04, 개발 PC 리허설)
+
+### 2026-12-03 Docker 가 없는 리눅스 서버 (`--install-docker`, ADR-071 — Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
+
+Rocky Linux 9.9 + systemd(PID 1), Docker 없음, `--network none`, `/appl` 은 별도 볼륨. 0.8.0 묶음에 이 변경의 스크립트와 `docker-installers/`(Docker 29.9.3·Compose 5.7.2)를 넣어 시험.
+- `preflight.sh --target /appl/log-monitor --pgdata /appl/pgdata --docker-data-root /appl/docker --public-url https://…`: 실패 0 · 확인 2('Docker 가 없음 — 묶음의 Docker 로 설치 가능'·'DB 와 Docker 데이터가 같은 파일 시스템').
+- `install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata --public-url https://logmon.corp.test:8080` 한 번으로: docker 서비스 enabled·active, data-root `/appl/docker`, `/appl/pgdata`(PostgreSQL 17, 70:70), api·db healthy, TLS 6977 로 로그 120건 저장. 설치 뒤 `preflight.sh --upgrade` 는 포트를 '이 설치가 쓰는 중'으로 통과.
+- **재부팅 흉내**(컨테이너 재시작 — `/run` 은 tmpfs 라 비워짐): systemd 가 docker 를 올리고 컨테이너가 다시 healthy, 120건 그대로. `install.sh --upgrade --install-docker` 는 'Docker 가 이미 있어 설치를 건너뜁니다'로 업그레이드만.
+- 사전 점검의 [실패]를 Docker 없는 서버에서 하나씩: `/etc/docker/daemon.json` 있음 + `--docker-data-root`, 예전 `docker.service` 남음, `iptables` 없음, 설치 파일 한 바이트 바뀜 — 모두 install.sh 와 같은 이유로 실패. Docker 가 있는 서버에 `--docker-data-root` 도 실패.
+- **발견해 고친 것:** 사전 점검의 포트 이름이 공백에서 쪼개져 '웹'·'화면' 두 줄로 나옴(배열로). (검토에서) SELinux Enforcing 인 최소 설치 서버에 묶음의 Docker 를 쓰면 `container-selinux` 정책이 없어 `chcon -t container_file_t` 가 실패하고, 예전 install.sh 는 `set -e` 로 6.5·7 단계에서 멈췄을 것 — 이제 '[참고]'로 알리고 계속(이 리허설은 SELinux 가 없는 커널이라 재현하지 못함).
+- 판단 경우(버전 비교·파일 고르기·임시 루트 설치·거부 6가지·podman·옛 Compose·사전 점검)는 `tools/ci/test_airgap_docker.sh`(CI) — 일부러 망가뜨린 변형 8가지를 모두 실패로 잡고 대조군은 통과.
+- **아직:** 실제 RHEL·Ubuntu 서버(SELinux Enforcing, 사내 방화벽)에서는 하지 않았습니다(B-25).
 
 ### 2026-12-03 DB 데이터를 다른 디스크에 (`--pgdata`, ADR-070 — Docker-in-Docker, 인터넷 없음)
 
