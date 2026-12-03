@@ -9,6 +9,9 @@
 #   --port N          웹 화면 포트 (기본 8080, 사용자가 접속)
 #   --ingest-port N   에이전트 로그 수집 전용 평문 포트 (기본 6976, 수집 API 만 열림)
 #   --syslog          syslog 수신기(514/udp·tcp, 1514/tcp)도 기동
+#   --install-docker  서버에 Docker 가 없으면 묶음의 Docker Engine·Compose 를 먼저 설치 (정적 바이너리 + systemd, §4). 있으면 건너뜀
+#   --docker-data-root DIR  위와 함께: Docker 이미지·컨테이너를 둘 곳 (예: /appl/docker, 기본 /var/lib/docker)
+#   먼저 점검만:      sudo ./deploy/airgap/preflight.sh (같은 옵션) — 아무것도 바꾸지 않고 모자란 것을 보여 준다
 #   --pgdata DIR      DB 데이터를 다른 디스크의 빈 폴더에 (예: /appl/pgdata, §7.6). 업그레이드는 기록한 폴더를 지키고,
 #                     docker compose down -v 로 볼륨이 지워졌으면 그 폴더의 DB 에 다시 잇는다
 #   --upgrade         기존 설치를 새 버전으로: DB 백업 → 이미지 → 프로그램 파일 교체 → 재기동
@@ -29,6 +32,8 @@ INGEST_PORT=""
 SYSLOG=0
 UPGRADE=0
 PGDATA_DIR=""
+INSTALL_DOCKER=0
+DOCKER_DATA_ROOT=""
 TLS_NAMES=()
 TLS_IPS=()
 TLS_CERT=""
@@ -43,12 +48,14 @@ while [ $# -gt 0 ]; do
     --syslog) SYSLOG=1; shift ;;
     --upgrade) UPGRADE=1; shift ;;
     --pgdata) PGDATA_DIR=$2; shift 2 ;;
+    --install-docker) INSTALL_DOCKER=1; shift ;;
+    --docker-data-root) DOCKER_DATA_ROOT=$2; shift 2 ;;
     --tls-name) TLS_NAMES+=("$2"); shift 2 ;;
     --tls-ip) TLS_IPS+=("$2"); shift 2 ;;
     --tls-cert) TLS_CERT=$2; shift 2 ;;
     --tls-key) TLS_KEY=$2; shift 2 ;;
     --tls-ca) TLS_CA=$2; shift 2 ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "알 수 없는 옵션: $1 (--help 참고)" >&2; exit 2 ;;
   esac
 done
@@ -61,19 +68,52 @@ env_set() {  # 값에 | 가 없다는 전제 (무작위 hex·URL·이미지 이�
   if grep -q "^$1=" "$TARGET/.env"; then sed -i "s|^$1=.*|$1=$2|" "$TARGET/.env"; else echo "$1=$2" >> "$TARGET/.env"; fi
 }
 rand_hex() { openssl rand -hex "$1" 2>/dev/null || head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+# SELinux 레이블 — container_file_t 는 container-selinux 정책(docker-ce·podman RPM 이 함께 깖)이 있어야 있다. 묶음의 정적 Docker(--install-docker)는
+# 그 정책 없이 돌고 컨테이너에 SELinux 를 걸지 않아 레이블이 필요 없다 → 붙이지 못해도 멈추지 않고 알린다(예전에는 set -e 로 설치가 멈췄다)
+selinux_label() {
+  chcon -R -t container_file_t "$@" 2>/dev/null \
+    || echo "  [참고] SELinux 레이블(container_file_t)을 붙이지 못했습니다 — container-selinux 정책이 없으면 정상입니다(묶음의 Docker). 있다면: sudo chcon -R -t container_file_t $*"
+}
 
 [ -f "$BUNDLE/VERSION" ] || die "묶음 폴더가 아닙니다 (VERSION 없음): $BUNDLE"
 VERSION=$(info version)
 PLATFORM=$(info platform)
 API_IMAGE=$(info api_image)
+# shellcheck source=docker-offline.sh
+. "$BUNDLE/deploy/airgap/docker-offline.sh"
+case "$(uname -m)" in x86_64|amd64) HOST_ARCH=amd64 ;; aarch64|arm64) HOST_ARCH=arm64 ;; *) HOST_ARCH=$(uname -m) ;; esac
+CPU_MISMATCH="CPU 가 다릅니다: 서버 linux/${HOST_ARCH}, 묶음 ${PLATFORM} — make-bundle.sh --platform linux/${HOST_ARCH} 로 다시 만드세요"
+
+# ------------------------------------------------------------------ 0. Docker (--install-docker)
+# Docker 가 없는 서버면 묶음의 정적 바이너리로 먼저 설치한다(ADR-071). 이미 있으면 건드리지 않는다 — 데이터 위치·OS 패키지와 엉킬 수 있다
+if [ "$INSTALL_DOCKER" = 1 ]; then
+  if command -v docker >/dev/null 2>&1; then
+    ! docker_is_podman || die "$PODMAN_MSG"
+    [ -z "$DOCKER_DATA_ROOT" ] || die "Docker 가 이미 설치되어 있습니다 — --docker-data-root 는 묶음에서 새로 설치할 때만 씁니다(지금 Docker 의 데이터 위치는 바꾸지 않습니다)"
+    echo "  (--install-docker: Docker 가 이미 있어 설치를 건너뜁니다)"
+  else
+    step "0. Docker 설치 — 반입 묶음의 정적 바이너리 (docs/AIRGAP.md §4)"
+    [ "linux/${HOST_ARCH}" = "$PLATFORM" ] || die "$CPU_MISMATCH"
+    [ "$(id -u)" = 0 ] || die "Docker 설치는 root 로 실행하세요 (sudo)"
+    DOCKER_MSG=$(docker_offline_install "$BUNDLE/docker-installers" "$DOCKER_DATA_ROOT") || die "$DOCKER_MSG"
+    echo "  Docker $(docker_engine_version), Compose $(compose_version) — systemd 서비스 docker (재부팅해도 자동 시작)"
+    [ -z "$DOCKER_DATA_ROOT" ] || echo "  Docker 데이터(이미지·컨테이너): $DOCKER_DATA_ROOT"
+  fi
+elif [ -n "$DOCKER_DATA_ROOT" ]; then
+  die "--docker-data-root 는 --install-docker 와 함께 씁니다(묶음에서 Docker 를 새로 설치할 때)"
+fi
 
 # ------------------------------------------------------------------ 1. 사전 점검
 step "1. 사전 점검 (버전 ${VERSION}, ${PLATFORM})"
-command -v docker >/dev/null || die "docker 가 없습니다 — docs/AIRGAP.md 2단계(Docker 오프라인 설치)를 먼저 하세요"
-docker compose version >/dev/null 2>&1 || die "docker compose 플러그인이 없습니다 — docs/AIRGAP.md 2단계"
+command -v docker >/dev/null || die "docker 가 없습니다 — 묶음의 Docker 를 쓰려면 --install-docker 를 붙이세요 (docs/AIRGAP.md §4). 먼저 점검만: ./deploy/airgap/preflight.sh"
+! docker_is_podman || die "$PODMAN_MSG"
+docker compose version >/dev/null 2>&1 || die "docker compose 플러그인이 없습니다 — docs/AIRGAP.md §4"
 docker info >/dev/null 2>&1 || die "Docker 데몬에 접속할 수 없습니다 (sudo 로 실행했는지, systemctl status docker 확인)"
-case "$(uname -m)" in x86_64|amd64) HOST_ARCH=amd64 ;; aarch64|arm64) HOST_ARCH=arm64 ;; *) HOST_ARCH=$(uname -m) ;; esac
-[ "linux/${HOST_ARCH}" = "$PLATFORM" ] || die "CPU 가 다릅니다: 서버 linux/${HOST_ARCH}, 묶음 ${PLATFORM} — make-bundle.sh --platform linux/${HOST_ARCH} 로 다시 만드세요"
+# compose 파일의 env_file.required 는 Compose 2.24 부터 — 그 전 버전은 기동 직전에 알기 어려운 파싱 오류로 멈췄다
+COMPOSE_V=$(compose_version)
+version_ge "$COMPOSE_V" "$COMPOSE_MIN" \
+  || die "Docker Compose ${COMPOSE_V:-?} — ${COMPOSE_MIN} 이상이 필요합니다. 묶음의 Compose 로 바꾸려면: install -m 755 docker-installers/docker-compose-*-linux-$(docker_arch) /usr/local/lib/docker/cli-plugins/docker-compose"
+[ "linux/${HOST_ARCH}" = "$PLATFORM" ] || die "$CPU_MISMATCH"
 if [ "$UPGRADE" = 1 ]; then
   [ -f "$TARGET/.env" ] || die "업그레이드할 설치가 없습니다: $TARGET/.env"
 else
@@ -209,7 +249,7 @@ if [ ${#TLS_NAMES[@]} -gt 0 ] || [ ${#TLS_IPS[@]} -gt 0 ] || [ -n "$TLS_CERT" ];
   chmod 700 "$TARGET/tls-ca"
   [ "$(id -u)" != 0 ] || chown 10001:0 "$TARGET/tls"
   if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then
-    chcon -R -t container_file_t "$TARGET/tls" "$TARGET/tls-ca"
+    selinux_label "$TARGET/tls" "$TARGET/tls-ca"
   fi
   if [ -n "$TLS_CERT" ]; then
     install -m 644 "$TLS_CERT" "$TARGET/tls/server.crt"
@@ -266,8 +306,7 @@ if [ "$PGDATA_PLAN" != none ]; then
       echo "  볼륨 $PGDATA_VOLUME → $PGDATA_DIR  이미 연결됨 — 그대로 씁니다" ;;
   esac
   if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then
-    chcon -R -t container_file_t "$PGDATA_DIR" \
-      || echo "  [확인 필요] SELinux 레이블을 붙이지 못했습니다: sudo chcon -R -t container_file_t $PGDATA_DIR"
+    selinux_label "$PGDATA_DIR"
   fi
   env_set WLM_PGDATA_DIR "$PGDATA_DIR"   # 업그레이드 때 이 폴더를 지키는 기록 (compose 는 쓰지 않는다)
   echo "  기동 때 compose 의 경고 'volume \"$PGDATA_VOLUME\" already exists but was not created by Docker Compose' 한 줄은 정상입니다"
@@ -280,8 +319,8 @@ if [ "$(id -u)" = 0 ]; then
   chown -R 10001:10001 "$TARGET/config" "$TARGET/archive"   # 컨테이너 사용자(uid 10001)가 화면 저장·보관 파일 기록
   if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then
     # backups/ 는 backup 서비스가 쓰고, deploy/backup/backup.sh 는 그 서비스가 읽는다
-    chcon -R -t container_file_t "$TARGET/config" "$TARGET/archive" "$TARGET/collector" "$TARGET/backups" "$TARGET/replica" "$TARGET/deploy/backup"
-    [ ! -d "$TARGET/tls" ] || chcon -R -t container_file_t "$TARGET/tls"
+    selinux_label "$TARGET/config" "$TARGET/archive" "$TARGET/collector" "$TARGET/backups" "$TARGET/replica" "$TARGET/deploy/backup"
+    [ ! -d "$TARGET/tls" ] || selinux_label "$TARGET/tls"
     echo "  SELinux: 컨테이너가 읽고 쓸 수 있게 레이블 지정"
   fi
   echo "  config/, archive/ → uid 10001"

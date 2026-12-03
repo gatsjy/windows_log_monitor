@@ -7,8 +7,12 @@
 
 ### 추가
 - **DB 데이터를 다른 디스크에 (`install.sh --pgdata`, ADR-070):** 새로 설치할 때 `--pgdata /appl/pgdata` 를 주면 DB(PostgreSQL) 데이터를 그 빈 폴더에 둡니다 — OS 디스크가 아닌 별도 파티션(`/appl` 등)에 둘 때. 설치 스크립트가 기동 전에 DB 볼륨 `log-monitor_pgdata` 를 그 폴더에 연결해 만들고(SELinux 레이블 포함) `.env` 에 `WLM_PGDATA_DIR` 로 기록합니다. 안 되는 경우(폴더가 비어 있지 않음·마운트 지점 자체·같은 이름의 볼륨이 다른 곳을 가리킴·데이터가 남은 옛 볼륨)는 아무것도 바꾸기 전에 멈춥니다. 업그레이드는 기록한 폴더를 지키고, `docker compose down -v` 로 볼륨이 지워졌으면 그 폴더의 DB 에 다시 잇습니다(그냥 올리면 빈 DB 가 생기던 것을 막음). 옵션이 없으면 지금과 같습니다. 이미 설치한 서버의 DB 를 옮기는 절차는 AIRGAP.md §7.6.
+- **Docker 가 없는 리눅스 서버에 묶음 하나로 설치 (`install.sh --install-docker`, ADR-071):** 반입 묶음에 Docker Engine(29.9.3)·Compose(5.7.2) 정적 설치 파일이 들어갑니다(저장소에 고정한 해시로 확인, `make-bundle.sh --no-docker` 로 뺌). 서버에 Docker 가 없으면 `--install-docker` 가 해시를 확인하고 설치해 systemd 서비스 `docker` 로 등록·시작합니다(재부팅해도 자동 시작). `--docker-data-root /appl/docker` 로 이미지·컨테이너도 다른 디스크에 둡니다. Docker 가 이미 있으면 건드리지 않습니다. 설치할 수 없는 경우(해시 불일치·이미 있는 `daemon.json`·예전 `docker.service`·systemd 아님·`iptables` 없음·`docker` 명령이 podman)는 아무것도 바꾸기 전에 멈춥니다. Rocky Linux 9 systemd 컨테이너(인터넷 없음)에서 설치와 재부팅 흉내(재시작) 뒤 자동 기동을 확인했습니다 — 실제 서버 실측은 B-25(AIRGAP.md §13).
+- **설치 사전 점검 (`deploy/airgap/preflight.sh`):** 설치 전에 서버(OS·CPU·코어·메모리·커널·NTP), Docker·Compose 버전(또는 묶음의 Docker 로 설치할 수 있는지), 디스크 남은 공간, 포트를 다른 프로그램이 쓰는지, SELinux·firewalld(열 명령을 함께), 설치 상태를 한 번에 보여 줍니다. 아무것도 바꾸지 않고, [실패]가 있으면 종료 코드 1 입니다. install.sh 와 같은 판단 함수를 씁니다(AIRGAP.md §7.1).
 
 ### 변경
+- **Compose 버전 확인:** install.sh 가 Docker Compose 2.24 이상인지 먼저 봅니다. 그 전 버전은 compose 파일(`env_file.required`)을 읽지 못해 기동 직전에 알기 어려운 오류로 멈췄습니다. 묶음의 Compose 로 바꾸는 명령을 함께 알려 줍니다.
+- **SELinux 레이블을 붙이지 못해도 계속:** `container-selinux` 정책이 없는 서버(묶음의 Docker)에서 `chcon -t container_file_t` 가 실패하면 설치가 멈췄을 것을, 알리고 계속합니다.
 - **새 설치가 옛 DB 볼륨을 알림:** 데이터가 든 예전 설치의 DB 볼륨이 남아 있으면 새 `.env` 의 DB 비밀번호와 맞지 않아 기동하지 못했습니다(상태 확인에서 2분 기다린 뒤 실패). 이제 설치 첫 단계에서 알리고 멈춥니다.
 
 ## [0.8.0] - 2026-11-30

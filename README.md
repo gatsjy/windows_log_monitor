@@ -173,6 +173,7 @@ docker compose down                                          # 중지 (데이터
 | python-oracledb | Oracle 알림 연동 (thin 모드, Oracle Client 불필요) | Apache 2.0 / UPL 1.0 |
 | Mailpit | 개발용 메일 수신함 (운영 미사용) | MIT |
 | Pretendard | 화면 글꼴 (저장소에 포함, 폐쇄망에서도 동일) | SIL OFL 1.1 |
+| Docker Engine(Moby)·containerd·runc·Docker Compose | 서버 컨테이너 실행 (Docker 가 없는 폐쇄망 서버용으로 반입 묶음에 정적 바이너리 포함, `install.sh --install-docker`) | Apache 2.0 (`docker-init` = tini: MIT) |
 | 웹 UI | 순수 HTML/CSS/JS (외부 라이브러리 없음) | MIT (이 프로젝트) |
 
 - 연동 대상인 Oracle Database 자체는 사내 기존 자산이며 이 저장소에 포함되지 않습니다.

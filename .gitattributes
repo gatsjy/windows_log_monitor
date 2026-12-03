@@ -4,3 +4,6 @@ tools/ci/fixtures/** -text
 # 셸 스크립트는 리눅스(backup 컨테이너·폐쇄망 서버·Linux 에이전트)에서 돈다 — 윈도 체크아웃에서도 LF 로 둔다.
 # CRLF 면 sh 가 'set -eu\r' 를 못 읽어 backup 서비스가 기동 즉시 끝나고 재시작을 반복했다.
 *.sh text eol=lf
+# 해시 파일은 리눅스의 sha256sum -c 가 읽는다 — CRLF 면 줄 끝 \r 을 파일 이름으로 읽어 '파일 없음'으로 실패한다(RHEL 9 coreutils 8.32).
+# 반입 묶음을 윈도 PC 에서 만들어도(autocrlf) 묶음에 LF 로 들어가게 고정한다.
+*.sha256 text eol=lf
