@@ -9,6 +9,8 @@
 #   --port N          웹 화면 포트 (기본 8080, 사용자가 접속)
 #   --ingest-port N   에이전트 로그 수집 전용 평문 포트 (기본 6976, 수집 API 만 열림)
 #   --syslog          syslog 수신기(514/udp·tcp, 1514/tcp)도 기동
+#   --pgdata DIR      DB 데이터를 다른 디스크의 빈 폴더에 (예: /appl/pgdata, §7.6). 업그레이드는 기록한 폴더를 지키고,
+#                     docker compose down -v 로 볼륨이 지워졌으면 그 폴더의 DB 에 다시 잇는다
 #   --upgrade         기존 설치를 새 버전으로: DB 백업 → 이미지 → 프로그램 파일 교체 → 재기동
 #                     .env, config/(화면에서 고친 대시보드·규칙), archive/, tls/ 는 그대로 둔다.
 #   TLS 인증서 (docs/AIRGAP.md §7.5) — 업그레이드에 주면 인증서만 준비하고 켜지는 않는다:
@@ -26,6 +28,7 @@ PORT=""
 INGEST_PORT=""
 SYSLOG=0
 UPGRADE=0
+PGDATA_DIR=""
 TLS_NAMES=()
 TLS_IPS=()
 TLS_CERT=""
@@ -39,12 +42,13 @@ while [ $# -gt 0 ]; do
     --ingest-port) INGEST_PORT=$2; shift 2 ;;
     --syslog) SYSLOG=1; shift ;;
     --upgrade) UPGRADE=1; shift ;;
+    --pgdata) PGDATA_DIR=$2; shift 2 ;;
     --tls-name) TLS_NAMES+=("$2"); shift 2 ;;
     --tls-ip) TLS_IPS+=("$2"); shift 2 ;;
     --tls-cert) TLS_CERT=$2; shift 2 ;;
     --tls-key) TLS_KEY=$2; shift 2 ;;
     --tls-ca) TLS_CA=$2; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "알 수 없는 옵션: $1 (--help 참고)" >&2; exit 2 ;;
   esac
 done
@@ -96,6 +100,16 @@ if [ "$UPGRADE" = 0 ]; then
   esac
 fi
 echo "  Docker $(docker version --format '{{.Server.Version}}'), $(docker compose version --short 2>/dev/null || docker compose version)"
+# DB 데이터 폴더(--pgdata, §7.6) — 판단만 먼저 한다: 안 되는 경우면 파일을 쓰기 전에 멈춘다(중간에 멈추면 .env 만 남아 다시 설치가 막힌다).
+# 볼륨 이름은 compose 가 정한 그대로 (compose 파일의 name: log-monitor → log-monitor_pgdata)
+. "$BUNDLE/deploy/airgap/pgdata.sh"
+PGDATA_VOLUME=$( (cd "$BUNDLE" && docker compose -f docker-compose.yml config 2>/dev/null) | pgdata_name_from_config || true)
+PGDATA_VOLUME=${PGDATA_VOLUME:-log-monitor_pgdata}
+PGDATA_REC=""
+[ "$UPGRADE" = 0 ] || PGDATA_REC=$(env_get WLM_PGDATA_DIR)
+PGDATA_PLAN=$(pgdata_decide "$([ "$UPGRADE" = 1 ] && echo upgrade || echo new)" "$PGDATA_VOLUME" "$PGDATA_DIR" "$PGDATA_REC")
+case "$PGDATA_PLAN" in error\ *) die "${PGDATA_PLAN#error }" ;; esac
+[ "$PGDATA_PLAN" = none ] || echo "  DB 데이터: ${PGDATA_PLAN#* } (볼륨 ${PGDATA_VOLUME})"
 
 
 # ------------------------------------------------------------------ 3. 이미지
@@ -236,6 +250,30 @@ if [ ${#TLS_NAMES[@]} -gt 0 ] || [ ${#TLS_IPS[@]} -gt 0 ] || [ -n "$TLS_CERT" ];
   fi
 fi
 
+# ------------------------------------------------------------------ 6.7 DB 데이터 폴더 (--pgdata)
+if [ "$PGDATA_PLAN" != none ]; then
+  PGDATA_ACTION=${PGDATA_PLAN%% *}
+  PGDATA_DIR=${PGDATA_PLAN#* }
+  step "6.7 DB 데이터 폴더 → ${PGDATA_DIR} (docs/AIRGAP.md §7.6)"
+  case "$PGDATA_ACTION" in
+    create)
+      pgdata_create "$PGDATA_VOLUME" "$PGDATA_DIR" || die "DB 볼륨을 만들지 못했습니다: $PGDATA_VOLUME → $PGDATA_DIR"
+      echo "  볼륨 $PGDATA_VOLUME → $PGDATA_DIR  새로 만듦 (PostgreSQL 이 처음 뜰 때 이 폴더를 채웁니다)" ;;
+    relink)
+      pgdata_create "$PGDATA_VOLUME" "$PGDATA_DIR" || die "DB 볼륨을 다시 잇지 못했습니다: $PGDATA_VOLUME → $PGDATA_DIR"
+      echo "  볼륨 $PGDATA_VOLUME → $PGDATA_DIR  다시 이음 (docker compose down -v 로 볼륨이 지워져 있었음 — 데이터는 폴더에 그대로)" ;;
+    reuse)
+      echo "  볼륨 $PGDATA_VOLUME → $PGDATA_DIR  이미 연결됨 — 그대로 씁니다" ;;
+  esac
+  if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then
+    chcon -R -t container_file_t "$PGDATA_DIR" \
+      || echo "  [확인 필요] SELinux 레이블을 붙이지 못했습니다: sudo chcon -R -t container_file_t $PGDATA_DIR"
+  fi
+  env_set WLM_PGDATA_DIR "$PGDATA_DIR"   # 업그레이드 때 이 폴더를 지키는 기록 (compose 는 쓰지 않는다)
+  echo "  기동 때 compose 의 경고 'volume \"$PGDATA_VOLUME\" already exists but was not created by Docker Compose' 한 줄은 정상입니다"
+  echo "  ※ docker compose down -v 로 볼륨을 지웠다면, 올리기 전에 이 스크립트를 --upgrade 로 다시 돌려 잇습니다(그냥 up 하면 빈 DB 가 생깁니다)"
+fi
+
 # ------------------------------------------------------------------ 7. 권한
 step "7. 폴더 권한"
 if [ "$(id -u)" = 0 ]; then
@@ -295,6 +333,7 @@ step "완료 — 버전 ${VERSION}"
 PORT=$(env_get WLM_PORT); PORT=${PORT:-8080}
 IPORT=$(env_get WLM_INGEST_PORT); IPORT=${IPORT:-6976}
 echo "  웹 화면: $(env_get WLM_PUBLIC_URL)  (포트 ${PORT}, 사용자·관리자 PC 에서만 접근하도록 방화벽 권장)"
+[ -z "$(env_get WLM_PGDATA_DIR)" ] || echo "  DB 데이터: $(env_get WLM_PGDATA_DIR)  (볼륨 ${PGDATA_VOLUME} — 디스크 용량을 이 폴더 기준으로 보세요)"
 if [ "$(env_get WLM_TLS)" = on ]; then
   TPORT=$(env_get WLM_INGEST_TLS_PORT); TPORT=${TPORT:-6977}
   echo "  에이전트 수집 포트: ${TPORT}/tcp TLS  (모든 PC·서버 → 이 서버)"
