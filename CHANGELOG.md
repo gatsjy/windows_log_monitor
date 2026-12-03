@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
 ### 추가
 - **DB 데이터를 다른 디스크에 (`install.sh --pgdata`, ADR-070):** 새로 설치할 때 `--pgdata /appl/pgdata` 를 주면 DB(PostgreSQL) 데이터를 그 빈 폴더에 둡니다 — OS 디스크가 아닌 별도 파티션(`/appl` 등)에 둘 때. 설치 스크립트가 기동 전에 DB 볼륨 `log-monitor_pgdata` 를 그 폴더에 연결해 만들고(SELinux 레이블 포함) `.env` 에 `WLM_PGDATA_DIR` 로 기록합니다. 안 되는 경우(폴더가 비어 있지 않음·마운트 지점 자체·같은 이름의 볼륨이 다른 곳을 가리킴·데이터가 남은 옛 볼륨)는 아무것도 바꾸기 전에 멈춥니다. 업그레이드는 기록한 폴더를 지키고, `docker compose down -v` 로 볼륨이 지워졌으면 그 폴더의 DB 에 다시 잇습니다(그냥 올리면 빈 DB 가 생기던 것을 막음). 옵션이 없으면 지금과 같습니다. 이미 설치한 서버의 DB 를 옮기는 절차는 AIRGAP.md §7.6.
 - **Docker 가 없는 리눅스 서버에 묶음 하나로 설치 (`install.sh --install-docker`, ADR-071):** 반입 묶음에 Docker Engine(29.9.3)·Compose(5.7.2) 정적 설치 파일이 들어갑니다(저장소에 고정한 해시로 확인, `make-bundle.sh --no-docker` 로 뺌). 서버에 Docker 가 없으면 `--install-docker` 가 해시를 확인하고 설치해 systemd 서비스 `docker` 로 등록·시작합니다(재부팅해도 자동 시작). `--docker-data-root /appl/docker` 로 이미지·컨테이너도 다른 디스크에 둡니다. Docker 가 이미 있으면 건드리지 않습니다. 설치할 수 없는 경우(해시 불일치·이미 있는 `daemon.json`·예전 `docker.service`·systemd 아님·`iptables` 없음·`docker` 명령이 podman)는 아무것도 바꾸기 전에 멈춥니다. Rocky Linux 9 systemd 컨테이너(인터넷 없음)에서 설치와 재부팅 흉내(재시작) 뒤 자동 기동을 확인했습니다 — 실제 서버 실측은 B-25(AIRGAP.md §13).
@@ -267,6 +269,7 @@ Phase 1(수집·저장·화면)과 Phase 2(알림·인증·환경설정·로그 
 - 로그 로테이션: DB(90일) → 압축 보관 파일(SHA-256) → 삭제(365일), 복원·무결성 확인.
 - 성능: 500만 건 벤치마크(`tools/bench`), PostgreSQL 설정 튜닝.
 
+[0.9.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.0
 [0.8.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.8.0
 [0.7.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.7.0
 [0.6.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.6.0
