@@ -53,7 +53,7 @@
 | OS | Linux x86_64: RHEL·Rocky·AlmaLinux 8/9, Ubuntu 22.04/24.04 (커널 4.x 이상, systemd) |
 | CPU 종류 | **묶음과 같아야 합니다.** 일반 서버는 `amd64`(x86_64). `uname -m` 으로 확인 |
 | 사양 | PC 50대 기준 4코어 · 메모리 8GB · 디스크 100GB(SSD). 200대 이상은 8코어 · 16~32GB · 500GB+ ([PERFORMANCE.md](PERFORMANCE.md) §5) |
-| 디스크 배치 | Docker 데이터(`/var/lib/docker`, DB 포함)와 `/opt/log-monitor/archive`(보관 파일)를 넉넉한 볼륨에 |
+| 디스크 배치 | Docker 데이터(`/var/lib/docker`, DB 포함)와 `/opt/log-monitor/archive`(보관 파일)를 넉넉한 볼륨에. DB 만 별도 파티션(예: `/appl`)에 두려면 `install.sh --pgdata /appl/pgdata` (§7.6), 프로그램·보관 파일·백업까지면 `--target /appl/log-monitor` |
 | 메모리 설정 | 기본값은 4GB 서버 기준. 8GB 이상이면 `.env` 의 `WLM_PG_*`·`WLM_*_MEM_LIMIT` 를 올림 (docs/PERFORMANCE.md §4). 기존 서버의 `.env` 는 업그레이드해도 그대로이니 직접 고칠 것 |
 
 **포트 (방화벽):**
@@ -213,6 +213,7 @@ cd log-monitor-0.8.0-amd64
 sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --syslog
 # 사용자가 IP 로 접속: --public-url https://10.0.0.10:8080 (인증서 이름 logmon.internal + IP 로 자동)
 # 사내 PKI 인증서: ... --tls-cert server.crt --tls-key server.key --tls-ca root-ca.crt
+# DB 데이터를 다른 디스크(/appl 등)에: ... --pgdata /appl/pgdata (§7.6)
 ```
 
 | 옵션 | 설명 |
@@ -224,6 +225,7 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 | `--ingest-port N` | 에이전트 수집 포트 (기본 6976) |
 | `--syslog` | syslog 수신기(514, 1514)도 기동. 업그레이드 때도 똑같이 붙입니다 |
 | `--target DIR` | 설치 위치 (기본 `/opt/log-monitor`) |
+| `--pgdata DIR` | DB 데이터를 이 **빈 폴더**에 둡니다(예: `/appl/pgdata`). 다른 디스크·파티션에 둘 때. 없으면 지금처럼 Docker 기본 위치(`/var/lib/docker`) (§7.6) |
 
 **install.sh 가 하는 일:**
 1. 사전 점검: Docker·Compose 확인, **서버 CPU 와 묶음 CPU 일치** 확인, 중복 설치 방지
@@ -232,9 +234,10 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 4. 프로그램 파일을 `/opt/log-monitor` 로 복사
 5. `.env` 생성: DB 비밀번호·수집 API 키·암호화 키(`WLM_SECRET_KEY`)를 **무작위로** 만들고 권한 600. API 문서(`/docs`)는 숨김
 6. (TLS) 인증서 준비: 자체 CA 로 만들거나(이미 있으면 갱신) 사내 인증서를 `tls/` 로 복사, api 계정으로 읽히는지 확인. 새 설치면 `WLM_TLS=on`·`WLM_INGEST_PLAIN=off`. 업그레이드면 인증서만 준비하고 켜지 않음 (§7.5)
-7. `config/`, `archive/` 소유자를 컨테이너 사용자(uid 10001)로, SELinux Enforcing 이면 레이블 지정
-8. 인터넷 없이 기동 (`--no-build --pull never`), 상태 확인 (`python -m app.healthcheck` — TLS 면 https)
-9. 첫 관리자(`admin`) 임시 비밀번호를 한 번 보여 줍니다. TLS 면 인증서 이름·만료일(D-n)·CA 지문과 CA 배포 안내
+7. (`--pgdata`) DB 데이터 폴더를 만들고 그 폴더에 DB 볼륨을 잇습니다 — 안 되는 경우(폴더가 비어 있지 않음·같은 이름의 볼륨이 다른 곳을 가리킴)는 1단계에서 아무것도 바꾸기 전에 멈춤 (§7.6)
+8. `config/`, `archive/` 소유자를 컨테이너 사용자(uid 10001)로, SELinux Enforcing 이면 레이블 지정
+9. 인터넷 없이 기동 (`--no-build --pull never`), 상태 확인 (`python -m app.healthcheck` — TLS 면 https)
+10. 첫 관리자(`admin`) 임시 비밀번호를 한 번 보여 줍니다. TLS 면 인증서 이름·만료일(D-n)·CA 지문과 CA 배포 안내
 
 ### 7.3 첫 로그인과 환경설정
 
@@ -310,6 +313,36 @@ sudo chown 10001:0 tls && sudo chmod 750 tls
 - **인증서 갱신 (2년마다):** `tls-ca/` 를 가져와 같은 `docker run … tls-renew --dir /out --ca-dir /ca` → `sudo docker compose -f docker-compose.yml restart api` (인증서 파일만 바꿨으면 restart 로 됨). CA 가 그대로라 **에이전트 재배포 없음**. 만료 30일 전부터 서버 로그에 매일 경고, 설치 묶음 창에 D-n, install.sh 업그레이드 때 60일 이하 경고. **만료되면 모든 에이전트가 보내지 못합니다**(버퍼에만 쌓임) — 운영 달력에 넣습니다.
 - **앞에 리버스 프록시(L7)가 이미 있으면:** 프록시 IP 를 `WLM_TRUSTED_PROXIES` 에 적습니다. X-Forwarded-For/Proto 는 그 주소에서 온 것만 믿습니다(`*`·`0.0.0.0/0` 은 기동 거부). L4 로드밸런서(SNAT)는 접속 IP 를 가립니다.
 - 장비 → 수신기(514) syslog 는 평문으로 남습니다(장비가 지원하면 TLS syslog 는 다음 단계).
+
+### 7.6 DB 데이터를 다른 디스크에 (`--pgdata`, ADR-070)
+
+DB(PostgreSQL) 데이터를 OS 디스크가 아닌 별도 파티션(예: `/appl`)에 둘 때 씁니다. **새로 설치할 때** 줍니다.
+
+```bash
+sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --syslog --pgdata /appl/pgdata
+```
+
+- **폴더:** 비어 있는 폴더(없으면 만듦). 마운트 지점 바로 아래(`lost+found` 가 있는 `/appl` 자체)가 아니라 **하위 폴더**를 줍니다. 비어 있지 않으면 멈춥니다 — 새 설치의 DB 비밀번호가 예전 데이터와 맞지 않기 때문입니다.
+- **하는 일:** 그 폴더(소유자만, 700)에 DB 볼륨 `log-monitor_pgdata` 를 bind 로 만들어 둡니다. compose 는 같은 이름의 볼륨을 그대로 쓰고, PostgreSQL 이 처음 뜰 때 폴더를 채웁니다(소유자 uid 70). SELinux Enforcing 이면 레이블도 붙입니다. `.env` 에 `WLM_PGDATA_DIR` 로 기록해 업그레이드 때 확인합니다.
+- **경고 한 줄은 정상:** 기동할 때 compose 가 `volume "log-monitor_pgdata" already exists but was not created by Docker Compose` 를 냅니다 — 미리 만든 볼륨을 쓴다는 뜻입니다. `docker-compose.yml` 의 볼륨 정의는 일부러 바꾸지 않았습니다(바꾸면 기존 설치를 올릴 때 compose 가 볼륨을 다시 만들자고 묻습니다 — ADR-070).
+- **업그레이드:** `install.sh --upgrade` 는 기록한 폴더를 그대로 씁니다(`--pgdata` 를 다시 줄 필요 없음). 볼륨이 다른 곳을 가리키면 멈춥니다.
+- **`docker compose down -v` 를 했으면:** 볼륨 정보만 지워지고 **데이터는 `/appl/pgdata` 에 그대로** 있습니다. 올리기 전에 `sudo ./deploy/airgap/install.sh --upgrade` 를 다시 돌리면 그 데이터에 다시 잇습니다. 그냥 `docker compose up` 하면 Docker 기본 위치에 **빈 DB** 가 새로 생깁니다(§12).
+- **용량 감시:** 디스크 용량은 이 폴더 기준으로 봅니다. 백업 서비스의 남은 공간 확인도 이 폴더의 디스크를 봅니다(주간 복구 시험·복원은 DB 크기만큼 잠깐 더 씀). 컨테이너 이미지(약 1GB)는 여전히 `/var/lib/docker` 에 있습니다 — 그것까지 옮기려면 Docker 설치 직후 `/etc/docker/daemon.json` 의 `"data-root"` 를 바꿉니다.
+- **이미 설치한 서버의 DB 옮기기**(자동으로 하지 않음 — `--upgrade --pgdata` 는 이 경우 멈춥니다):
+
+```bash
+cd /opt/log-monitor
+sudo docker compose -f docker-compose.yml exec -T backup backup.sh backup     # 먼저 백업 (backups/)
+sudo docker compose -f docker-compose.yml down                                # -v 를 붙이지 않는다
+SRC=$(sudo docker volume inspect -f '{{.Mountpoint}}' log-monitor_pgdata)
+sudo mkdir -p /appl/pgdata && sudo cp -a "$SRC/." /appl/pgdata/              # 빈 폴더에, 소유자·권한째 복사
+sudo du -s "$SRC" /appl/pgdata                                                # 크기가 같은지
+sudo chcon -R -t container_file_t /appl/pgdata                                # SELinux Enforcing 일 때만
+sudo docker volume rm log-monitor_pgdata                                      # 옛 볼륨(복사했으니 지움)
+sudo docker volume create --driver local --opt type=none --opt o=bind --opt device=/appl/pgdata log-monitor_pgdata
+echo 'WLM_PGDATA_DIR=/appl/pgdata' | sudo tee -a .env
+sudo docker compose -f docker-compose.yml up -d --no-build --pull never      # 화면에서 로그·사용자가 그대로인지 확인
+```
 
 ## 8. [폐쇄망] 에이전트 배포 (PC 도 폐쇄망)
 
@@ -466,7 +499,10 @@ sudo docker compose -f docker-compose.yml start api
 | `exec format error` | 위와 같음 (스크립트 없이 수동 설치한 경우) | 위와 같음 |
 | `체크섬이 맞지 않습니다` | 반입 중 손상·변조 | 원본 해시와 비교, 다시 반입 |
 | 기동 시 `pull access denied` / 인터넷 접속 시도 | `--pull never` 없이 수동으로 `docker compose up` | `up -d --no-build --pull never` 로 기동 |
-| api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의) |
+| api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의). 지금 install.sh 는 데이터가 든 옛 볼륨을 1단계에서 알리고 멈춥니다 |
+| `--pgdata` 설치가 1단계에서 멈춤 | 폴더가 비어 있지 않음, 마운트 지점 자체(`lost+found`)를 줌, 같은 이름의 볼륨이 다른 곳을 가리킴 | 메시지대로 — 비어 있는 하위 폴더(예: `/appl/pgdata`)를 주거나, 필요 없는 옛 볼륨을 확인한 뒤 지우고 다시 (§7.6) |
+| `--pgdata` 설치인데 로그·사용자가 사라진 것처럼 빈 화면 | `docker compose down -v` 뒤 그냥 `up` → Docker 기본 위치에 **빈 볼륨**이 새로 생김. 데이터는 `/appl/pgdata` 에 그대로 | `docker compose down` → (그사이 받은 로그가 필요하면 먼저 `exec -T backup backup.sh backup`) → `docker volume rm log-monitor_pgdata` → `install.sh --upgrade` 로 다시 잇기 (§7.6) |
+| `--upgrade` 가 'DB 볼륨이 …가 아니라 …를 가리킵니다'로 멈춤 | 위와 같음(빈 볼륨이 새로 생김) 또는 볼륨을 손으로 바꿈 | 위와 같음. 덮어서 잃지 않게 일부러 멈춥니다 |
 | 화면에서 대시보드·규칙 저장 실패 | `config/` 권한 또는 SELinux | §7.4, `sudo chown -R 10001:10001 config archive` |
 | 첫 관리자 비밀번호를 모름 | 로그를 놓침 | §7.3 의 `reset-password admin` |
 | 인증 앱을 잃음 (2단계 인증) | 휴대폰 교체·분실 | 복구 코드로 로그인 → 메뉴 '2단계 인증 > 휴대폰 바꾸기'(남은 복구 코드 하나로) → 새 휴대폰에 등록. 복구 코드도 없으면 다른 관리자가 사용자 화면 '2단계 초기화', 관리자 모두면 `sudo docker compose -f docker-compose.yml exec api python -m app.cli reset-mfa admin --reason "휴대폰 분실"` |
@@ -485,6 +521,15 @@ sudo docker compose -f docker-compose.yml start api
 | 알림 메일이 안 옴 | 릴레이 주소·포트·인증 | 환경설정 > 메일 서버 > 테스트의 오류 문구 확인 |
 
 ## 13. 검증 기록 (2026-10-04, 개발 PC 리허설)
+
+### 2026-12-03 DB 데이터를 다른 디스크에 (`--pgdata`, ADR-070 — Docker-in-Docker, 인터넷 없음)
+
+0.8.0 묶음에 고친 `install.sh`·`pgdata.sh` 를 넣어 `docker:27-dind`(Docker 27.5, Compose 2.33, `--network none`)에서 설치.
+- 새 설치 `--pgdata /appl/pgdata`(폴더 없음): 볼륨 `log-monitor_pgdata` → `/appl/pgdata`(type none·bind), PostgreSQL 17 이 채움(70:70, 700), `.env` 에 `WLM_PGDATA_DIR`. compose 경고 한 줄 외 정상.
+- 로그 300건 → `docker compose down -v`: 볼륨만 지워지고 `/appl/pgdata` 는 그대로 → `install.sh --upgrade` 가 다시 이음 → 300건 그대로. 한 번 더 `--upgrade` 는 '이미 연결됨'.
+- `--upgrade --pgdata /appl/other`: 백업 단계 전에 거부, 데이터 그대로.
+- 옵션 없는 새 설치는 예전과 같음(6.7 단계 없음, 볼륨은 `/var/lib/docker`). 그 볼륨을 남긴 채 설치 폴더를 치우고 다시 새 설치하면 1단계에서 '예전 설치의 DB 볼륨'으로 멈춤(이미지·`.env` 손대지 않음).
+- 판단 경우(새 설치·업그레이드 30여 가지)와 '안 되는 경우는 파일을 쓰기 전에 멈춤'은 `tools/ci/test_airgap_pgdata.sh`(CI) — 로직을 일부러 망가뜨린 5가지 변형을 모두 실패로 잡는 것도 확인.
 
 ### 2026-10-16 HTTPS·에이전트 TLS (B-06, 개발 PC — 실기 설치는 B-25·B-28)
 
