@@ -966,6 +966,27 @@
     (스레드에서 해시, 가져오기는 천 행씩 — 수집을 오래 막지 않게). 많으면 `WLM_EVENT_DIGEST_VERIFY_HOURS` 를 줄인다.
   - 복원한 옛 보관 파일(v1)은 공통 필드·EventData 이름을 다시 구해 넣으므로 다이제스트와 다를 수 있다 — 매일 검증 범위(최근)에는 들지 않는다.
 
+## ADR-070 DB 데이터를 다른 디스크에: 기동 전에 만든 bind 볼륨 (compose 의 볼륨 정의는 그대로)
+- **상태:** 채택 (2026-12-03). 폐쇄망 서버에서 DB 를 별도 파티션(`/appl`)에 두려는 요구.
+- **배경:** DB 데이터는 compose 의 이름 있는 볼륨 `log-monitor_pgdata`(compose 파일의 `name: log-monitor` → 설치 폴더 이름과 무관)로 `/var/lib/docker` 에 쌓인다.
+  병원 서버는 앱·데이터를 OS 와 다른 파티션에 두는 경우가 많다. 다른 서버로 분리(외부 PostgreSQL)는 앱 코드는 된다 — 슈퍼유저가 아닌 DB 소유자 계정으로
+  마이그레이션 001~048·`pg_trgm`·수집·체인 검증·계정 색인을 확인했다(백업의 주간 복구 시험만 CREATEDB 필요) — 그러나 compose·install.sh·backup 의 `db` 고정값이
+  많아, 같은 서버의 다른 디스크를 먼저 한다.
+- **결정:** `install.sh --pgdata DIR` 이 기동 전에 같은 이름의 볼륨을 DIR 에 bind(`type=none,o=bind,device=DIR`)로 만든다. compose 는 그 볼륨을 그대로 쓴다
+  ('already exists but was not created by Docker Compose' 경고 한 줄). 판단은 `deploy/airgap/pgdata.sh` 의 `pgdata_decide`(docker 를 보기만 함)를 사전 점검에서
+  먼저 — 비어 있지 않은 폴더(새 `.env` 의 DB 비밀번호가 맞지 않음), 다른 곳을 가리키는 같은 이름의 볼륨, 데이터가 남은 옛 볼륨이면 **파일을 쓰기 전에** 멈춘다
+  (중간에 멈추면 `.env` 만 남아 다시 설치가 막힌다). `.env` 의 `WLM_PGDATA_DIR` 로 기록하고 업그레이드는 그 폴더를 지킨다: 볼륨이 없으면(`down -v` 뒤)
+  그 폴더에 `PG_VERSION` 이 있을 때만 다시 잇고, 다른 곳을 가리키면 멈춘다.
+- **기각:** compose 파일의 `pgdata` 에 `driver_opts`(type·o·device)를 환경 변수로 — compose 는 자기가 만든 볼륨의 설정 해시를 라벨로 기억해 정의가 달라지면
+  `up` 때 'Volume exists but doesn't match configuration in compose file. Recreate (data will be lost)?' 를 묻는다: 기존 설치를 올릴 때 위험하다.
+  override 파일(`-f` 둘)도 기각 — 문서와 운영 명령이 모두 `-f docker-compose.yml` 하나라 그것만 주고 올리면 같은 질문을 만난다.
+  compose 라벨을 흉내 내 경고를 없애는 것도 기각 — compose 내부 규칙이라 버전마다 다르다.
+- **결과:** 옵션이 없으면 지금과 완전히 같다. `down -v` 는 볼륨 정보만 지우고 데이터는 폴더에 남는다(기본 볼륨이면 지워지던 것보다 안전).
+  그 뒤 그냥 `up` 하면 기본 위치에 빈 볼륨이 생긴다 → `install.sh --upgrade` 로 다시 잇는다(AIRGAP.md §7.6·§12). 이미 설치한 서버의 DB 를 옮기는 것은
+  자동으로 하지 않는다(문서 절차 — 백업 → down → 복사 → 볼륨 다시 만들기).
+- **시험:** `tools/ci/test_airgap_pgdata.sh` — docker 를 흉내 내 경우마다(새 설치·업그레이드 30여 가지)와 '안 되는 경우는 파일을 쓰기 전에 멈춤'을 실제 install.sh 로.
+  볼륨에 PostgreSQL 이 실제로 쓰는지·`down -v` 뒤 다시 잇기는 Docker-in-Docker 리허설(AIRGAP.md §13).
+
 ## ADR-068 필드 카탈로그(field_stats)는 수집 트랜잭션에서 빼서 메모리에 모았다가 10초마다 쓴다
 - **상태:** 채택 (2026-11-19). 에이전트 수별 부하 시험에서 나옴. ADR-046(수집 트랜잭션의 집계)을 고침.
 - **배경:** 수집 요청마다 같은 트랜잭션에서 `field_stats` 를 `(source, path)` 마다 upsert 했다. 같은 소스의 요청은 모두 같은 줄을 고치므로
