@@ -73,7 +73,16 @@ echo "0000000000000000000000000000000000000000000000000000000000000000  docker-1
 must_refuse "해시 다름" "해시가 맞지 않습니다" "" "$WORK/root5"
 [ ! -e "$WORK/root5/usr/bin/dockerd" ] || fail "bad hash must not copy binaries"
 cp "$WORK/saved.sha256" "$B/docker-1.2.3-$A.tgz.sha256"
+mv "$B/docker-1.2.3-$A.tgz.sha256" "$WORK/moved.sha256"
+must_refuse "해시 파일 없음" "해시 파일(.sha256)이 없습니다" "" "$WORK/root5"
+mv "$WORK/moved.sha256" "$B/docker-1.2.3-$A.tgz.sha256"
 mv "$B" "$B.off"; must_refuse "묶음에 설치 파일 없음" "설치 파일이 없습니다" "" "$WORK/root6"; mv "$B.off" "$B"
+# 윈도 PC(autocrlf)에서 만든 묶음: 해시 파일이 CRLF 여도 통과 (sha256sum -c 그대로면 '파일 없음'으로 실패했다)
+sed -i 's/$/\r/' "$B/docker-1.2.3-$A.tgz.sha256" "$B/docker-compose-2.30.0-linux-$A.sha256"
+grep -q $'\r$' "$B/docker-1.2.3-$A.tgz.sha256" || fail "test setup: CRLF not written"
+msg=$(docker_offline_precheck "$B" "" "$WORK/root8") || fail "CRLF hash files must pass: $msg"
+cp "$WORK/saved.sha256" "$B/docker-1.2.3-$A.tgz.sha256"
+(cd "$B" && sha256sum "docker-compose-2.30.0-linux-$A" > "docker-compose-2.30.0-linux-$A.sha256")
 # 사전 점검(preflight.sh)이 쓰는 점검 함수 — 설치와 같은 판단, 파일을 하나도 만들지 않는다
 docker_offline_precheck "$B" /appl/docker "$WORK/root7" >/dev/null || fail "precheck must pass on a clean root"
 [ ! -e "$WORK/root7" ] || fail "precheck must not create anything"

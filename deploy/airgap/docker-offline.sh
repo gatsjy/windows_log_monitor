@@ -43,7 +43,12 @@ docker_offline_precheck() {
   if [ -z "$tgz" ] || [ -z "$compose" ]; then
     echo "묶음에 Docker 설치 파일이 없습니다 ($dir, $arch) — 인터넷 PC 에서 make-bundle.sh 를 --no-docker 없이 다시 만드세요"; return 1
   fi
-  if ! (cd "$dir" && sha256sum --quiet -c "$(basename "$tgz").sha256" "$(basename "$compose").sha256" >/dev/null 2>&1); then
+  if [ ! -f "$tgz.sha256" ] || [ ! -f "$compose.sha256" ]; then
+    echo "Docker 설치 파일의 해시 파일(.sha256)이 없습니다 ($dir) — 묶음을 다시 만들어 반입하세요"; return 1
+  fi
+  # 줄 끝 \r 은 지우고 읽는다 — 윈도 PC(autocrlf)에서 만든 묶음은 해시 파일이 CRLF 일 수 있고,
+  # sha256sum -c 는 \r 을 파일 이름의 일부로 읽어 '파일 없음'으로 실패한다(RHEL 9 의 coreutils 8.32 에서 재현)
+  if ! (cd "$dir" && cat "$(basename "$tgz").sha256" "$(basename "$compose").sha256" | tr -d '\r' | sha256sum --quiet -c - >/dev/null 2>&1); then
     echo "Docker 설치 파일의 해시가 맞지 않습니다 — 반입 중 손상 또는 변조. 묶음을 다시 반입하세요"; return 1
   fi
   if [ -n "$data_root" ]; then

@@ -977,6 +977,8 @@
   - **이미 Docker 가 있으면 건드리지 않는다**(OS 패키지·데이터 위치·버전과 엉킴). 업그레이드에 `--install-docker` 를 붙여도 건너뛴다. `docker` 명령이 podman(`podman-docker`)이면 Docker 로 보지 않고 바로 이유를 말한다.
   - Compose 는 2.24 이상을 요구한다(`docker-compose.yml` 의 `env_file.required`) — 그 전에는 기동 직전에 알기 어려운 파싱 오류로 멈췄다. install.sh 1단계·`preflight.sh` 가 확인.
   - 묶음의 Docker 에는 `container-selinux` 정책이 없다(컨테이너에 SELinux 격리를 걸지 않는다) → `chcon -t container_file_t` 실패를 알리고 계속한다(예전에는 `set -e` 로 멈췄을 것).
+  - 해시 파일은 `.gitattributes` 로 LF 고정(`*.sha256 text eol=lf`)하고, 설치 쪽도 줄 끝 `\r` 을 지우고 읽는다 — 묶음은 윈도 PC(autocrlf)에서 만들기도 하는데,
+    RHEL 9 의 `sha256sum -c`(coreutils 8.32)는 `\r` 을 파일 이름으로 읽어 '파일 없음'으로 실패한다(재현).
 - **기각:**
   - OS 별 RPM/DEB 를 묶음에 넣기 — 서버 OS·버전(RHEL 8/9, Ubuntu 22/24)마다 의존성이 달라 묶음이 여러 벌이 되고, 최소 설치 OS 에서 빠진 의존성을 반입 뒤에야 안다. 정적 바이너리는 하나로 x86_64 전부. OS 패키지가 사내 기준이면 지금처럼 문서의 방법 B·C.
   - 있는 Docker 를 묶음의 버전으로 바꾸기·덮기 — 데이터 위치·OS 패키지 관리와 엉키고 되돌리기 어렵다. 옛 Compose 만 문제면 플러그인 파일 하나를 바꾸는 명령을 오류 문구에 준다.

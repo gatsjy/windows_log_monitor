@@ -582,7 +582,7 @@ Rocky Linux 9.9 + systemd(PID 1), Docker 없음, `--network none`, `/appl` 은 �
 - `install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata --public-url https://logmon.corp.test:8080` 한 번으로: docker 서비스 enabled·active, data-root `/appl/docker`, `/appl/pgdata`(PostgreSQL 17, 70:70), api·db healthy, TLS 6977 로 로그 120건 저장. 설치 뒤 `preflight.sh --upgrade` 는 포트를 '이 설치가 쓰는 중'으로 통과.
 - **재부팅 흉내**(컨테이너 재시작 — `/run` 은 tmpfs 라 비워짐): systemd 가 docker 를 올리고 컨테이너가 다시 healthy, 120건 그대로. `install.sh --upgrade --install-docker` 는 'Docker 가 이미 있어 설치를 건너뜁니다'로 업그레이드만.
 - 사전 점검의 [실패]를 Docker 없는 서버에서 하나씩: `/etc/docker/daemon.json` 있음 + `--docker-data-root`, 예전 `docker.service` 남음, `iptables` 없음, 설치 파일 한 바이트 바뀜 — 모두 install.sh 와 같은 이유로 실패. Docker 가 있는 서버에 `--docker-data-root` 도 실패.
-- **발견해 고친 것:** 사전 점검의 포트 이름이 공백에서 쪼개져 '웹'·'화면' 두 줄로 나옴(배열로). (검토에서) SELinux Enforcing 인 최소 설치 서버에 묶음의 Docker 를 쓰면 `container-selinux` 정책이 없어 `chcon -t container_file_t` 가 실패하고, 예전 install.sh 는 `set -e` 로 6.5·7 단계에서 멈췄을 것 — 이제 '[참고]'로 알리고 계속(이 리허설은 SELinux 가 없는 커널이라 재현하지 못함).
+- **발견해 고친 것:** 사전 점검의 포트 이름이 공백에서 쪼개져 '웹'·'화면' 두 줄로 나옴(배열로). 윈도 PC(autocrlf)에서 저장소를 받아 묶음을 만들면 해시 파일이 CRLF 가 되고, RHEL 9 의 `sha256sum -c` 는 그 줄을 '파일 없음'으로 실패함(coreutils 8.32 로 재현) — `*.sha256` 을 LF 로 고정하고 설치도 `\r` 을 지우고 읽음. (검토에서) SELinux Enforcing 인 최소 설치 서버에 묶음의 Docker 를 쓰면 `container-selinux` 정책이 없어 `chcon -t container_file_t` 가 실패하고, 예전 install.sh 는 `set -e` 로 6.5·7 단계에서 멈췄을 것 — 이제 '[참고]'로 알리고 계속(이 리허설은 SELinux 가 없는 커널이라 재현하지 못함).
 - 판단 경우(버전 비교·파일 고르기·임시 루트 설치·거부 6가지·podman·옛 Compose·사전 점검)는 `tools/ci/test_airgap_docker.sh`(CI) — 일부러 망가뜨린 변형 8가지를 모두 실패로 잡고 대조군은 통과.
 - **아직:** 실제 RHEL·Ubuntu 서버(SELinux Enforcing, 사내 방화벽)에서는 하지 않았습니다(B-25).
 
