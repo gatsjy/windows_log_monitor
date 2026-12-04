@@ -265,6 +265,7 @@
 - **왜:** 리허설은 개발 PC 의 격리 Docker(arm64)에서 했습니다. 실제 사내 x86 서버·사내 Docker 설치 파일·SELinux·방화벽 조합은 아직 시험하지 않았습니다.
 - **할 일:** 시험 서버에 AIRGAP.md 절차 그대로 설치 → §9 체크리스트 10개 결과 기록 → 막힌 부분을 문서·스크립트에 반영. 업그레이드·되돌리기(§10)도 1회 시험.
 - **완료 기준:** AIRGAP.md §13 에 실측 기록 추가.
+- **Rocky 9 대비 (ADR-073, 2026-12-04):** 일반 계정·umask 027·sudo 의 PATH·diffutils 없음은 Rocky 9 systemd 컨테이너로 확인했습니다. 실서버에서는 SELinux Enforcing·fapolicyd·firewalld(에이전트 6977 이 실제로 닿는지)를 함께 봅니다(AIRGAP.md §7.7).
 - **설치 도구 (ADR-070·071, 2026-12-03):** 먼저 `preflight.sh` 결과를 기록. Docker 가 없는 서버면 `--install-docker`(묶음의 정적 Docker — Rocky 9 systemd 컨테이너에서만 확인), SELinux Enforcing 인 최소 설치에서 '[참고] SELinux 레이블' 한 줄 뒤 화면 저장·백업이 되는지, 실제 재부팅 뒤 자동 기동, `--pgdata`/`--docker-data-root` 를 실제 별도 디스크(`/appl`)에.
 - **TLS (B-06):** 실서버에서 `--public-url https://…` 새 설치와 평문 설치의 §7.5 전환을 한 번씩. 운영 Linux 에서 감사로그 actor_ip·PC 마지막 IP 가 실제 PC IP 로 찍히는지(docker userland-proxy 를 거치면 게이트웨이 주소가 될 수 있음 — B-30 이 이 결과를 씀). 수백 대 규모의 핸드셰이크 부하.
 - **벤치마킹(2026-10-29):** 실기 때 병원 PACS 의 ATNA 지원(B-60)과 EMR 열람 기록 보관 방식(B-39)을 함께 확인합니다.

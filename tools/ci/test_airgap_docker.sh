@@ -88,6 +88,17 @@ docker_offline_precheck "$B" /appl/docker "$WORK/root7" >/dev/null || fail "prec
 [ ! -e "$WORK/root7" ] || fail "precheck must not create anything"
 out=$(docker_offline_precheck "$B" "" "$R3") && fail "precheck must refuse an existing docker.service"
 grep -q "docker.service 가 이미" <<<"$out" || fail "precheck message: $out"
+# Docker 데이터 위치가 네트워크 파일 시스템(NAS 의 /appl 등) — overlay2 가 동작하지 않아 설치 전에 거부, 로컬 디스크는 통과
+mkdir -p "$WORK/fsbin"
+# shellcheck disable=SC2016   # 흉내 스크립트 안의 변수
+printf '#!/bin/sh
+echo "${FAKE_FSTYPE:-xfs}"
+' > "$WORK/fsbin/findmnt"
+chmod +x "$WORK/fsbin/findmnt"
+out=$(FAKE_FSTYPE=nfs4 PATH="$WORK/fsbin:$PATH" docker_offline_precheck "$B" /appl/docker "$WORK/root8") && fail "precheck must refuse a data-root on NFS"
+grep -q "네트워크 파일 시스템(nfs4)" <<<"$out" || fail "precheck NFS message: $out"
+FAKE_FSTYPE=xfs PATH="$WORK/fsbin:$PATH" docker_offline_precheck "$B" /appl/docker "$WORK/root8" >/dev/null || fail "precheck must pass a data-root on local xfs"
+[ ! -e "$WORK/root8" ] || fail "precheck must not create anything (fs check)"
 
 echo "== install.sh 첫 단계 (docker 흉내)"
 mkdir -p "$WORK/bin" "$WORK/state"
@@ -97,16 +108,26 @@ case "$1 $2" in
   "--version ") if [ -n "${FAKE_PODMAN:-}" ]; then echo "podman version 4.9.4-rhel"; else echo "Docker version 27.5.1, build 9f9e405"; fi ;;
   "compose version") if [ "${3:-}" = --short ]; then echo "${FAKE_COMPOSE:-2.33.0}"; else echo "Docker Compose version v${FAKE_COMPOSE:-2.33.0}"; fi ;;
   "compose -f") printf 'name: log-monitor\nvolumes:\n  pgdata:\n    name: log-monitor_pgdata\n' ;;
-  "info "*|"info") exit 0 ;;
+  "info "*|"info")
+    [ -z "${FAKE_DOWN:-}" ] || exit 1
+    case "${3:-}" in *DockerRootDir*) echo "${FAKE_ROOT:-/var/lib/docker}" ;; *Driver*) echo "${FAKE_DRIVER:-overlay2}" ;; esac
+    exit 0 ;;
   "version --format") echo "27.5.1" ;;
   "volume inspect") exit 1 ;;
   *) echo "fake docker: $*" >&2; exit 1 ;;
 esac
 FAKE
 chmod +x "$WORK/bin/docker"
+cat > "$WORK/bin/systemctl" <<'FAKE'
+#!/usr/bin/env bash
+[ "$1" = is-active ] || exit 1
+case " ${FAKE_ACTIVE:-} " in *" ${*: -1} "*) exit 0 ;; esac
+exit 3
+FAKE
+chmod +x "$WORK/bin/systemctl"
 BU="$WORK/ib"
 mkdir -p "$BU/deploy/airgap" "$BU/images"
-cp "$REPO/deploy/airgap/install.sh" "$REPO/deploy/airgap/pgdata.sh" "$REPO/deploy/airgap/docker-offline.sh" "$REPO/deploy/airgap/preflight.sh" "$BU/deploy/airgap/"
+cp "$REPO/deploy/airgap/install.sh" "$REPO/deploy/airgap/pgdata.sh" "$REPO/deploy/airgap/docker-offline.sh" "$REPO/deploy/airgap/files.sh" "$REPO/deploy/airgap/preflight.sh" "$BU/deploy/airgap/"
 cp "$REPO/docker-compose.yml" "$BU/"
 case "$A" in x86_64) plat=amd64 ;; aarch64) plat=arm64 ;; *) plat=$A ;; esac
 printf 'version=0.0.0-ci\nplatform=linux/%s\napi_image=log-monitor-api:ci\n' "$plat" > "$BU/VERSION"
@@ -119,7 +140,15 @@ expect_stop() {  # 이름 기대문구 [env]... -- 옵션...
   ! grep -q "이미지 불러오기" <<<"$out" || fail "$name: images loaded"
 }
 expect_stop "data-root 만" "--install-docker 와 함께" --docker-data-root /appl/docker
-expect_stop "Docker 있는데 data-root" "이미 설치되어 있습니다" --install-docker --docker-data-root /appl/docker
+expect_stop "Docker 있는데 data-root" "이미 설치되어 있습니다(데이터 위치 /var/lib/docker)" --install-docker --docker-data-root /appl/docker
+# 지난번 같은 명령으로 설치한 Docker(데이터 위치가 같음) — Docker 시작에서 멈춘 설치(fapolicyd 등)를 고친 뒤 같은 명령으로 다시
+for root in /appl/docker /appl/docker/; do
+  out=$(FAKE_ROOT=$root run_install --install-docker --docker-data-root /appl/docker || true)
+  grep -q "Docker 가 이미 있어 설치를 건너뜁니다" <<<"$out" || { echo "$out" >&2; fail "same data-root ($root) must be accepted on a re-run"; }
+done
+export FAKE_DOWN=1
+expect_stop "Docker 데몬 꺼짐 + data-root" "Docker 데몬에 접속할 수 없습니다" --install-docker --docker-data-root /appl/docker
+unset FAKE_DOWN
 export FAKE_COMPOSE=2.21.0
 expect_stop "옛 Compose" "2.24 이상이 필요합니다" --install-docker
 export FAKE_COMPOSE=2.33.0
@@ -140,6 +169,35 @@ unset FAKE_PODMAN
 out=$(PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" --docker-data-root /appl/docker 2>&1 || true)
 grep -q "\[실패\] --docker-data-root 는" <<<"$out" || { echo "$out" >&2; fail "preflight must fail --docker-data-root with existing docker"; }
 grep -q "\[통과\] Docker Compose 2.33.0" <<<"$out" || { echo "$out" >&2; fail "preflight must pass compose 2.33"; }
+out=$(FAKE_ROOT=/appl/docker FAKE_DRIVER=vfs FAKE_ACTIVE=fapolicyd PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" --docker-data-root /appl/docker 2>&1 || true)
+grep -q "\[통과\] Docker 데이터 위치 /appl/docker (--docker-data-root 와 같음" <<<"$out" || { echo "$out" >&2; fail "preflight must accept the same data-root"; }
+! grep -q "\[실패\] --docker-data-root" <<<"$out" || { echo "$out" >&2; fail "preflight must not fail the same data-root"; }
+grep -q "\[확인\] Docker 저장 드라이버가 vfs" <<<"$out" || { echo "$out" >&2; fail "preflight must warn about the vfs driver"; }
+grep -q "\[통과\] fapolicyd 켜짐 (Docker 는 이미 설치됨)" <<<"$out" || { echo "$out" >&2; fail "preflight must show fapolicyd"; }
+# Docker 가 없는 서버(묶음에서 설치할 곳): Docker 데이터의 xfs 가 ftype=0 이면·DB 를 네트워크 파일 시스템에 두면·fapolicyd 가 켜져 있으면 [확인].
+# 이 PC(CI 러너)의 docker 를 숨기려고 표준 폴더의 명령을 docker 만 빼고 링크한다
+mkdir -p "$WORK/nodocker" "$WORK/ndbin"
+for f in /usr/local/sbin/* /usr/local/bin/* /usr/sbin/* /usr/bin/* /sbin/* /bin/*; do
+  [ -e "$f" ] || continue
+  case "${f##*/}" in docker|dockerd|podman|findmnt|xfs_info|systemctl) continue ;; esac
+  [ -e "$WORK/nodocker/${f##*/}" ] || ln -s "$f" "$WORK/nodocker/${f##*/}" 2>/dev/null || true
+done
+cp "$WORK/fsbin/findmnt" "$WORK/bin/systemctl" "$WORK/ndbin/"
+# shellcheck disable=SC2016   # 흉내 스크립트 안의 변수
+printf '#!/bin/sh
+echo "naming   =version 2              bsize=4096   ascii-ci=0, ftype=${FAKE_FTYPE:-1}"
+' > "$WORK/ndbin/xfs_info"
+chmod +x "$WORK/ndbin/xfs_info"
+nd_preflight() { PATH="$WORK/ndbin:$WORK/nodocker" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" --docker-data-root /appl/docker --pgdata "$WORK/nd-pgdata" 2>&1 || true; }
+out=$(FAKE_FSTYPE=xfs FAKE_FTYPE=0 FAKE_ACTIVE=fapolicyd nd_preflight)
+grep -q "Docker 가 없습니다\|묶음에 Docker 설치 파일이 없습니다" <<<"$out" || { echo "$out" >&2; fail "test PATH must hide docker"; }
+grep -q "\[확인\] Docker 데이터 /appl/docker 의 xfs 가 ftype=0" <<<"$out" || { echo "$out" >&2; fail "preflight must warn about xfs ftype=0"; }
+grep -q "\[확인\] fapolicyd 켜짐 — 묶음의 Docker" <<<"$out" || { echo "$out" >&2; fail "preflight must warn about fapolicyd before --install-docker"; }
+out=$(FAKE_FSTYPE=nfs4 nd_preflight)
+grep -q "\[확인\] DB 데이터 $WORK/nd-pgdata 가 네트워크 파일 시스템(nfs4)" <<<"$out" || { echo "$out" >&2; fail "preflight must warn about pgdata on NFS"; }
+out=$(FAKE_FSTYPE=xfs FAKE_FTYPE=1 nd_preflight)
+! grep -q "ftype=0\|fapolicyd\|네트워크 파일 시스템" <<<"$out" || { echo "$out" >&2; fail "preflight must not warn on local xfs (ftype=1) without fapolicyd"; }
+! grep -q "unbound variable\|syntax error\|command not found" <<<"$out" || { echo "$out" >&2; fail "preflight script error (no docker)"; }
 
 echo "== 사전 점검이 오류 없이 끝까지 (이 환경 그대로)"
 set +e

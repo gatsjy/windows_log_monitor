@@ -125,11 +125,11 @@ docker compose -f docker-compose.yml --profile syslog up -d --build    # syslog 
 
 ```bash
 ./deploy/airgap/make-bundle.sh            # 인터넷 PC: x86 서버용 반입 묶음 (Apple Silicon 에서도 amd64 로 빌드)
-# → 해시 확인·반입 승인 → 서버에서:
+# → 백신 검사·반입 승인 → 서버에서 (.tar.gz 하나만):
 sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --syslog   # https 면 자체 CA 로 TLS 설치
 ```
 
-- 서버에서는 무결성을 확인하고, 비밀값을 무작위로 만든 뒤, 인터넷 없이 기동합니다.
+- 서버에서는 비밀값을 무작위로 만들고 인터넷 없이 기동합니다. Docker 가 없으면 `--install-docker` 로 묶음의 Docker 를 함께 설치합니다(Rocky Linux 9 는 [docs/AIRGAP.md](docs/AIRGAP.md) §7.7).
 - 업그레이드는 `--upgrade` 입니다. DB 를 자동 백업하고, 화면에서 고친 설정은 보존합니다.
 - 전체 절차(Docker 오프라인 설치, 반입 기록 양식, 되돌리기)는 [docs/AIRGAP.md](docs/AIRGAP.md) 에 있습니다.
 

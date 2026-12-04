@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 폐쇄망 서버 사전 점검 — 설치 전에 돌려 무엇이 모자라는지 한 번에 본다. 아무것도 바꾸지 않는다. docs/AIRGAP.md §7.0
+# 폐쇄망 서버 사전 점검 — 설치 전에 돌려 무엇이 모자라는지 한 번에 본다. 아무것도 바꾸지 않는다. docs/AIRGAP.md §7.1
 #
 #   sudo ./deploy/airgap/preflight.sh [install.sh 와 같은 옵션: --target DIR --pgdata DIR --port N --ingest-port N --syslog
 #                                      --docker-data-root DIR --public-url URL --upgrade]
@@ -99,15 +99,21 @@ if command -v docker >/dev/null 2>&1; then
     if [ -z "$CV" ]; then bad "docker compose 플러그인이 없습니다 — AIRGAP.md §4"
     elif version_ge "$CV" "$COMPOSE_MIN"; then ok "Docker Compose $CV"
     else bad "Docker Compose $CV — $COMPOSE_MIN 이상 필요(그 전 버전은 compose 파일의 env_file.required 를 읽지 못함). 묶음의 Compose 로 바꾸거나 OS 패키지를 올리세요"; fi
-    DROOT=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)
-    [ -z "$DATA_ROOT" ] || bad "--docker-data-root 는 Docker 를 묶음에서 새로 설치할 때만 씁니다 — Docker 가 이미 있어 install.sh 가 멈춥니다. 옵션을 빼세요 (지금 Docker 데이터 위치: $DROOT)"
+    DROOT=$(docker_root_dir)
+    if [ -n "$DATA_ROOT" ]; then   # install.sh 0단계와 같은 판단 — 같은 위치면 이 옵션으로 묶음에서 설치한 Docker
+      if docker_root_matches "$DATA_ROOT"; then ok "Docker 데이터 위치 $DROOT (--docker-data-root 와 같음 — 설치를 건너뜀)"
+      else bad "--docker-data-root 는 Docker 를 묶음에서 새로 설치할 때만 씁니다 — Docker 가 이미 있어 install.sh 가 멈춥니다. 옵션을 빼세요 (지금 Docker 데이터 위치: $DROOT)"; fi
+    fi
+    # 저장 드라이버 — overlay2 를 쓸 수 없는 파일 시스템(xfs ftype=0·NFS)이면 Docker 가 vfs 로 떠 이미지마다 통째로 복사한다
+    DRIVER=$(docker info -f '{{.Driver}}' 2>/dev/null)
+    [ "$DRIVER" != vfs ] || warn "Docker 저장 드라이버가 vfs 입니다 — 느리고 디스크를 많이 씁니다. Docker 데이터($DROOT)를 xfs(ftype=1)·ext4 로컬 디스크에"
   else
     bad "docker 명령은 있는데 데몬에 접속할 수 없습니다 — systemctl status docker (sudo 로 돌렸는지도)"
     DROOT=/var/lib/docker
   fi
 else
   DROOT=${DATA_ROOT:-/var/lib/docker}
-  # install.sh --install-docker 가 설치 직전에 보는 것과 같은 점검(파일·해시·data-root·이전 설치 흔적·systemd·iptables)
+  # install.sh --install-docker 가 설치 직전에 보는 것과 같은 점검(파일·해시·data-root·이전 설치 흔적·파일 시스템·systemd·iptables)
   if MSG=$(docker_offline_precheck "$BUNDLE/docker-installers" "$DATA_ROOT"); then
     warn "Docker 가 없습니다 — 묶음의 Docker($(basename "$(docker_bundle_tgz "$BUNDLE/docker-installers" "$ARCH")" .tgz))로 설치할 수 있습니다: install.sh 에 --install-docker (§4 방법 0)"
   else
@@ -150,6 +156,16 @@ if [ -n "$PGDATA_DIR" ]; then
     bad "--pgdata $PGDATA_DIR 가 비어 있지 않습니다 — 새 설치는 빈 하위 폴더가 필요합니다"
   fi
 fi
+# 파일 시스템 — 네트워크 파일 시스템의 Docker 데이터는 위의 설치 점검(docker_offline_precheck)이 [실패]로 본다.
+# xfs 는 ftype=1 이어야 overlay2 를 쓴다(아니면 Docker 가 vfs 로 떠 이미지마다 통째로 복사). DB 를 네트워크 파일 시스템에 두면 장애·성능 위험이 크다
+if ! command -v docker >/dev/null 2>&1 && [ "$(path_fstype "$DROOT")" = xfs ] && command -v xfs_info >/dev/null 2>&1 \
+   && xfs_info "$(mount_of "$DROOT")" 2>/dev/null | grep -q 'ftype=0'; then
+  warn "Docker 데이터 $DROOT 의 xfs 가 ftype=0 입니다 — overlay2 를 쓸 수 없어 Docker 가 느린 vfs 로 동작합니다. ftype=1 로 만든 파일 시스템에"
+fi
+if [ -n "$PGDATA_DIR" ]; then
+  FST=$(path_fstype "$PGDATA_DIR")
+  ! is_netfs "$FST" || warn "DB 데이터 $PGDATA_DIR 가 네트워크 파일 시스템($FST)입니다 — PostgreSQL 데이터는 로컬 디스크를 권장합니다(장애·성능)"
+fi
 
 section "포트 (이 서버에서 이미 쓰는지)"
 if command -v ss >/dev/null 2>&1; then
@@ -179,6 +195,11 @@ if command -v getenforce >/dev/null 2>&1; then
     *) ok "SELinux $SE" ;;
   esac
 fi
+# fapolicyd(보안 강화 서버)는 RPM 으로 설치하지 않은 실행 파일을 막는다 — 정적 바이너리인 묶음의 Docker 가 걸린다
+if systemctl is-active --quiet fapolicyd 2>/dev/null; then
+  if command -v docker >/dev/null 2>&1; then ok "fapolicyd 켜짐 (Docker 는 이미 설치됨)"
+  else warn "fapolicyd 켜짐 — 묶음의 Docker(--install-docker)는 RPM 이 아니라 막힙니다. install.sh 가 'docker 서비스를 시작하지 못했습니다'로 멈추면 AIRGAP.md §12 'fapolicyd' 의 명령으로 신뢰 목록에 넣고 같은 명령으로 다시"; fi
+fi
 if systemctl is-active --quiet firewalld 2>/dev/null; then
   need="${PORT:-8080}/tcp"; case "$PUBLIC_URL" in http://*) need="$need ${INGEST_PORT:-6976}/tcp" ;; *) need="$need 6977/tcp" ;; esac
   [ "$SYSLOG" = 0 ] || need="$need 514/udp 514/tcp 1514/tcp"
@@ -196,7 +217,7 @@ section "설치 상태"
 if [ -f "$TARGET/.env" ]; then
   if [ "$UPGRADE" = 1 ]; then ok "기존 설치 $TARGET → --upgrade"; else warn "이미 설치되어 있습니다: $TARGET — 새 버전이면 --upgrade"; fi
 else
-  if [ "$UPGRADE" = 1 ]; then bad "업그레이드할 설치가 없습니다: $TARGET/.env"; else ok "새 설치 위치 $TARGET"; fi
+  if [ "$UPGRADE" = 1 ]; then bad "업그레이드할 설치가 없습니다: $TARGET/.env — 설치할 때 --target 을 줬으면 같은 --target 을 주세요"; else ok "새 설치 위치 $TARGET"; fi
 fi
 
 printf '\n요약: 실패 %d · 확인 %d\n' "$FAIL" "$WARN"

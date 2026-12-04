@@ -966,6 +966,34 @@
     (스레드에서 해시, 가져오기는 천 행씩 — 수집을 오래 막지 않게). 많으면 `WLM_EVENT_DIGEST_VERIFY_HOURS` 를 줄인다.
   - 복원한 옛 보관 파일(v1)은 공통 필드·EventData 이름을 다시 구해 넣으므로 다이제스트와 다를 수 있다 — 매일 검증 범위(최근)에는 들지 않는다.
 
+## ADR-073 Rocky Linux 9 실서버 대비: 설치가 프로그램 파일 권한을 맞추고, 멈춘 Docker 설치를 같은 명령으로 잇는다
+- **상태:** 채택 (2026-12-04). Rocky Linux 9 서버 설치를 앞두고, 컨테이너 리허설(root·umask 022)과 실서버의 차이를 점검했다.
+- **결정:**
+  - `install.sh` 5단계가 묶음에서 옮긴 프로그램 파일(묶음의 최상위 이름만 — `deploy/airgap/files.sh` 의 `normalize_program_files`)을 root 소유·`u+rwX,go+rX,go-w` 로 맞춘다.
+    일반 계정이 umask 027 로 묶음을 풀면 tar 복사가 0640·그 계정 소유를 그대로 옮겨, api(uid 10001)가 마운트한 `server/app`·`web` 을 읽지 못해 뜨지 않았다(리허설에서 재현).
+    그 계정은 컨테이너가 실행하는 코드를 고칠 수도 있었고, root 가 풀어도 묶음을 만든 PC 의 사용자 번호(윈도 PC 면 197xxx)가 남았다.
+    비밀·데이터(`.env`·`config`·`archive`·`backups`·`replica`·`tls`·`tls-ca`)와 운영자가 둔 다른 이름, 심볼릭 링크는 건드리지 않는다.
+  - 업그레이드의 설정 비교는 `same_content` — `cmp`(diffutils)가 없으면(Rocky 9 최소 이미지) `sha256sum` 으로. 예전에는 고치지 않은 설정까지 모두 `*.new` 로 남겼다.
+  - `--install-docker --docker-data-root DIR` 인데 Docker 가 있으면 멈추던 것을, 지금 Docker 의 데이터 위치가 DIR 와 같으면(이 옵션으로 묶음에서 설치한 Docker) 이어 간다 —
+    Docker 시작에서 멈춘 설치(fapolicyd 등)를 고친 뒤 같은 명령으로 다시 돌릴 수 있게. 데몬에 접속할 수 없으면 그 이유로 멈춘다.
+  - 설치 점검(`docker_offline_precheck`)이 Docker 데이터 위치의 파일 시스템을 본다: NFS·CIFS 등이면 아무것도 바꾸기 전에 멈춘다(overlay2 가 동작하지 않고, root_squash 면 이미지를 풀지도 못한다).
+    사전 점검은 xfs ftype=0·이미 있는 Docker 의 vfs 드라이버·DB 를 네트워크 파일 시스템에 두는 것을 [확인]으로, fapolicyd 가 켜져 있으면 [확인]과 신뢰 목록 명령(AIRGAP.md §12)을 보인다.
+    Docker 시작이 실패하면 install.sh 가 fapolicyd 를 원인 후보로 알린다.
+- **기각:**
+  - install.sh 가 fapolicyd 신뢰 목록에 자동으로 넣기 — 보안 통제를 설치 스크립트가 바꾸는 것이라 운영자(정보보호 담당자)가 명령을 보고 하게 둔다.
+  - 설치 폴더 전체의 권한을 맞추기 — 운영자가 둔 `.env` 사본 같은 비밀이 모두 읽기가 된다.
+  - install.sh 머리에서 `umask 022` 를 강제 — 이미 풀린 묶음의 권한(0640)을 tar 복사가 그대로 옮기므로 소용없다.
+- **시험:** `tools/ci/test_airgap_files.sh`(CI 는 sudo — 소유자까지), `tools/ci/test_airgap_docker.sh`(같은 데이터 위치·데몬 꺼짐·NFS·vfs·xfs ftype·fapolicyd) — 고친 것을 하나씩 되돌린 변형 14가지를 모두 실패로 잡는다.
+  일반 계정·umask 027·sudo 의 PATH·diffutils 없는 Rocky 9 systemd 컨테이너 리허설(AIRGAP.md §13). SELinux Enforcing·실제 fapolicyd·firewalld 는 컨테이너로 재현할 수 없어 실서버에서(B-25).
+
+## ADR-072 설치 절차에서 반입 묶음의 해시 확인(sha256sum -c)을 뺀다
+- **상태:** 채택 (2026-12-04, 운영 결정).
+- **결정:** AIRGAP.md 의 반입·설치 순서에서 인터넷 PC·폐쇄망 서버의 `sha256sum -c <묶음>.sha256` 단계를 뺀다. 서버에는 `.tar.gz` 하나만 가져간다.
+  `make-bundle.sh` 는 `.sha256` 을 계속 만든다 — 반입 기록(신청서)의 SHA-256 칸에 적는 값이다.
+- **남는 것:** 반입 중 손상은 묶음을 풀 때 gzip(CRC32)이 잡는다. 묶음 안 Docker 설치 파일(root 로 실행되는 dockerd 등)은 `install.sh --install-docker` 가
+  저장소에 고정한 해시로 확인한다(사용자가 할 일 없음, ADR-071). 묶음 안 `SHA256SUMS` 도 그대로 들어 있어 필요하면 파일별로 확인할 수 있다.
+- **대가:** 반입 중 의도적인 변조는 설치 절차에서 알아채지 못한다 — 반입 승인·백신 검사·반입 기록(해시)으로 관리한다. ISMS 2.8.6 의 증적은 '반입 기록의 SHA-256'(ISMS.md).
+
 ## ADR-071 Docker 가 없는 폐쇄망 서버: 묶음에 정적 바이너리를 넣고 install.sh --install-docker 가 systemd 서비스로 설치
 - **상태:** 채택 (2026-12-03). 리눅스 폐쇄망 배포 준비 — '서버에 Docker 가 없다'가 첫 설치의 가장 큰 걸림돌이었다(인터넷 PC 에서 OS 버전에 맞는 RPM/DEB 를 따로 받아 반입).
 - **결정:**

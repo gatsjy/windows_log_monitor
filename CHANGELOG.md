@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### 변경
+- **반입 묶음의 해시 확인을 설치 절차에서 뺌 (ADR-072):** 반입 전후의 `sha256sum -c` 단계를 AIRGAP.md 의 반입·설치 순서에서 뺐습니다. 서버에는 `.tar.gz` 하나만 가져가면 됩니다. `.sha256` 은 반입 기록(신청서)에 적을 값으로 계속 만들고, 묶음 안 Docker 설치 파일은 `install.sh --install-docker` 가 계속 확인합니다(할 일 없음).
+- **사전 점검이 더 봅니다 (Rocky Linux 9 실서버 대비, ADR-073):** Docker 데이터 위치가 네트워크 파일 시스템(NFS·CIFS)이면 [실패](install.sh 도 아무것도 바꾸기 전에 멈춤), xfs ftype=0·이미 있는 Docker 의 vfs 저장 드라이버·DB 를 네트워크 파일 시스템에 두는 것은 [확인], fapolicyd 가 켜져 있으면 [확인]과 신뢰 목록에 넣는 명령을 보여 줍니다.
+- **멈춘 Docker 설치를 같은 명령으로 다시:** `--install-docker --docker-data-root DIR` 로 설치하다 Docker 시작에서 멈췄을 때(fapolicyd 등) 고친 뒤 같은 명령으로 다시 돌리면 '이미 설치됨'으로 멈췄습니다. 이제 지금 Docker 의 데이터 위치가 같으면 이어서 설치합니다. Docker 시작 실패 문구가 fapolicyd 를 원인 후보로 알립니다.
+- **Rocky Linux 9 설치 순서 (AIRGAP.md §7.7):** OS 패키지(`tar`·`iptables-nft`)와 SELinux·podman-docker·fapolicyd·firewalld·sudo 의 PATH 에서 무엇이 일어나는지 한 곳에 모았습니다.
+- **`--upgrade` 가 설치를 못 찾으면 `--target` 을 알려 줌:** 처음 설치에 `--target /appl/log-monitor` 를 주고 업그레이드에서 빠뜨리면 '업그레이드할 설치가 없습니다: /opt/log-monitor/.env' 로만 멈췄습니다. 이제 같은 `--target` 을 주라고 알립니다(install.sh·preflight.sh).
+
+### 수정
+- **일반 계정이 엄격한 umask 로 묶음을 풀면 api 가 뜨지 않음:** umask 027·077 로 푼 묶음은 프로그램 파일이 그 계정 전용 권한으로 복사되어 api 가 마운트한 코드를 읽지 못했습니다(Rocky 9 리허설에서 재현). install.sh 가 묶음에서 옮긴 프로그램 파일을 root 소유·모두 읽기로 맞춥니다 — 그 계정이나 묶음을 만든 PC 의 사용자 번호로 컨테이너가 실행하는 코드를 고칠 수 있던 것도 막습니다. `.env`·설정·보관 파일·인증서는 건드리지 않습니다.
+- **diffutils 가 없는 서버에서 업그레이드하면 모든 설정을 '다름'으로 남김:** `cmp` 가 없으면(Rocky 9 최소 이미지) 고치지 않은 설정까지 `*.new` 를 만들었습니다.
+
 ## [0.9.0] - 2026-12-03
 
 ### 추가
