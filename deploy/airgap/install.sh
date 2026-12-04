@@ -81,6 +81,8 @@ PLATFORM=$(info platform)
 API_IMAGE=$(info api_image)
 # shellcheck source=docker-offline.sh
 . "$BUNDLE/deploy/airgap/docker-offline.sh"
+# shellcheck source=files.sh
+. "$BUNDLE/deploy/airgap/files.sh"
 case "$(uname -m)" in x86_64|amd64) HOST_ARCH=amd64 ;; aarch64|arm64) HOST_ARCH=arm64 ;; *) HOST_ARCH=$(uname -m) ;; esac
 CPU_MISMATCH="CPU 가 다릅니다: 서버 linux/${HOST_ARCH}, 묶음 ${PLATFORM} — make-bundle.sh --platform linux/${HOST_ARCH} 로 다시 만드세요"
 
@@ -89,7 +91,14 @@ CPU_MISMATCH="CPU 가 다릅니다: 서버 linux/${HOST_ARCH}, 묶음 ${PLATFORM
 if [ "$INSTALL_DOCKER" = 1 ]; then
   if command -v docker >/dev/null 2>&1; then
     ! docker_is_podman || die "$PODMAN_MSG"
-    [ -z "$DOCKER_DATA_ROOT" ] || die "Docker 가 이미 설치되어 있습니다 — --docker-data-root 는 묶음에서 새로 설치할 때만 씁니다(지금 Docker 의 데이터 위치는 바꾸지 않습니다)"
+    # 같은 데이터 위치면 지난번에 이 옵션으로 설치한 Docker 다 — Docker 시작에서 멈춰(fapolicyd 등) 고친 뒤 같은 명령으로 다시 돌릴 때
+    if [ -n "$DOCKER_DATA_ROOT" ] && ! docker info >/dev/null 2>&1; then
+      die "Docker 데몬에 접속할 수 없습니다 — systemctl status docker·journalctl -u docker 로 원인을 고친 뒤 같은 명령으로 다시 (docs/AIRGAP.md §12)"
+    fi
+    if ! docker_root_matches "$DOCKER_DATA_ROOT"; then
+      CUR_ROOT=$(docker_root_dir)
+      die "Docker 가 이미 설치되어 있습니다(데이터 위치 ${CUR_ROOT:-알 수 없음}) — --docker-data-root 는 묶음에서 새로 설치할 때만 씁니다(지금 Docker 의 데이터 위치는 바꾸지 않습니다). 옵션을 빼고 다시 실행하세요"
+    fi
     echo "  (--install-docker: Docker 가 이미 있어 설치를 건너뜁니다)"
   else
     step "0. Docker 설치 — 반입 묶음의 정적 바이너리 (docs/AIRGAP.md §4)"
@@ -115,7 +124,7 @@ version_ge "$COMPOSE_V" "$COMPOSE_MIN" \
   || die "Docker Compose ${COMPOSE_V:-?} — ${COMPOSE_MIN} 이상이 필요합니다. 묶음의 Compose 로 바꾸려면: install -m 755 docker-installers/docker-compose-*-linux-$(docker_arch) /usr/local/lib/docker/cli-plugins/docker-compose"
 [ "linux/${HOST_ARCH}" = "$PLATFORM" ] || die "$CPU_MISMATCH"
 if [ "$UPGRADE" = 1 ]; then
-  [ -f "$TARGET/.env" ] || die "업그레이드할 설치가 없습니다: $TARGET/.env"
+  [ -f "$TARGET/.env" ] || die "업그레이드할 설치가 없습니다: $TARGET/.env — 설치할 때 --target 을 줬으면 같은 --target 을 주세요"
 else
   [ ! -f "$TARGET/.env" ] || die "이미 설치되어 있습니다: $TARGET — 새 버전이면 --upgrade 를 붙이세요"
   [ -n "$PUBLIC_URL" ] || die "--public-url 이 필요합니다 (예: https://logmon.corp.local:8080)"
@@ -189,6 +198,9 @@ if [ "$BUNDLE" != "$(cd "$TARGET" && pwd)" ]; then
   (cd "$BUNDLE" && tar -cf - --exclude=./images --exclude=./config --exclude=./.env --exclude=./archive \
      --exclude=./backups --exclude=./tls --exclude=./tls-ca --exclude=./SHA256SUMS .) | (cd "$TARGET" && tar -xf -)
 fi
+# 컨테이너(api uid 10001 등)가 마운트해 읽는 코드·화면·스크립트를 root 소유·모두 읽기로 (files.sh — 일반 계정이 엄격한 umask 로 풀었을 때)
+normalize_program_files "$BUNDLE" "$TARGET" \
+  || echo "  [확인 필요] 프로그램 파일의 소유자·권한을 맞추지 못했습니다 — root(sudo)로 다시 실행하세요. 그대로면 api 가 코드를 읽지 못할 수 있습니다"
 mkdir -p "$TARGET/config" "$TARGET/archive" "$TARGET/backups" "$TARGET/replica"
 chmod 700 "$TARGET/backups" "$TARGET/replica"   # DB 백업에는 로그·계정 정보가 들어 있다 (replica/ = 외부 저장소 복제의 기본 위치, B-17)
 # 새 기본 설정: 없는 파일은 복사, 이미 있는데 내용이 다르면 *.new 로 옆에 둔다 (운영에서 고친 내용 보호)
@@ -199,7 +211,7 @@ while IFS= read -r -d '' src; do
   mkdir -p "$(dirname "$dst")"
   if [ ! -e "$dst" ]; then
     cp "$src" "$dst"
-  elif ! cmp -s "$src" "$dst"; then
+  elif ! same_content "$src" "$dst"; then
     cp "$src" "$dst.new"
     NEWS+=("config/$rel.new")
   fi
