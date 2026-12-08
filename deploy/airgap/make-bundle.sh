@@ -11,7 +11,7 @@
 #   --no-docker          서버용 Docker Engine·Compose 오프라인 설치 파일을 넣지 않음 (서버에 Docker 가 이미 있어 묶음을 줄이려면)
 #   DOCKER_VERSION=29.9.3 COMPOSE_VERSION=5.7.2  묶음에 넣을 Docker 정적 바이너리·Compose 버전 (install.sh --install-docker 가 설치)
 #
-# 결과: <out>/log-monitor-<버전>-<arch>.tar.gz 와 .sha256
+# 결과: <out>/log-monitor-<버전>-<arch>.tar.gz (반입 기록에 해시를 적지 않아 .sha256 은 만들지 않음, ADR-072)
 #   안에: 컨테이너 이미지(images/images.tar.gz), 실행 파일(compose·설정·에이전트·문서·소스), SHA256SUMS, VERSION
 #   deploy/airgap/agent-installers/ 에 넣어 둔 Fluent Bit 설치 파일도 함께 묶는다.
 #   docker-installers/ 에는 Docker 가 없는 서버용 설치 파일(정적 바이너리, 해시는 deploy/airgap/docker-installers/*.sha256 에 고정).
@@ -160,10 +160,10 @@ echo "  파이썬 패키지 $(wc -l < "$STAGE/images/PACKAGES.txt" | tr -d ' ')�
 step "체크섬"
 (cd "$STAGE" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | sed 's|^\./||' | while read -r f; do sha256 "$f"; done > SHA256SUMS)
 tar "${TAR_OPTS[@]}" -czf "${OUT}/${NAME}.tar.gz" -C "$OUT" "$NAME"
-(cd "$OUT" && sha256 "${NAME}.tar.gz" > "${NAME}.tar.gz.sha256")
+# 예전 실행이 남긴 해시 파일 — 다시 만든 묶음 옆에 어긋난 값이 남지 않게 지운다
+rm -f "${OUT}/${NAME}.tar.gz.sha256"
 rm -rf "$STAGE"
 
 step "완료"
 ls -lh "${OUT}/${NAME}.tar.gz"
-cat "${OUT}/${NAME}.tar.gz.sha256"
-echo "  반입 기록(신청서)에 위 SHA-256 을 적습니다 (docs/AIRGAP.md §6). 서버에는 .tar.gz 하나만 가져가면 됩니다."
+echo "  서버에는 이 .tar.gz 하나만 가져가면 됩니다 (반입 기록 양식: docs/AIRGAP.md §6)."

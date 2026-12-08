@@ -17,7 +17,7 @@
 
 | 단계 | 어디서 | 하는 일 | 결과물 |
 |---|---|---|---|
-| ① | 인터넷 PC (Docker 설치) | `make-bundle.sh` 실행 | `log-monitor-<버전>-amd64.tar.gz` (+ 반입 기록용 `.sha256`) |
+| ① | 인터넷 PC (Docker 설치) | `make-bundle.sh` 실행 | `log-monitor-<버전>-amd64.tar.gz` |
 | ② | 인터넷 PC | **보통 할 일 없음** — ①이 Docker Engine·Compose 정적 설치 파일을 넣습니다(§4 방법 0). 사내 기준이 OS 패키지 설치면 RPM/DEB 를 받음(§4 방법 B·C) | (`*.rpm` / `*.deb`) |
 | ③ | 인터넷 PC | (Linux 서버에도 설치할 때) Fluent Bit Linux 패키지 받기. Windows 용은 ①이 자동으로 받음 | `*.rpm` / `*.deb` |
 | — | 반입 | 백신 검사, 반입 승인·기록 | 반입 기록 (§6) |
@@ -36,7 +36,7 @@
 
 | 구분 | 항목 | 비고 |
 |---|---|---|
-| 반입 파일 | 반입 묶음 `log-monitor-<버전>-<arch>.tar.gz` | 약 370MB — 서버에는 이 파일 하나(옆의 `.sha256` 은 반입 기록에 적는 값). 이미지 3개 + 설정·에이전트·문서·소스 + Fluent Bit Windows 설치 파일 + Docker Engine·Compose 설치 파일(약 110MB, `--no-docker` 면 빠짐) |
+| 반입 파일 | 반입 묶음 `log-monitor-<버전>-<arch>.tar.gz` | 약 370MB — 서버에는 이 파일 하나. 이미지 3개 + 설정·에이전트·문서·소스 + Fluent Bit Windows 설치 파일 + Docker Engine·Compose 설치 파일(약 110MB, `--no-docker` 면 빠짐) |
 | 반입 파일 | (선택) Docker RPM/DEB | 묶음의 Docker 대신 OS 패키지로 설치할 때만 (§4 방법 B·C) |
 | 서버 OS | `tar`(묶음 풀기), `iptables` 명령 (RHEL 계열 `iptables-nft`, Ubuntu `iptables`) | `iptables` 는 묶음의 Docker 가 필요로 함. 최소 설치 OS(Rocky 9 등)에는 없을 수 있음 — 설치 DVD(로컬 저장소)에서. `iptables` 는 `preflight.sh` 가 확인하고, `tar` 는 풀기 전에 `rpm -q tar` (§7.7) |
 | 반입 파일 | (선택) Fluent Bit Linux 패키지 | §5. Windows 용은 묶음에 자동 포함 |
@@ -94,7 +94,6 @@
 
 ```
 log-monitor-0.9.1-amd64.tar.gz          반입 파일
-log-monitor-0.9.1-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
   └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:4.0)
           images/IMAGES.txt            이미지 ID
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
@@ -211,12 +210,12 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 ## 6. 반입 절차 (망연계·USB)
 
 1. 사내 규정에 따라 백신 검사를 하고, 반입 승인을 받습니다. 서버에는 `.tar.gz` 하나만 가져가면 됩니다.
-2. 아래 기록을 남깁니다. ISMS 2.8.6(운영환경 이관)·2.10.x 증적이 됩니다. SHA-256 칸에는 묶음과 함께 만들어진 `.sha256` 의 값을 적습니다.
-   - 반입 전후에 해시를 따로 확인하는 단계는 두지 않습니다(운영 결정, ADR-072). 반입 중 손상은 묶음을 풀 때 gzip 이 잡고, 묶음 안 Docker 설치 파일은 `install.sh` 가 저장소에 고정한 해시로 확인합니다.
+2. 아래 기록을 남깁니다. ISMS 2.8.6(운영환경 이관)·2.10.x 증적이 됩니다.
+   - 묶음의 해시(SHA-256)는 기록에 적지 않고, 반입 전후에 확인하는 단계도 두지 않습니다(운영 결정, ADR-072). 반입 중 손상은 묶음을 풀 때 gzip 이 잡고, 묶음 안 Docker 설치 파일은 `install.sh` 가 저장소에 고정한 해시로 확인합니다.
 
-| 반입 일시 | 반입자 | 승인자 | 파일명 | SHA-256 | 버전 | 용도 |
-|---|---|---|---|---|---|---|
-| 2026-12-__ | | | log-monitor-0.9.1-amd64.tar.gz | (`.sha256` 내용) | 0.9.1 | 신규 설치 / 업그레이드 |
+| 반입 일시 | 반입자 | 승인자 | 파일명 | 버전 | 용도 |
+|---|---|---|---|---|---|
+| 2026-12-__ | | | log-monitor-0.9.1-amd64.tar.gz | 0.9.1 | 신규 설치 / 업그레이드 |
 
 - 묶음 안의 `images/PACKAGES.txt`, `images/IMAGES.txt` 를 기록에 첨부하면 '어떤 소프트웨어가 들어갔는가' 를 증명할 수 있습니다.
 
@@ -571,7 +570,7 @@ sudo docker compose -f docker-compose.yml start api
 |---|---|---|
 | `CPU 가 다릅니다` 로 중단 | arm64 묶음을 x86 서버에 (또는 반대) | 인터넷 PC에서 `--platform linux/amd64` 로 다시 만들기 |
 | `exec format error` | 위와 같음 (스크립트 없이 수동 설치한 경우) | 위와 같음 |
-| `Docker 설치 파일의 해시가 맞지 않습니다`, 또는 묶음을 풀 때 `gzip: stdin: invalid compressed data`·`Unexpected EOF` | 반입 중 손상·변조 | 인터넷 PC 의 원본과 크기·`.sha256` 값을 비교하고 다시 반입 |
+| `Docker 설치 파일의 해시가 맞지 않습니다`, 또는 묶음을 풀 때 `gzip: stdin: invalid compressed data`·`Unexpected EOF` | 반입 중 손상·변조 | 인터넷 PC 의 원본과 크기를 비교하고 다시 반입 |
 | `tar: command not found` (묶음 풀기) | 최소 설치 OS(Rocky 9 등) | 사내 로컬 저장소(설치 DVD)에서 `sudo dnf install tar` (§7.7) |
 | `docker 가 없습니다` 로 중단 | 서버에 Docker 가 없음 | 묶음의 Docker 로: `install.sh` 에 `--install-docker` (§4 방법 0). 먼저 `preflight.sh` 로 점검 |
 | `Docker Compose … 2.24 이상이 필요합니다` | OS 패키지의 옛 Compose(compose 파일의 `env_file.required` 를 못 읽음) | 묶음의 Compose 로 바꿈: `sudo install -m 755 docker-installers/docker-compose-*-linux-x86_64 /usr/local/lib/docker/cli-plugins/docker-compose` → `docker compose version` 확인 (OS 패키지의 플러그인 `/usr/libexec/docker/cli-plugins` 보다 먼저 쓰임) |
@@ -610,7 +609,7 @@ sudo docker compose -f docker-compose.yml start api
 
 ### 2026-12-08 0.9.1 반입 묶음 그대로 설치 (§7.7 명령 — Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
 
-태그 `v0.9.1` 로 만든 `log-monitor-0.9.1-amd64.tar.gz`(SHA-256 `ad6f5b64d459dbc76810d39168d812bb61a37a88cd8e92c5e63bf065dbc99861`)를 손대지 않고 썼다.
+태그 `v0.9.1` 로 만든 `log-monitor-0.9.1-amd64.tar.gz`(372,542,318 바이트)를 손대지 않고 썼다.
 조건은 12-04 와 같다: Rocky Linux 9.9 + systemd, Docker·`cmp` 없음, `--network none`, `/appl` 은 별도 볼륨, 일반 계정 `ops`(uid 1000)가 umask 027 로 `tar -xzf`, sudo 는 secure_path·umask 027 로 흉내.
 - **풀기·점검:** 묶음 안 `SHA256SUMS` 407개 모두 맞음. `preflight.sh` 는 실패 0 · 확인 2('Docker 가 없습니다'·'DB 와 Docker 데이터가 같은 파일 시스템(/appl)').
 - **설치:** `install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata --public-url https://logmon.corp.test:8080` 종료 0.
