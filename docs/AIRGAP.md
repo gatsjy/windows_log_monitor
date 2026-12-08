@@ -608,6 +608,23 @@ sudo docker compose -f docker-compose.yml start api
 
 ## 13. 검증 기록 (2026-10-04, 개발 PC 리허설)
 
+### 2026-12-08 0.9.1 반입 묶음 그대로 설치 (§7.7 명령 — Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
+
+태그 `v0.9.1` 로 만든 `log-monitor-0.9.1-amd64.tar.gz`(SHA-256 `ad6f5b64d459dbc76810d39168d812bb61a37a88cd8e92c5e63bf065dbc99861`)를 손대지 않고 썼다.
+조건은 12-04 와 같다: Rocky Linux 9.9 + systemd, Docker·`cmp` 없음, `--network none`, `/appl` 은 별도 볼륨, 일반 계정 `ops`(uid 1000)가 umask 027 로 `tar -xzf`, sudo 는 secure_path·umask 027 로 흉내.
+- **풀기·점검:** 묶음 안 `SHA256SUMS` 407개 모두 맞음. `preflight.sh` 는 실패 0 · 확인 2('Docker 가 없습니다'·'DB 와 Docker 데이터가 같은 파일 시스템(/appl)').
+- **설치:** `install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata --public-url https://logmon.corp.test:8080` 종료 0.
+  - 프로그램 파일은 풀린 그대로의 0640·0750(ops 소유)에서 0644·0755 root:root 로 맞춰졌다(ADR-073). `.env` 0600, `/appl/pgdata` 0700 70:70.
+  - docker 는 enabled·active, api 는 healthy(1초). healthz 는 8080·6977 모두 `0.9.1`, 화면은 200.
+- **Docker 데이터 위치:** 묶음의 Docker 29 는 containerd 이미지 저장소를 쓴다.
+  - `docker info` 의 저장 드라이버가 `overlay2` 가 아니라 `overlayfs`(`io.containerd.snapshotter.v1`)로 나온다.
+  - dockerd 가 띄운 containerd 의 root 가 `/appl/docker/containerd/daemon` 이다. 그래서 이미지·컨테이너 층이 모두 `--docker-data-root` 아래에 있고, `/var/lib/docker`·`/var/lib/containerd` 는 생기지 않았다.
+  - 사전 점검의 저장 드라이버 판단(Docker 가 이미 있을 때 `vfs` 면 [확인])은 예전 저장 방식의 이름으로 본다. containerd 저장소에서는 이름이 달라(`overlayfs`·`native` 등) 해당하지 않는다. 새로 설치할 때는 설치 전에 파일 시스템(NFS·xfs ftype)으로 보므로 영향이 없다.
+- **TLS 수집(6977):** `tools/simulate.py --once --backfill-hours 1` 로 125건을 보내 events 에 123건이 저장됐다. 나머지 2건은 IIS `#Fields` 머리줄이라 저장하지 않는다.
+  - `app.cli tls-status`: 이름 `logmon.corp.test`, 만료 2년 뒤(D-729), CA 와 이어짐.
+- **재부팅 흉내**(컨테이너 재시작): systemd 가 docker 를 올렸고 api 는 6초 만에 healthy, 123건 그대로.
+- **아직:** SELinux Enforcing·실제 fapolicyd·firewalld 와 Docker 의 포트·PC 에서 6977·8080 에 닿는지는 컨테이너로 재현할 수 없음 — 실서버에서(B-25).
+
 ### 2026-12-04 Rocky Linux 9 실서버 조건 (ADR-073 — 일반 계정·umask 027·sudo 의 PATH·diffutils 없음, Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
 
 Rocky Linux 9.9 + systemd, Docker 없음, `--network none`, `cmp`(diffutils) 없음. 일반 계정 `ops`(uid 1000)가 umask 027 로 0.9.0 묶음을 풀고,
