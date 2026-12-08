@@ -18,6 +18,15 @@ version_ge() {
 
 compose_version() { docker compose version --short 2>/dev/null | sed 's/^v//' | head -1; }
 docker_engine_version() { docker version --format '{{.Server.Version}}' 2>/dev/null | head -1; }
+docker_root_dir() { docker info -f '{{.DockerRootDir}}' 2>/dev/null | head -1; }
+# --docker-data-root(첫 인자)가 없거나 지금 Docker 의 데이터 위치와 같은가(끝의 / 는 무시) — 같으면 이 옵션으로 묶음에서 설치한 Docker 다.
+# Docker 시작에서 멈춘 설치(fapolicyd 등)를 고친 뒤 같은 명령으로 다시 돌리면 '이미 설치됨'으로 멈추던 것을 통과시킨다
+docker_root_matches() {
+  [ -n "$1" ] || return 0
+  local cur
+  cur=$(docker_root_dir)
+  [ -n "$cur" ] && [ "${cur%/}" = "${1%/}" ]
+}
 
 # RHEL 의 podman-docker 패키지는 docker 명령을 podman 으로 바꿔 둔다 — Docker 가 있는 것처럼 보여 --install-docker 가 건너뛰고,
 # 그다음 compose 가 없다거나 엔진 버전이 낮다는 엉뚱한 이유로 멈췄다. 먼저 알아보고 바로 이유를 말한다
@@ -29,6 +38,15 @@ docker_arch() {
   case "$(uname -m)" in x86_64|amd64) echo x86_64 ;; aarch64|arm64) echo aarch64 ;; *) uname -m ;; esac
 }
 
+# 경로가 있는(아직 없으면 생길) 파일 시스템의 종류 — 없는 경로는 있는 조상에서 본다 (findmnt: util-linux)
+path_fstype() {
+  local p=$1
+  while [ ! -e "$p" ] && [ "$p" != / ]; do p=$(dirname "$p"); done
+  findmnt -n -o FSTYPE -T "$p" 2>/dev/null | head -1
+}
+# 네트워크 파일 시스템인가 — Docker 의 overlay2 는 그 위에서 동작하지 않는다(NFS root_squash 면 이미지를 풀지도 못한다)
+is_netfs() { case "$1" in nfs*|cifs|smb*|fuse.*|glusterfs|ceph*|9p) return 0 ;; esac; return 1; }
+
 # 묶음의 설치 파일 (make-bundle.sh 가 넣은 이름: docker-<버전>-<arch>.tgz, docker-compose-<버전>-linux-<arch>) — 없으면 빈 글
 docker_bundle_tgz() { find "$1" -maxdepth 1 -name "docker-*-$2.tgz" 2>/dev/null | sort -V | tail -1; }
 docker_bundle_compose() { find "$1" -maxdepth 1 -name "docker-compose-*-linux-$2" 2>/dev/null | sort -V | tail -1; }
@@ -36,7 +54,7 @@ docker_bundle_compose() { find "$1" -maxdepth 1 -name "docker-compose-*-linux-$2
 # 설치 전 점검(아무것도 바꾸지 않는다): DIR DATA_ROOT [ROOT] — 설치할 수 없으면 이유를 한 줄 내고 1.
 # install.sh 는 설치 직전에, preflight.sh 는 점검표에 같은 함수를 쓴다(둘의 판단이 갈리지 않게).
 docker_offline_precheck() {
-  local dir=$1 data_root=$2 root=${3:-} arch tgz compose
+  local dir=$1 data_root=$2 root=${3:-} arch tgz compose fst
   arch=$(docker_arch)
   tgz=$(docker_bundle_tgz "$dir" "$arch")
   compose=$(docker_bundle_compose "$dir" "$arch")
@@ -60,6 +78,10 @@ docker_offline_precheck() {
   fi
   if [ -e "$root/etc/systemd/system/docker.service" ] || [ -e "$root/usr/lib/systemd/system/docker.service" ] || [ -e "$root/lib/systemd/system/docker.service" ]; then
     echo "docker.service 가 이미 있습니다(예전 설치의 흔적?) — 덮지 않습니다. 정리한 뒤 다시 하거나 그 Docker 를 쓰세요"; return 1
+  fi
+  fst=$(path_fstype "$root${data_root:-/var/lib/docker}")
+  if is_netfs "$fst"; then
+    echo "Docker 데이터 위치(${data_root:-/var/lib/docker})가 네트워크 파일 시스템($fst)입니다 — overlay2 가 동작하지 않습니다. 로컬 디스크(xfs·ext4)의 폴더를 --docker-data-root 로 주세요"; return 1
   fi
   if [ -z "$root" ]; then
     [ -d /run/systemd/system ] || { echo "systemd 가 아닙니다 — Docker 서비스를 등록할 수 없습니다 (AIRGAP.md §4 방법 B·C)"; return 1; }
@@ -115,11 +137,16 @@ OOMScoreAdjust=-500
 WantedBy=multi-user.target
 UNIT
   [ -z "$root" ] || return 0
+  local hint="journalctl -u docker 로 원인을 보세요. 고친 뒤 systemctl restart docker, install.sh 를 같은 명령으로 다시"
+  # fapolicyd(보안 강화 서버)는 RPM 으로 설치하지 않은 실행 파일을 막는다 — 정적 바이너리인 묶음의 Docker 가 걸린다
+  if systemctl is-active --quiet fapolicyd 2>/dev/null; then
+    hint="fapolicyd 가 켜져 있어 막혔을 수 있습니다 — 묶음의 Docker 실행 파일을 신뢰 목록에 넣고(docs/AIRGAP.md §12 'fapolicyd') systemctl restart docker, install.sh 를 같은 명령으로 다시. 그 밖에는 journalctl -u docker"
+  fi
   if ! { systemctl daemon-reload && systemctl enable --now docker >/dev/null 2>&1; }; then
-    echo "docker 서비스를 시작하지 못했습니다 — journalctl -u docker 로 원인을 보세요"; return 1
+    echo "docker 서비스를 시작하지 못했습니다 — $hint"; return 1
   fi
   local _
   for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && return 0; sleep 1; done
-  echo "Docker 가 60초 안에 준비되지 않았습니다 — journalctl -u docker"
+  echo "Docker 가 60초 안에 준비되지 않았습니다 — $hint"
   return 1
 }

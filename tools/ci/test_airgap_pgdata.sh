@@ -117,7 +117,7 @@ pgdata_create "$V" "$D" || fail "pgdata_create twice"
 echo "== install.sh: 안 되는 경우는 파일을 쓰기 전에 멈춘다"
 B="$WORK/bundle"
 mkdir -p "$B/deploy/airgap" "$B/images"
-cp "$REPO/deploy/airgap/install.sh" "$REPO/deploy/airgap/pgdata.sh" "$REPO/deploy/airgap/docker-offline.sh" "$B/deploy/airgap/"
+cp "$REPO/deploy/airgap/install.sh" "$REPO/deploy/airgap/pgdata.sh" "$REPO/deploy/airgap/docker-offline.sh" "$REPO/deploy/airgap/files.sh" "$B/deploy/airgap/"
 cp "$REPO/docker-compose.yml" "$B/"
 case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) arch=$(uname -m) ;; esac
 printf 'version=0.0.0-ci\nplatform=linux/%s\napi_image=log-monitor-api:ci\n' "$arch" > "$B/VERSION"

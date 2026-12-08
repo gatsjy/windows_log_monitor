@@ -102,6 +102,9 @@ jobs:
       # systemd 로 실제 dockerd 를 띄우고 재부팅 뒤 다시 뜨는지는 Rocky 9 systemd 컨테이너 리허설로 (docs/AIRGAP.md §13)
       - name: 서버 설치 Docker 오프라인 설치·사전 점검 시험
         run: bash tools/ci/test_airgap_docker.sh
+      # 묶음에서 옮긴 프로그램 파일의 소유자·권한(일반 계정이 umask 027 로 푼 묶음, ADR-073)과 cmp 가 없는 서버의 설정 비교 — 소유자까지 보려고 sudo
+      - name: 서버 설치 프로그램 파일 권한 시험
+        run: sudo bash tools/ci/test_airgap_files.sh
       # SQL Server ERRORLOG 묶음(multiline, B-08)은 실제로 돌린다: 고정 ERRORLOG 를 묶은 결과가 기대값과 같은지,
       # 서버가 꺼진 채 묶던 중에 멈췄다 다시 띄워도 레코드가 정확히 한 번 나오는지 (storage.type: memory 면 실패)
       - name: Fluent Bit MSSQL multiline 실행 시험
