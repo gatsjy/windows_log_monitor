@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-08
+
 ### 변경
 - **반입 묶음의 해시 확인을 설치 절차에서 뺌 (ADR-072):** 반입 전후의 `sha256sum -c` 단계를 AIRGAP.md 의 반입·설치 순서에서 뺐습니다. 서버에는 `.tar.gz` 하나만 가져가면 됩니다. `.sha256` 은 반입 기록(신청서)에 적을 값으로 계속 만들고, 묶음 안 Docker 설치 파일은 `install.sh --install-docker` 가 계속 확인합니다(할 일 없음).
 - **사전 점검이 더 봅니다 (Rocky Linux 9 실서버 대비, ADR-073):** Docker 데이터 위치가 네트워크 파일 시스템(NFS·CIFS)이면 [실패](install.sh 도 아무것도 바꾸기 전에 멈춤), xfs ftype=0·이미 있는 Docker 의 vfs 저장 드라이버·DB 를 네트워크 파일 시스템에 두는 것은 [확인], fapolicyd 가 켜져 있으면 [확인]과 신뢰 목록에 넣는 명령을 보여 줍니다.
@@ -280,6 +282,7 @@ Phase 1(수집·저장·화면)과 Phase 2(알림·인증·환경설정·로그 
 - 로그 로테이션: DB(90일) → 압축 보관 파일(SHA-256) → 삭제(365일), 복원·무결성 확인.
 - 성능: 500만 건 벤치마크(`tools/bench`), PostgreSQL 설정 튜닝.
 
+[0.9.1]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.1
 [0.9.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.0
 [0.8.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.8.0
 [0.7.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.7.0

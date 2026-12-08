@@ -1,3 +1,3 @@
 """Log Monitor 서버 패키지."""
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"

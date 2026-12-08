@@ -1,6 +1,6 @@
 # 폐쇄망 배포 가이드
 
-> 최종 갱신: 2026-12-03 · 버전 0.9.0
+> 최종 갱신: 2026-12-08 · 버전 0.9.1
 > 인터넷이 되지 않는 사내망 서버에 Log Monitor 를 설치·업그레이드하는 절차입니다.
 > 스크립트: `deploy/airgap/make-bundle.sh`(묶음 만들기), `deploy/airgap/preflight.sh`(사전 점검), `deploy/airgap/install.sh`(설치·업그레이드, Docker 가 없으면 `--install-docker`). 리허설 기록은 §13.
 
@@ -93,8 +93,8 @@
 - 결과물 (`dist/`):
 
 ```
-log-monitor-0.9.0-amd64.tar.gz          반입 파일
-log-monitor-0.9.0-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
+log-monitor-0.9.1-amd64.tar.gz          반입 파일
+log-monitor-0.9.1-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
   └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:4.0)
           images/IMAGES.txt            이미지 ID
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
@@ -216,7 +216,7 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 
 | 반입 일시 | 반입자 | 승인자 | 파일명 | SHA-256 | 버전 | 용도 |
 |---|---|---|---|---|---|---|
-| 2026-12-__ | | | log-monitor-0.9.0-amd64.tar.gz | (`.sha256` 내용) | 0.9.0 | 신규 설치 / 업그레이드 |
+| 2026-12-__ | | | log-monitor-0.9.1-amd64.tar.gz | (`.sha256` 내용) | 0.9.1 | 신규 설치 / 업그레이드 |
 
 - 묶음 안의 `images/PACKAGES.txt`, `images/IMAGES.txt` 를 기록에 첨부하면 '어떤 소프트웨어가 들어갔는가' 를 증명할 수 있습니다.
 
@@ -225,8 +225,8 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 ### 7.1 묶음 풀기와 사전 점검 (`preflight.sh`)
 
 ```bash
-tar -xzf log-monitor-0.9.0-amd64.tar.gz
-cd log-monitor-0.9.0-amd64
+tar -xzf log-monitor-0.9.1-amd64.tar.gz
+cd log-monitor-0.9.1-amd64
 sudo ./deploy/airgap/preflight.sh --public-url https://logmon.corp.local:8080 --syslog --pgdata /appl/pgdata   # install.sh 에 줄 옵션 그대로
 ```
 
@@ -395,9 +395,9 @@ Docker 가 없는 Rocky Linux 9 서버에 모두 `/appl` 에 두는 예시입니
    ```bash
    rpm -q tar iptables-nft
    ```
-2. 묶음 풀기(`sudo` 로 — 아래 표 '일반 계정으로 풀기') → 사전 점검 → 설치. `<서버 이름>` 은 사용자가 접속할 이름입니다(DNS 에 없어도 됨, §7.5). 장비 syslog 도 받으면 두 명령 모두에 `--syslog`.
+2. 묶음 풀기 → 사전 점검 → 설치. `<서버 이름>` 은 사용자가 접속할 이름입니다(DNS 에 없어도 됨, §7.5). 장비 syslog 도 받으면 두 명령 모두에 `--syslog`.
    ```bash
-   sudo tar -xzf log-monitor-0.9.0-amd64.tar.gz && cd log-monitor-0.9.0-amd64
+   tar -xzf log-monitor-0.9.1-amd64.tar.gz && cd log-monitor-0.9.1-amd64
    sudo ./deploy/airgap/preflight.sh --target /appl/log-monitor --pgdata /appl/pgdata --docker-data-root /appl/docker --public-url https://<서버 이름>:8080
    sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata --public-url https://<서버 이름>:8080
    ```
@@ -414,7 +414,7 @@ Docker 가 없는 Rocky Linux 9 서버에 모두 `/appl` 에 두는 예시입니
 | SELinux Enforcing | 그대로 둡니다. 묶음의 Docker 는 `container-selinux` 없이 돌아 '[참고] SELinux 레이블…' 한 줄이 나오면 정상입니다(§7.4). 막히는 것이 있으면 `sudo ausearch -m AVC -ts recent` 결과를 남깁니다 |
 | `podman-docker` 가 깔린 서버 | `docker` 명령이 podman 이라 멈춥니다 → `sudo dnf remove podman-docker`(podman 은 그대로 둬도 됨) |
 | fapolicyd 가 켜진 서버(보안 강화) | 묶음의 Docker 실행 파일(RPM 이 아님)을 막아 Docker 시작에서 멈춥니다 → §12 'fapolicyd' 의 명령으로 신뢰 목록에 넣고 같은 명령으로 다시 |
-| 일반 계정으로 풀기(umask 027 등) | 0.9.0 묶음은 일반 계정이 umask 027·077 로 풀면 프로그램 파일이 그 계정 전용 권한으로 복사되어 api 가 뜨지 않습니다(§12). 위처럼 `sudo tar` 로 풀면 묶음에 적힌 권한(모두 읽기)으로 풀립니다 — root 의 tar 는 umask 를 쓰지 않습니다. 다음 묶음부터는 install.sh 가 프로그램 파일을 root 소유·모두 읽기로 맞춰 어떻게 풀어도 됩니다(ADR-073) |
+| 일반 계정으로 풀기(umask 027 등) | 0.9.1 부터는 install.sh 가 프로그램 파일을 root 소유·모두 읽기로 맞춰 어떻게 풀어도 됩니다(ADR-073). 0.9.0 묶음은 일반 계정이 umask 027·077 로 풀면 프로그램 파일이 그 계정 전용 권한으로 복사되어 api 가 뜨지 않습니다(§12) — 그 묶음은 `sudo tar -xzf …` 로 풉니다(root 의 tar 는 umask 대신 묶음에 적힌 권한을 씀) |
 | sudo 의 PATH(`secure_path`) | `/usr/local/bin` 이 없습니다 — 묶음의 Docker 는 `/usr/bin` 에 설치되어 `sudo docker …` 가 됩니다 |
 | 재부팅 | systemd 서비스 `docker` 가 올라오고 컨테이너는 `restart: unless-stopped` 로 다시 뜹니다 |
 
@@ -470,7 +470,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 **업그레이드** (새 버전 묶음을 §3·§6 대로 반입한 뒤):
 
 ```bash
-tar -xzf log-monitor-0.9.0-amd64.tar.gz && cd log-monitor-0.9.0-amd64
+tar -xzf log-monitor-0.9.1-amd64.tar.gz && cd log-monitor-0.9.1-amd64
 sudo ./deploy/airgap/install.sh --upgrade --syslog        # 처음 설치와 같은 --syslog / --target
 ```
 
@@ -508,7 +508,7 @@ cd /opt/log-monitor
 sudo sed -i 's|^WLM_API_IMAGE=.*|WLM_API_IMAGE=log-monitor-api:0.5.0|' .env
 # 2) DB 도 업그레이드 전으로 되돌려야 할 때만 (업그레이드 이후 수집된 로그는 사라짐)
 sudo docker compose -f docker-compose.yml stop api collector
-sudo docker compose -f docker-compose.yml run --rm backup restore before-0.9.0-<시각>.dump --yes   # 해시 확인 후 복원
+sudo docker compose -f docker-compose.yml run --rm backup restore before-0.9.1-<시각>.dump --yes   # 해시 확인 후 복원
 # 3) 기동
 sudo docker compose -f docker-compose.yml --profile syslog up -d --no-build --pull never
 ```
@@ -582,7 +582,7 @@ sudo docker compose -f docker-compose.yml start api
 | `docker 서비스를 시작하지 못했습니다` / `60초 안에 준비되지 않았습니다` | 커널 기능(overlay·netfilter)·다른 컨테이너 런타임과 충돌, fapolicyd(아래 줄) | `journalctl -u docker -b` 의 오류대로. 고친 뒤 `sudo systemctl restart docker` → `install.sh` 를 같은 명령으로 다시(이미 설치된 Docker 는 건너뜀 — `--docker-data-root` 가 같으면 그대로 이어 감) |
 | 위 문구에 `fapolicyd 가 켜져 있어` (`--install-docker`) | 보안 강화 서버의 fapolicyd 가 RPM 으로 설치하지 않은 실행 파일(묶음의 Docker)을 막음 | 정보보호 담당자 확인 뒤: `for f in docker dockerd containerd containerd-shim-runc-v2 ctr runc docker-init docker-proxy; do sudo fapolicyd-cli --file add /usr/bin/$f; done; sudo fapolicyd-cli --file add /usr/local/lib/docker/cli-plugins/docker-compose; sudo fapolicyd-cli --update; sudo systemctl restart docker` → `install.sh` 를 같은 명령으로 다시. Docker 를 올리면(§4 방법 0) 새 파일로 다시 넣습니다 |
 | `네트워크 파일 시스템(nfs4)입니다` (`--install-docker`, 사전 점검) | Docker 데이터 위치(`/appl` 등)가 NAS 마운트 — overlay2 가 동작하지 않음 | 로컬 디스크(xfs·ext4)의 폴더를 `--docker-data-root` 로. DB(`--pgdata`)도 로컬 디스크 권장 |
-| api 가 뜨지 않고 `docker compose logs api` 에 `Permission denied`·`PermissionError` (0.9.0 묶음까지) | 일반 계정이 umask 027·077 로 묶음을 풀어 프로그램 파일이 그 계정 전용 권한으로 복사됨 | 묶음을 `sudo tar -xzf …` 로 다시 풀고 `install.sh --upgrade` (그다음 묶음부터는 install.sh 가 맞춤, ADR-073) |
+| api 가 뜨지 않고 `docker compose logs api` 에 `Permission denied`·`PermissionError` (0.9.0 묶음까지) | 일반 계정이 umask 027·077 로 묶음을 풀어 프로그램 파일이 그 계정 전용 권한으로 복사됨 | 묶음을 `sudo tar -xzf …` 로 다시 풀고 `install.sh --upgrade` (0.9.1 부터는 install.sh 가 맞춤, ADR-073) |
 | `[참고] SELinux 레이블(container_file_t)을 붙이지 못했습니다` | 묶음의 Docker(`container-selinux` 정책 없음) | 정상 — 조치 없음(§7.4). `docker-ce` RPM 인데 이 줄이 나오면 `container-selinux` 가 설치됐는지 확인 |
 | 기동 시 `pull access denied` / 인터넷 접속 시도 | `--pull never` 없이 수동으로 `docker compose up` | `up -d --no-build --pull never` 로 기동 |
 | api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의). 지금 install.sh 는 데이터가 든 옛 볼륨을 1단계에서 알리고 멈춥니다 |
