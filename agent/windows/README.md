@@ -8,10 +8,17 @@
 1. Log Monitor 화면 **수집 PC > 에이전트 설치** 에서 설치 묶음(zip)을 내려받습니다 (관리자 또는 '에이전트 배포' 권한).
    - 서버 주소·수집 포트(6976)·API 키가 `settings.json` 에, Fluent Bit 설치 파일이 `fluent-bit\` 에 들어 있습니다.
    - 서버가 HTTPS 를 켰으면 묶음에 CA 인증서 `ca.crt` 가 함께 들어 있고, 포트는 6977 입니다. 에이전트는 TLS 로 보냅니다([HTTPS(TLS) 전송](#httpstls-전송)).
-2. PC 에 복사해서 압축을 풀고 `install.cmd` 를 **관리자 권한으로 실행**합니다.
-   - 여러 대: `install.cmd /quiet` 를 GPO 시작 스크립트·SCCM·사내 배포 도구로 실행합니다.
+2. PC 에 복사해서 압축을 풀고 `install.cmd` 를 **두 번 누릅니다**. 관리자 권한을 묻는 창이 뜨면 '예' — 새 창에서 설치하고 Enter 를 기다립니다.
+   - 압축은 자기 폴더(바탕 화면·다운로드 등)에 풉니다. `C:\Temp` 처럼 다른 사용자도 고칠 수 있는 곳은 피합니다 — 관리자 권한으로 실행할 파일입니다.
+   - 여러 대: `install.cmd /quiet` 를 GPO 시작 스크립트·SCCM·사내 배포 도구로(관리자나 SYSTEM) 실행합니다. 묻지도 기다리지도 않습니다.
    - Fluent Bit 이 없으면 묶음의 zip 을 `C:\Program Files\fluent-bit` 에 풀어 설치합니다. 인터넷이 필요 없습니다.
-3. 배포가 끝나면 묶음 복사본(API 키 포함)을 지웁니다.
+     zip 대신 Fluent Bit 설치 프로그램(`fluent-bit-*-win64.exe`)만 넣은 묶음이면 그것을 조용히 실행하고, 깐 폴더와 그 설정 > 앱 항목을 관리자만 고칠 수 있게 잠급니다.
+     서비스가 SYSTEM 으로 실행할 파일이라, 그 위의 폴더를 다른 계정이 고칠 수 있거나 풀 곳에 묶음이 만들지 않은 폴더가 이미 있으면 풀지 않고 멈춥니다([문제 해결](#문제-해결)).
+     묶음이 전에 푼 폴더(백신이 `fluent-bit.exe` 를 가져갔거나 풀다 끊긴 경우 — `fluent-bit.exe` 까지 복사한 뒤 끊긴 것도)는 권한을 다시 걸고 다시 풉니다 — 이 판부터 푼 폴더(표시 파일)만이고,
+     0.9.1 이하 묶음이 푼 폴더에서 `fluent-bit.exe` 가 없어졌으면 그 폴더를 지운 뒤 다시 설치합니다.
+   - 설치 끝에 서버 수집 포트로 연결해 보고, 닿지 않으면 경고합니다(방화벽 확인 — 에이전트는 로그를 쌓아 두었다가 보냅니다).
+   - **설정 > 앱** 에 `knuh 윈도우 모니터링` 으로 등록됩니다. 지울 때는 거기서([제거](#제거)).
+3. 배포가 끝나면 묶음 복사본(API 키 포함)을 지웁니다. 지우기 도구는 PC 에 따로 복사되어 있습니다.
 
 ## 설치 (수동)
 
@@ -32,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -Ap
 | `-IisLogPath` | `C:\inetpub\logs\LogFiles\W3SVC*` 자동 탐색 | IIS 로그 파일 패턴 (콤마로 구분, 예: `D:\logs\W3SVC1\*.log`) |
 | `-MssqlErrorlog` | 끔 | SQL Server ERRORLOG 수집 (UTF-16) |
 | `-MssqlErrorlogPath` | `C:\Program Files\Microsoft SQL Server\**\ERRORLOG` 자동 탐색 | ERRORLOG 경로 (콤마로 구분, 이름 있는 인스턴스 여러 개 가능) |
-| `-FluentBitExe` | C:\Program Files\fluent-bit\bin\fluent-bit.exe | Fluent Bit 실행 파일 경로 |
+| `-FluentBitExe` | C:\Program Files\fluent-bit\bin\fluent-bit.exe | Fluent Bit 실행 파일 경로. 서비스가 SYSTEM 으로 실행하므로 일반 사용자가 바꿀 수 없는 곳이어야 합니다 — 묶음이 풀 때는 새 폴더를 잠가 만들고, 묶음이 만들지 않은 그 폴더가 이미 있거나 위의 폴더를 다른 계정이 고칠 수 있으면(예: `C:\` 아래 사용자가 만든 폴더) 멈춥니다. `<폴더>\bin\fluent-bit.exe` 꼴이어야 합니다(두 단계 위가 Fluent Bit 폴더 — 드라이브 맨 위·Windows 폴더가 되면 멈춤). 이미 있는 실행 파일을 쓸 때는 다른 계정이 고칠 수 있으면 경고만 합니다 |
 | `-Settings` | 스크립트 옆 `settings.json` | 설치 묶음의 설정 파일. 명령줄 값이 우선 |
 | `-CaFile` | `settings.json` 의 `CaFile` | 서버 인증서를 발급한 CA 인증서(PEM). 주면 **HTTPS(TLS)** 로 보내고 서버 인증서와 이름을 검증합니다. `settings.json` 의 상대 경로는 그 파일이 있는 폴더 기준 |
 | `-TlsServerName` | `settings.json`, 없으면 `-ServerHost` | 서버 인증서의 **DNS 이름**. 서버 주소가 IP 면 필수입니다. DNS 에 등록되지 않은 이름이어도 됩니다 |
@@ -50,7 +57,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -Ap
   - `ca.crt` 의 SHA-256 이 `settings.json` 의 `CaSha256` 과 같은지 — 다르면 다른 서버의 묶음과 파일이 섞인 것입니다
   - 인증서 이름이 DNS 이름인지 (서버 주소가 IP 인데 이름이 없으면 중단)
 - CA 는 `C:\ProgramData\wlm-agent\ca.crt` 에 인증서만 ASCII PEM 으로 다시 써서 둡니다(UTF-16 으로 저장한 파일도 Fluent Bit 이 읽게).
-- 파일을 쓰기 **전에** 그 폴더의 소유자를 Administrators 로 바꾸고 권한을 SYSTEM·Administrators 만으로 다시 겁니다 — 일반 사용자가 폴더를 미리 만들어 두었어도 CA·설정을 바꿀 수 없게.
+- 그 폴더는 설치가 처음부터 SYSTEM·Administrators 만으로 잠가 만듭니다. 같은 이름의 폴더가 이미 있는데 링크이거나, 다른 계정 소유이거나, 다른 계정이 고칠 수 있으면
+  넘겨받지 않고 아무것도 바꾸기 전에 멈춥니다([문제 해결](#문제-해결)) — 일반 사용자가 미리 만들어 둔 폴더로 CA·설정을 바꿀 수 없게(0.9.1 까지는 넘겨받았음, ADR-074).
 - 에이전트는 **인증서 체인과 이름을 모두 검증**합니다(`tls.verify`, `tls.verify_hostname`). 검증을 끄는 옵션은 두지 않습니다.
   - Fluent Bit 은 이름 검증의 기본값이 꺼져 있어 설정 틀에서 켭니다. 꺼져 있으면 같은 CA 가 발급한 어떤 인증서든 통과합니다.
   - 서버 주소가 IP 여도 이름은 `tls.vhost`(인증서 이름)로 검증합니다. Fluent Bit 은 IP 로 인증서를 검증하지 못합니다.
@@ -143,6 +151,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -Ap
 | 메모리 | 로그 조각 최대 8개(약 16MB)만 메모리에, 나머지는 디스크 — 설정 0.4.1 부터 서버 장애 중에도 늘지 않음 (ADR-039) |
 | 전송 | 평문 HTTP(6976), 또는 묶음에 `ca.crt` 가 있으면 HTTPS(6977, CA·이름 검증, TLS 1.2 이상) |
 | 시작 시점 | 설치 이후 발생한 이벤트부터 수집 (`read_existing_events: false`) |
+| 설정 > 앱 | `knuh 윈도우 모니터링` (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\knuh-agent`) — 제거는 `C:\Program Files\knuh-agent\uninstall.cmd` (설치할 때 복사, 관리자만 고칠 수 있음) |
+| Fluent Bit | 없으면 묶음의 zip 을 `C:\Program Files\fluent-bit` 에 풀고(설치가 잠가 만든 폴더에만 — 전에 묶음이 만든 폴더는 권한을 다시 걸고) 표시 파일 `installed-by-log-monitor-agent.txt` 를 둠 — 에이전트를 지울 때 함께 지움. 묶음에 설치 프로그램(.exe)만 있으면 그것으로 깔고 잠금 — 표시 파일이 없어 지우기는 남김(설정 > 앱의 Fluent Bit 항목으로 지움) |
 
 ## 이벤트 로그 크기와 로테이션 (중요)
 
@@ -187,6 +197,54 @@ Stop-Service knuh-agent
 - 서버 쪽 로그 `[401]`: API 키가 틀렸습니다.
 - 연결 실패: 방화벽에서 서버 수집 포트(**6976**, TLS 는 **6977**) 아웃바운드를 허용합니다. `Test-NetConnection <서버> -Port 6977` 으로 확인합니다.
 - 예전 설치(8080 으로 보내던 PC)도 계속 수집됩니다. 화면 포트와 방화벽을 나누려면 새 묶음으로 다시 설치합니다.
+- 설치가 `Not using C:\ProgramData\wlm-agent: …` 로 멈춤: 설치가 만들지 않은 같은 이름의 폴더가 있습니다. 다른 폴더로 가는 링크이거나, 다른 계정이 바꿀 수 있거나, 다른 계정 소유인 폴더입니다.
+  일반 사용자도 `C:\ProgramData` 에 폴더를 만들 수 있고, 에이전트 서비스(SYSTEM)가 그 폴더의 설정을 읽으므로 넘겨받지 않습니다.
+  누가 왜 만들었는지 확인한 뒤 지우고 다시 설치합니다(링크면 `rmdir C:\ProgramData\wlm-agent` — 링크만 지워짐).
+- 설치가 `Not unpacking Fluent Bit to …: the folder is there already without the marker file of this agent package` 로 멈춤: Fluent Bit 을 풀 곳에 이 판의 묶음이 만들지 않은 폴더가 있습니다
+  (0.9.1 이하 묶음이 풀었는데 `fluent-bit.exe` 가 없어진 폴더, 관리자가 만든 폴더, 예전에 지운 Fluent Bit 이 남긴 폴더 등). 무엇인지 확인하고 지운 뒤 다시 설치하거나, 쓸 `fluent-bit.exe` 를 `-FluentBitExe` 로 줍니다.
+- 설치가 `… An earlier unpack or install into it broke off, or it was changed since` 로 멈춤: 묶음이 전에 풀다 끊긴 폴더에 다른 계정 소유 파일이 있습니다
+  ('관리자 그룹 구성원이 만든 개체의 기본 소유자'를 '개체 작성자'로 바꾼 PC — 그 계정의 프로그램이 고칠 수 있음). 메시지의 폴더를 지운 뒤 다시 설치합니다.
+- 설치가 그 밖의 `Not unpacking Fluent Bit to …` 로 멈춤: 그 폴더나 위의 폴더를 다른 계정이 고칠 수 있거나 링크이거나, 설치하는 사이 누가 그 폴더를 만들었습니다.
+  메시지 끝의 안내를 따릅니다: 문제가 그 폴더나 그 안이면 무엇인지 확인하고 지운 뒤 다시, 기본 위치의 위(`C:\Program Files`)면 그 권한을 Windows 기본으로 되돌린 뒤 다시,
+  `-FluentBitExe` 로 바꾼 위치의 위면 기본 위치(`C:\Program Files\fluent-bit`)나 관리자만 고칠 수 있는 폴더 아래의 새 폴더를 줍니다.
+- 설치가 `… other accounts can change it` 로 경고: 이미 있는 `fluent-bit.exe`(0.9.1 이하가 푼 것 등)를 다른 계정이 고칠 수 있습니다
+  ('개체 작성자' 소유자 정책 PC 에서는 설치한 계정 소유). 이 묶음의 `uninstall.cmd` 로 지우고, 남은 `C:\Program Files\fluent-bit` 를 확인해 지운 뒤 다시 설치하면
+  관리자만 고칠 수 있는 Fluent Bit 을 새로 풉니다. 메시지 끝의 안내가 원인에 맞는 할 일입니다 — `C:\Program Files` 자체가 문제면 그 권한을 Windows 기본으로 되돌립니다
+  (다시 설치해도 같은 이유로 멈춤).
+- 설치가 `Not installing Fluent Bit to C:\, a drive root or a folder of Windows itself` 로 멈춤: `-FluentBitExe` 가 `<폴더>\bin\fluent-bit.exe` 꼴이 아닙니다
+  (두 단계 위가 Fluent Bit 폴더). 새 폴더 아래의 `bin\fluent-bit.exe` 로 주거나 빼서 기본 위치를 씁니다.
+- 설치가 `… the package has only the setup program of Fluent Bit` 로 멈춤: 묶음에 zip 없이 설치 프로그램만 있는데 `-FluentBitExe` 로 다른 곳을 주었습니다 —
+  설치 프로그램은 늘 `C:\Program Files\fluent-bit` 에 깝니다. 묶음의 `fluent-bit` 폴더에 zip 을 넣거나 `-FluentBitExe` 를 뺍니다.
+- 설치가 `… the setup program of Fluent Bit installed it there …` 나 `… an install of Fluent Bit there by its setup program broke off` 로 멈춤:
+  `C:\Program Files\fluent-bit` 에 Fluent Bit 설치 프로그램으로 깐 것(그 제거 프로그램이나 설정 > 앱 항목)이 있습니다. 메시지가 `Remove Fluent Bit with its uninstaller, …\Uninstall.exe`
+  이면 그 파일(`C:\Program Files\fluent-bit\Uninstall.exe`)을 관리자로 실행해 Fluent Bit 을 지운 뒤 다시 설치합니다 — 설정 > 앱의 'Fluent Bit' 은 다른 계정이
+  만든 닮은 항목일 수 있어 권하지 않습니다. 그 항목이나 폴더를 다른 계정이 고칠 수 있다고(`owned by`·`can be changed by`) 나오면 그 제거 프로그램은
+  쓰지 말고 메시지대로 폴더와 항목을 확인해 직접 지웁니다. `Settings > Apps has entries for it … whose uninstaller is gone` 이면 폴더를 손으로 지운 옛 설치의
+  항목만 남은 것입니다 — 그 항목을 확인해 지운 뒤 다시 실행합니다(지우기는 묶음이 푼 그 폴더를 지우고 같은 항목을 경고로 알림).
+- 설치가 `Not running the setup program of Fluent Bit …` 나 `Not using the Fluent Bit installed to …: its entry …` 로 멈춤(설치 프로그램만 든 묶음): 다른
+  계정이 고칠 수 있는 Fluent Bit 설정 > 앱 항목(그 폴더를 가리키거나 이름이 Fluent Bit 인 것)이 있습니다. 설치 프로그램은 그 항목에 쓰고 깔기 전에 그 제거
+  명령을 관리자 권한으로 실행할 수 있어 실행하지 않았거나(앞의 것), 실행한 뒤 그 항목을 잠그지 않았습니다(뒤의 것 — `… before the setup program ran` 이면
+  실행 전부터 있던 것, 그 계정의 프로그램이 항목을 열어 둔 채 바꿀 수 있음). 메시지의 항목을 확인해 지운 뒤 다시 설치합니다(지우면 열린 것도 끊김).
+  지워도 같은 곳에서 또 멈추면 Uninstall 키 자체를 다른 계정이 고칠 수 있는 PC 입니다 — `C:\Program Files\fluent-bit` 폴더도 지우고 묶음의 `fluent-bit` 폴더에 zip 을 넣습니다.
+- 설치가 `… Remote Desktop runs in the compatibility mode of Windows NT 4.0 here (TSUserEnabled) …` 로 멈춤(설치 프로그램만 든 묶음): 그 모드에서는 원격
+  데스크톱 사용자가 설치 프로그램이 만드는 설정 > 앱 항목을 잠그기 전에 열어 둘 수 있습니다. 묶음의 `fluent-bit` 폴더에 zip 을 넣습니다.
+- 설치가 `its entry '…' in Settings > Apps owned by …`(또는 `can be changed by …`)로 경고: 0.9.1 이하 묶음이 Fluent Bit 설치 프로그램으로 깔아 그 설정 > 앱 항목
+  (제거 명령 — 관리자 권한으로 실행됨)을 다른 계정이 고칠 수 있습니다. 그 제거 프로그램으로 지우지 말고, 이 묶음의 `uninstall.cmd` 로 에이전트를 지운 뒤
+  `C:\Program Files\fluent-bit` 와 `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`(또는 `WOW6432Node` 아래)의 그 항목을 확인해 직접 지우고 다시 설치합니다.
+  항목의 소유자·권한만 고치지 않습니다 — 그 계정의 프로그램이 이미 열어 둔 것은 그대로 쓸 수 있습니다.
+- 두 번 눌렀더니 `PowerShell could not run install.ps1` 로 멈춤: PowerShell 이 스크립트를 열지 못했습니다(바로 위의 PowerShell 메시지 — 그룹 정책의 스크립트 실행 차단,
+  백신의 차단 등). 정책을 바꿀 수 없으면 사내 배포 도구로 `install.cmd /quiet` 를 실행합니다.
+- `Could not get administrator rights (User Account Control is off on this PC?)`: UAC 가 꺼진 PC 에서 일반 사용자로 실행했습니다. 관리자 계정으로 로그인해 다시 실행합니다.
+- `sc.exe did not finish within 60 seconds`: 보안 프로그램이 서비스 명령을 붙잡았습니다. 그 `sc.exe` 가 끝나지 않고 남으면 PC 를 다시 시작해야 사라집니다
+  (실측 — 보안 프로그램이 잡은 프로세스는 작업 관리자로도 끝나지 않음).
+  - 자동 재시작(복구) 설정에서 그랬으면 설치는 계속합니다 — `services.msc` 의 복구 탭에서 확인합니다.
+  - 서비스 지우기에서 그랬거나 지우기가 실패해 서비스가 남으면(삭제 표시도 없음 — 다음 부팅에 다시 돈다): 설치는 `Could not remove the existing service …`,
+    제거는 `Service '…' was not removed (…)` 로 1 을 돌려줍니다. 제거는 그 서비스가 쓰는 설정 폴더·Fluent Bit·설정 > 앱 항목을 남깁니다. PC 를 다시 시작한 뒤 다시 실행합니다.
+- `Service '…' is still marked for deletion`(설치): 서비스는 지워졌지만 `services.msc`·이벤트 뷰어가 붙잡고 있어 Windows 가 아직 없애지 않았습니다. 그 창들을 닫고 다시 설치합니다.
+- 두 번 눌러 연 관리자 창을 X 로 닫으면 처음 창이 끝났는지 알려 줍니다: 설치는 관리자 창이 설치를 끝까지 마쳤으면(마칠 때 서비스 키에 남긴 이번 실행의 번호) 0,
+  제거는 서비스와 설정 > 앱 항목이 없으면 끝난 것(0 — 항목이 없던 0.9.1 이하 설치는 지울 폴더도 모두 사라졌을 때). 아니면 `… closed before the … finished` 와 1, 다시 실행합니다.
+- 제거가 `may hold the ingest API key` 로 1 을 돌려줌: 에이전트는 설치돼 있었는데 `C:\ProgramData\wlm-agent` 가 설치가 만든 것이 아닌 것으로 보여 남겼습니다(API 키가 들어 있을 수 있음).
+  누가 만들었는지 확인하고 지운 뒤 제거를 다시 실행합니다. 설정 > 앱 항목은 그때까지 남습니다.
 
 TLS 오류는 `C:\ProgramData\wlm-agent\fluent-bit.log` 에 `[tls]`·`X509 code` 로 남습니다.
 
@@ -217,14 +275,32 @@ powershell -ExecutionPolicy Bypass -File .\check-memory.ps1 -Minutes 60
 
 ## 제거
 
-```powershell
-.\uninstall.ps1             # 서비스만 제거
-.\uninstall.ps1 -RemoveData # 설정·버퍼까지 삭제
-```
+- **한 대:** **설정 > 앱 > 설치된 앱**(Windows 10 '앱 및 기능', 제어판 '프로그램 제거')에서 `knuh 윈도우 모니터링` > **제거**. 묶음 폴더의 `uninstall.cmd` 를 두 번 눌러도 같습니다.
+  관리자 권한을 묻고, 지울 것을 보여 준 뒤 `Y` 를 누르면 지웁니다.
+- **여러 대 (GPO·SCCM — 관리자나 SYSTEM):** 공유 폴더에 둔 `uninstall.cmd /quiet` (예: `\\파일서버\배포\agent-uninstall\uninstall.cmd /quiet`).
+  - 공유 폴더에는 묶음의 `uninstall.cmd`·`uninstall.ps1` 두 파일만 둡니다 — `settings.json` 에 API 키가 있습니다. GPO 시작 스크립트는 PC 계정(SYSTEM)으로 읽으므로 공유 폴더에 PC 들의 읽기 권한이 있어야 합니다.
+  - 종료 코드: 0 = 다 지움(설치된 것이 없어도 0), 1 = 남은 것 있음(원인을 고친 뒤 다시 실행하면 이어서 지움), 87 = 모르는 옵션.
+  - 0.9.1 이하 묶음으로 설치한 PC 도 알아보고 지웁니다. PC 의 사본 `"C:\Program Files\knuh-agent\uninstall.cmd" /quiet` 도 같지만,
+    이 판 이후 묶음으로 설치한 PC 에만 있고 지우면 사라집니다 — 없는 PC 에서는 '경로를 찾을 수 없음'·1 로 끝납니다.
+- 지우는 것: 서비스(`knuh-agent`, 0.2.2 이전 이름 `wlm-agent`), `C:\ProgramData\wlm-agent`(설정·API 키·읽은 위치·못 보낸 로그), 묶음이 푼 Fluent Bit, 설정 > 앱 항목과 `C:\Program Files\knuh-agent`.
+- `/keepdata`: `C:\ProgramData\wlm-agent` 를 남깁니다 — 곧 다시 설치할 때 이미 보낸 로그를 다시 보내지 않고 못 보낸 로그는 이어서 보냅니다. 남긴 폴더에는 API 키가 있습니다.
+- Fluent Bit 은 묶음이 푼 것만 지웁니다(폴더의 표시 파일, 표시가 없는 0.9.1 이전 설치는 `C:\Program Files\fluent-bit` 에 자체 제거 프로그램이 없을 때).
+  다른 서비스·예약 작업·실행 중인 프로그램이 쓰거나 Fluent Bit 설치 프로그램으로 깐 것은 남깁니다(필요 없으면 그 제거 프로그램 `C:\Program Files\fluent-bit\Uninstall.exe` 로 —
+  묶음이 설치 프로그램으로 깔다 끊긴 것은 `install.cmd` 를 다시 실행해 마친 뒤). 그 제거 프로그램이나 설정 > 앱 항목(그 폴더를 가리키거나 이름이 Fluent Bit 인
+  것)을 다른 계정이 고칠 수 있으면 그것으로 지우지 말라고 알립니다 — 확인하고 직접 지웁니다. 폴더를 손으로 지운 옛 설치의 설정 > 앱 항목만 남은 곳에 묶음이 푼
+  Fluent Bit(표시 파일이 있는 것)은 지우고 그 항목을 경고로 알립니다 — 확인하고 직접 지웁니다. 표시 파일이 없는데 설정 > 앱 항목이 있으면(MSI 등 다른 설치
+  프로그램으로 깐 것도) 남깁니다 — 그 설치 프로그램으로 지웁니다.
+  다른 계정 소유인 폴더(0.9.1 이하가 '개체 작성자' 소유자 정책 PC 에 푼 것)도 `keep (owned by …)` 로 남깁니다 — 확인하고 직접 지웁니다.
+- 다 지우지 못하면(파일 잠김 등) 설정 > 앱 항목이 남습니다 — 원인을 고친 뒤 다시 지우면 이어서 지웁니다.
+- 링크(junction)는 링크만 지우고 가리키는 곳은 건드리지 않습니다. 다른 계정이 바꿀 수 있는 폴더(설치가 만들지 않은 것)는 지우지 않고 경고합니다.
+- 지운 PC 는 Log Monitor **수집 PC** 화면에서도 삭제합니다. 그대로 두면 끊긴 PC 로 남습니다.
+
+관리자 PowerShell 에서 직접: `.\uninstall.ps1` 은 서비스와 설정 > 앱 항목만, `-RemoveData` 는 설정·버퍼까지, `-RemoveFluentBit` 은 묶음이 푼 Fluent Bit 까지 지웁니다.
 
 ## 대량 배포
 
 `install.ps1` 은 같은 인자로 다시 실행해도 안전합니다(설정 갱신 후 재시작).
 
 - 여러 대에 배포할 때는 GPO 시작 스크립트, SCCM/Intune, Ansible(`win_shell`) 등으로 같은 명령을 실행합니다.
+- 여러 대에서 지울 때도 같은 도구로 공유 폴더의 `uninstall.cmd /quiet` 를 실행합니다([제거](#제거)). SCCM 응용 프로그램은 검색 방법을 설정 > 앱 등록(`…\Uninstall\knuh-agent`)으로 두면 그 항목이 있는 PC 에만 제거를 돌리므로 `QuietUninstallString`(PC 의 사본)을 써도 됩니다.
 - 설정 파일을 바꾸면 `config_version` 을 올립니다. 그러면 웹 화면에서 어떤 PC가 옛 설정을 쓰는지 보입니다.

@@ -115,7 +115,8 @@ export async function mount(root, params) {
           <div class="pkg-info">
             <div class="section-title" style="margin-top:0">묶음에 들어가는 것</div>
             <ul class="ref-list">
-              <li>${opt.os === 'windows' ? html`<code>install.cmd</code> — 관리자 권한으로 실행 (여러 대: <code>install.cmd /quiet</code> 를 GPO·SCCM 으로)` : html`<code>install-configured.sh</code> — <code>sudo</code> 로 실행`}</li>
+              <li>${opt.os === 'windows' ? html`<code>install.cmd</code> — 두 번 눌러 실행, 관리자 권한을 묻습니다 (여러 대: <code>install.cmd /quiet</code> 를 GPO·SCCM 으로)` : html`<code>install-configured.sh</code> — <code>sudo bash ./install-configured.sh</code> 로 실행`}</li>
+              <li>${opt.os === 'windows' ? html`<code>uninstall.cmd</code> — 지우기 (설치한 PC 는 설정 &gt; 앱에서도)` : html`<code>uninstall.sh</code> — 지우기 (설치한 서버는 <code>sudo /etc/wlm-agent/uninstall.sh</code>)`}</li>
               <li>서버 주소·수집 포트·<b>수집 API 키</b>가 채워진 설정 (${opt.os === 'windows' ? 'settings.json' : 'install-configured.sh'})</li>
               ${tls ? html`<li><code>ca.crt</code> — 서버 인증서를 확인할 CA (설치 스크립트가 지문을 대조하고 PC 에 복사)</li>` : ''}
               <li>Fluent Bit 설치 파일: ${files.length ? html`<span class="tag-good">${files.join(', ')}</span>`
@@ -435,7 +436,11 @@ export async function mount(root, params) {
       message: [
         '다음 PC를 수집 목록에서 삭제할까요?', ...lines, '',
         '기존 이벤트 로그는 유지되며, PC에서 다시 로그를 보내면 다시 등록됩니다.',
-        ...(online.length ? ['', `주의: ${fmtNum(online.length)}대는 지금 온라인이라 30초 안에 다시 나타납니다. 먼저 그 PC에서 에이전트를 제거(uninstall.ps1)하세요.`] : []),
+        ...(online.length ? ['', `주의: ${fmtNum(online.length)}대는 지금 온라인이라 30초 안에 다시 나타납니다. 먼저 그 PC에서 에이전트를 지우세요.`,
+          '· Windows: 설정 > 앱 > \'knuh 윈도우 모니터링\' > 제거 (여러 대: 설치 묶음의 uninstall.cmd /quiet)',
+          '· Linux: sudo /etc/wlm-agent/uninstall.sh',
+          // 0.9.1 이하 묶음은 설정 > 앱 항목·/etc/wlm-agent/uninstall.sh 를 만들지 않았다 — 서버를 올린 직후의 PC 는 다 이쪽
+          '· 0.9.1 이하로 설치한 PC: 새 설치 묶음의 uninstall.cmd (Linux: sudo bash ./uninstall.sh)'] : []),
       ].join('\n'),
       danger: true,
       confirmText: '삭제',

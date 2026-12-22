@@ -7,3 +7,6 @@ tools/ci/fixtures/** -text
 # 해시 파일은 리눅스의 sha256sum -c 가 읽는다 — CRLF 면 줄 끝 \r 을 파일 이름으로 읽어 '파일 없음'으로 실패한다(RHEL 9 coreutils 8.32).
 # 반입 묶음을 윈도 PC 에서 만들어도(autocrlf) 묶음에 LF 로 들어가게 고정한다.
 *.sha256 text eol=lf
+# 윈도 배치 파일은 CRLF 로 둔다 — cmd 는 배치 파일을 512바이트씩 읽어 LF 만 있으면 레이블·goto 를 잘못 찾는다.
+# 설치 묶음은 리눅스에서 만든 api 이미지가 그대로 담으므로(agentpkg) 체크아웃 줄끝을 저장소가 정한다.
+*.cmd text eol=crlf
