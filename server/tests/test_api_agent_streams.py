@@ -75,6 +75,38 @@ def test_ingest_counts_each_channel_per_day(client):
     assert rows == [("Security", 4), ("System", 1)]
 
 
+def test_syslog_alone_does_not_make_an_agent_pc_alive(client):
+    """회귀: syslog 는 인증이 없고 PC 이름이 본문에 있다 — 아무나 이름만 적은 한 줄로 끊긴 서버가 '살아 있음'이 되어
+    '서버 응답 없음' 알림이 막히거나 자동으로 해결됐고, 마지막 IP 도 보낸 쪽 값으로 바뀌었다."""
+    def syslog(host):
+        return {"date": datetime.now(UTC).isoformat(), "host": host, "ident": "x", "pri": "14", "message": "hi",
+                "source_ip": "udp://10.9.9.9:5555", "log_source": "syslog"}
+
+    def state(host):
+        return sql("SELECT last_seen, up_since, last_ip, events_total, last_event_at FROM agents WHERE host = %s", (host,))[0]
+
+    def send(*records):
+        assert client.post("/api/ingest", json=list(records), headers=KEY).status_code == 200
+
+    send({"type": "heartbeat", "agent_host": "SRV-DOWN"}, _win("SRV-DOWN", "System", 7036))
+    gone, up = NOW - timedelta(minutes=40), NOW - timedelta(days=2)
+    sql("UPDATE agents SET last_seen = %s, last_heartbeat_at = %s, last_event_at = %s, up_since = %s, last_ip = '10.0.0.7'"
+        " WHERE host = 'SRV-DOWN'", (gone, gone, gone, up))
+    # 다른 PC 의 에이전트 로그와 한 묶음이어도 그 PC 만 본다
+    send(syslog("SRV-DOWN"), syslog("SRV-DOWN"), _win("WS-02", "System", 7036))
+    seen, up_since, ip, total, event_at = state("SRV-DOWN")
+    assert (seen, up_since, ip, total) == (gone, up, "10.0.0.7", 3) and event_at > NOW - timedelta(minutes=1)
+    # 에이전트가 다시 보내면 예전처럼 — syslog 와 섞여 있어도
+    send(syslog("SRV-DOWN"), _win("SRV-DOWN", "System", 7036))
+    assert state("SRV-DOWN")[0] > NOW - timedelta(minutes=1) and state("SRV-DOWN")[1] > up
+    # 하트비트가 없는 장비(스위치·방화벽)는 syslog 가 생존 신호다
+    send(syslog("SW-01"))
+    sql("UPDATE agents SET last_seen = %s, up_since = %s, last_ip = 'old' WHERE host = 'SW-01'", (gone, up))
+    send(syslog("SW-01"))
+    seen, up_since, ip, total, _ = state("SW-01")
+    assert seen > NOW - timedelta(minutes=1) and up_since > up and ip == "udp://10.9.9.9:5555" and total == 2
+
+
 def test_only_the_usual_channel_that_went_quiet_is_flagged(client):
     from app import repository
 

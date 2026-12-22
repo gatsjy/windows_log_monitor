@@ -86,7 +86,7 @@ docker compose logs api | grep "초기 관리자"
 docker compose exec api python -m app.cli reset-password admin   # 놓쳤거나 잊었을 때
 ```
 
-- API 문서: http://localhost:8080/docs
+- API 문서: http://localhost:8080/docs (`WLM_API_DOCS` 를 켠 서버만)
 - 개발용 메일함(알림 메일 확인, Mailpit): http://localhost:8025
 
 ## 에이전트 설치
@@ -116,7 +116,7 @@ docker compose -f docker-compose.yml --profile syslog up -d --build    # syslog 
 - `WLM_PUBLIC_URL`(알림 메일 링크 주소)을 사용자가 접속하는 주소로 바꿉니다.
 - 메일 서버·수신자·Oracle 은 **환경설정** 화면에서 설정하고 테스트 버튼으로 확인합니다. Oracle 테이블은 [docs/oracle_alerts.sql](docs/oracle_alerts.sql) 로 만듭니다.
 - **HTTPS·에이전트 TLS:** api 가 직접 TLS 를 처리합니다(별도 프록시 불필요, ADR-036). 인증서를 `tls/` 에 두고 `WLM_TLS=on`, `WLM_PUBLIC_URL=https://…` 로 켭니다.
-  - 자체 CA: `docker compose run --rm --no-deps --user 0 -v "$PWD/tls:/out" -v "$PWD/tls-ca:/ca" api python -m app.cli tls-init --out /out --ca-dir /ca --name logmon.corp.local` (CA 개인키 `tls-ca/` 는 오프라인 보관).
+  - 자체 CA: `docker compose run --rm --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE -v "$PWD/tls:/out" -v "$PWD/tls-ca:/ca" api python -m app.cli tls-init --out /out --ca-dir /ca --name logmon.corp.local` (CA 개인키 `tls-ca/` 는 오프라인 보관).
   - 에이전트는 6977 로 보내고 서버를 CA·이름으로 확인합니다. 평문(6976)으로 운영 중이면 [docs/AIRGAP.md](docs/AIRGAP.md) §7.5 순서로 옮긴 뒤 `WLM_INGEST_PLAIN=off`.
   - 앞에 리버스 프록시가 있으면 `WLM_TRUSTED_PROXIES` 에 그 IP 만 적습니다. https 요청의 세션 쿠키는 자동으로 Secure 입니다.
 - `.env`(암호화 키 포함), `archive/`(보관 파일), DB 백업은 따로 보관합니다. 백업·점검 항목은 [docs/PROJECT.md](docs/PROJECT.md) §13 과 [docs/ISMS.md](docs/ISMS.md) 를 봅니다.

@@ -58,6 +58,19 @@ def tns_aliases(text: str | None = None) -> list[str]:
     return aliases
 
 
+def resolve_alias(alias: str, directory: Path) -> str | None:
+    """그 폴더의 tnsnames.ora 에서 별칭이 실제로 가리키는 곳. 못 찾으면 None. 접속할 때와 같은 드라이버 해석으로 본다 —
+    직접 읽으면 같은 별칭이 둘일 때(뒤의 것이 이김)처럼 드라이버와 판단이 갈린다."""
+    import oracledb
+
+    params = oracledb.ConnectParams(config_dir=str(directory))
+    try:
+        params.parse_connect_string(alias)
+        return params.get_connect_string()
+    except (oracledb.Error, OSError, ValueError):   # ValueError: UTF-8 이 아닌 파일
+        return None
+
+
 @dataclass
 class OracleConn:
     """접속 정보. password 는 복호화된 값 (로그·화면에 내보내지 않는다)."""
@@ -105,6 +118,12 @@ class OracleConn:
         }[self.mode]
         return f"{self.user}@{target}"
 
+    def destination(self) -> tuple[Any, ...]:
+        """비밀번호가 가는 곳(계정 포함) — 이 방식이 쓰는 칸만. 이것이 바뀌면 저장된 비밀번호를 다시 쓰지 않는다(targets.py)."""
+        used = {"tns": (self.tns_alias,), "sid": (self.host, self.port, self.sid),
+                "service": (self.host, self.port, self.service_name), "dsn": (self.dsn,)}[self.mode]
+        return (self.mode, self.user, *used)
+
     def connect(self):
         import oracledb  # 지연 import
 
@@ -123,7 +142,7 @@ class OracleConn:
             kwargs.update(dsn=self.dsn)
         try:
             conn = oracledb.connect(**kwargs)
-        except oracledb.Error as exc:
+        except (oracledb.Error, OSError, ValueError) as exc:   # 드라이버는 이름을 못 찾은 것(gaierror)·틀린 이름(UnicodeError)을 감싸지 않는다
             raise OracleError(f"접속 실패: {exc}", unreachable=True) from exc
         conn.call_timeout = CALL_TIMEOUT_MS
         return conn

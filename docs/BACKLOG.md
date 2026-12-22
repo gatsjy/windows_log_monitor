@@ -92,6 +92,7 @@
 | B-74 | 관리자 2단계 인증 (TOTP) — 완료(ADR-049) | P2 | M | 비교 §5.6, ISMS 2.5.x | 완료 |
 | B-75 | 운영 준비도 점검표 — 완료 | P2 | S | 비교 §5.2 | 완료 |
 | B-76 | 응용(EMR) 접속기록 수집과 소명 — B-39 결정 뒤 | P3 | L | 비교 §5.6 | 대기 |
+| B-84 | 서버 보안 점검 후속 — syslog 수신기 Fluent Bit 5.2 로(먼저), 파이썬 의존성 잠금, 감사 표 소유자·DB 망 나누기 | P1 | M | ADR-075·077, ISMS 2.10.8 | 대기 |
 | B-77 | 사고(케이스) | P3 | L | 비교 §5.4, ISMS 2.11.5 | 대기 |
 | B-78 | 약한 신호 누적·위험 점수 | P3 | L | 비교 §5.1 | 대기 |
 | B-79 | 로그 패턴·급증 원인 찾기 | P3 | M | 비교 §5.4 | 대기 |
@@ -274,6 +275,12 @@
 ### B-28 Windows 에이전트 설치 묶음 실기 시험
 - **왜:** PowerShell 문법·설정 읽기·Fluent Bit 압축 해제까지는 리눅스 PowerShell 로 확인했지만, 서비스 등록과 GPO `/quiet` 배포는 Windows 에서만 확인할 수 있습니다.
 - **할 일:** Windows 10/11, Server 2019/2022 시험 PC 에서 zip 설치 → 서비스·하트비트 확인 → GPO 시작 스크립트 배포 1회 → 결과를 AIRGAP.md §13 에 기록.
+- **설치·제거 편의 (2026-12-14, ADR-074):** 두 번 눌러 설치(UAC), 설정 > 앱의 '제거'·`uninstall.cmd /quiet`·`/keepdata`, Linux `uninstall.sh` 를 더했다.
+  개발 PC(Win11, 관리자)에서 실제 설치·제거(`tools/ci/test_agent_lifecycle.ps1`)를, `.cmd` 흐름(`tools/ci/test_agent_cmd.ps1`)과 Linux 설치·제거·패키지 고르기
+  (`tools/ci/test_install_sh.sh`, Rocky 9·Debian 12 컨테이너)를 돌렸다 — 윈도 CI 는 첫 push 뒤 확인. 실기에서 볼 것: 일반 사용자 계정의 UAC 창(관리자 자격 입력),
+  설정 > 앱·제어판의 '제거' 단추, GPO 로 공유 폴더의 `uninstall.cmd /quiet` 제거, SCCM 의 `QuietUninstallString`, Windows 10·Server 의 '앱 및 기능' 표시,
+  그룹 정책의 실행 차단에서 '실행하지 못함' 안내(시험은 문법 오류로 흉내), Rocky 실서버의 진짜 `rpm -Uvh`·`rpm -e --test`(의존 패키지 메시지 — 시험은 흉내), zip 없이 Fluent Bit 설치 프로그램(NSIS `/S`)만 넣은 묶음(시험은 대역 설치 프로그램),
+  실제 '개체 작성자' 소유자 정책 PC(시험은 이 프로세스의 기본 소유자로 흉내), CI 의 Debian 13·러너 AppArmor 에서의 네임스페이스 시험.
 - **TLS 묶음 (B-06 에서 넘어옴):**
   - Windows PowerShell 5.1 실기: PEM → DER → `X509Certificate2` 읽기, CA 지문 대조, `C:\ProgramData\wlm-agent` 소유자·ACL. CI 의 윈도 러너(관리자)가 실제 설치·권한·서비스 기동·제거까지 돌지만(첫 push 뒤 확인), 사내 PC·GPO 배포는 실기로.
   - 설치 뒤 `fluent-bit.log` 판정(HTTP status, `X509 code`)을 설치 스크립트가 보여 줄지(실패면 종료 코드 3).
@@ -916,3 +923,14 @@
 - **구현 방향:** OWPML(KS X 6101) 패키지(XML + ZIP, 표준 라이브러리)로 점검 결과서(B-72)·권한 검토를 내보냅니다. 같은 렌더 데이터를 쓰고 로그에서 온 값은 escape 합니다.
 - **완료 기준:** 한글에서 열리는지 확인, 내려받기 감사로그(ADR-042 사유 방식).
 - **출처:** COMPARISON.md §5.6 / Logpresso 보고서 hwpx, 한컴 OWPML.
+
+### B-84 서버 보안 점검 후속
+- **왜:** 2026-12-22 에 Docker 로 도는 것 전부(웹·PostgreSQL·syslog 수신기·백업·이미지 CVE)를 점검해 코드·설정으로 고칠 수 있는 것은 고쳤습니다(ADR-075·076·077). 이미지 교체나 구조 변경이 필요한 것이 남았습니다.
+- **할 일 (위에서부터):**
+  1. **syslog 수신기를 지원 중인 Fluent Bit 으로** (`--syslog` 설치만 해당). 4.0 은 2025-12-23 지원 종료이고, 잘못된 TCP syslog 전송 하나가 같은 로그를 수천 번 저장하게 하는 결함이 고쳐지지 않습니다(격리 환경에서 재현, 5.2 에서 수정). `docker-compose.yml` 의 이미지 → `fluent/fluent-bit:5.2.x`, `collector/collector.yaml` 의 두 TCP 입력에 `net.max_connections: 512`(5.2 기본 64개 — 장비가 많으면 로그가 빠짐), `tools/ci/test_fluentbit_mssql.sh` 의 기본 이미지, AIRGAP §3·§5·PROJECT 의 판 번호. 회귀 시험: 빈 줄이 섞인 TCP 전송에서 보낸 줄 수 = 저장 건수. 그다음 `.github/workflows/ci.yml` 의 HIGH 점검을 exit-code "1" 로 바꾸고, 쓰지 않는 기능의 CVE 는 `.trivyignore` 에 번호·이유·만료일로 적습니다. 그때까지는 514·1514 를 장비 대역에서만 열어 둡니다(AIRGAP §7.4).
+  2. **파이썬 의존성 잠금** — `requirements.lock`(해시 포함)으로 빌드. 지금은 캐시 없이 빌드할 때마다 버전이 달라질 수 있습니다(들어간 버전은 묶음의 `PACKAGES.txt`).
+  3. 이미지 태그를 패치 판까지 고정(`postgres:17.x-alpine3.y`).
+  4. 감사 표(`audit_log`·결재 기록)를 앱 역할이 아니라 `wlm_dba` 소유로 — 앱 역할이 트리거를 끌 수 없게. 마이그레이션이 앱 역할로 도는 구조와 함께 정합니다.
+  5. 수신기가 DB 에 닿지 않게 compose 망 나누기(수신기–api, api–db).
+  6. syslog 로 만들어지는 PC 행 수 상한(이름을 바꿔 가며 보내면 '수집 PC' 가 끝없이 늘어남), 이전 비밀번호 재사용 금지, 머리글 읽기 시간 상한·IP 별 연결 수, `before-*.dump` 자동 정리, 데이터 체크섬(`pg_checksums`).
+- **완료 기준:** 항목마다 재현 시험, ISMS.md 2.10.8 갱신, 지원 종료 이미지가 묶음에 없음.

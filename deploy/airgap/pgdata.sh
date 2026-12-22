@@ -115,7 +115,7 @@ pgdata_decide() {
   fi
 }
 
-# 폴더를 만들고(소유자만) 그 폴더에 bind 볼륨을 만든다. 소유자(postgres)는 db 컨테이너가 처음 뜰 때 맞춘다
+# 폴더를 만들고(소유자만) 그 폴더에 bind 볼륨을 만든다. 소유자는 Docker 가 빈 볼륨을 처음 붙일 때 이미지의 것(postgres, 70)으로 맞춘다
 pgdata_create() {
   local name=$1 dir=$2
   mkdir -p -- "$dir" && chmod 700 -- "$dir" || return 1

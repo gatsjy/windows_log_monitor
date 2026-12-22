@@ -58,7 +58,7 @@ def listener_specs(s: Any) -> list[Listener]:
 def uvicorn_kwargs(s: Any, listener: Listener) -> dict[str, Any]:
     kw: dict[str, Any] = {
         "host": "0.0.0.0", "port": listener.port, "timeout_graceful_shutdown": 5,   # 컨테이너 안이라 모든 주소
-        "log_level": s.log_level.lower(),
+        "log_level": s.log_level.lower(), "server_header": False,   # 서버 종류를 알리지 않는다
         # 프록시 헤더는 적어 둔 프록시에서 온 것만 믿는다. 값을 직접 넘겨 환경변수 FORWARDED_ALLOW_IPS(.env 로 들어올 수
         # 있다)가 신뢰 범위를 바꾸지 못하게 한다 — 위조된 X-Forwarded-For 는 로그인 시도 제한·감사로그 IP 를 흔든다
         "proxy_headers": bool(s.trusted_proxies),

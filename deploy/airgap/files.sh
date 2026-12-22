@@ -2,12 +2,9 @@
 # 묶음에서 설치 폴더로 옮긴 파일 다루기 — install.sh 가 source 한다. docs/AIRGAP.md §7.2
 # 시험: tools/ci/test_airgap_files.sh (CI 는 sudo 로 — 소유자 바꾸기까지), 실제 설치는 Rocky Linux 9 systemd 컨테이너 리허설(AIRGAP.md §13).
 
-# 두 파일의 내용이 같은가. cmp(diffutils)는 최소 설치 OS(Rocky Linux 9 컨테이너 이미지 등)에 없을 수 있다 —
-# 없으면 업그레이드 때 고치지 않은 설정까지 모두 '다름'으로 보여 *.new 를 남겼다
-same_content() {
-  if command -v cmp >/dev/null 2>&1; then cmp -s -- "$1" "$2"
-  else [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; fi
-}
+# 두 설정 파일의 내용이 같은가 — 줄 끝(CRLF·LF)은 보지 않는다: 윈도 PC(autocrlf)에서 만든 묶음은 CRLF 라, 고치지 않은 설정까지
+# 모두 '다름'으로 보여 *.new 를 남겼다. cmp(diffutils)는 최소 설치 OS(Rocky Linux 9 컨테이너 이미지 등)에 없어 쓰지 않는다
+same_content() { [ "$(tr -d '\r' < "$1" | sha256sum)" = "$(tr -d '\r' < "$2" | sha256sum)" ]; }
 
 # 묶음에서 온 프로그램 파일(코드·화면·compose·스크립트·문서)을 root 소유·모두 읽기(쓰기는 소유자만)로 맞춘다: BUNDLE TARGET
 # - 일반 계정이 umask 027·077 로 묶음을 풀면 파일이 0640·0600 과 그 계정 소유로 복사되어, api(uid 10001)가 마운트한
@@ -25,4 +22,23 @@ normalize_program_files() {
     if [ "$(id -u)" = 0 ]; then chown -R 0:0 -- "$target/$name" || return 1; fi
     chmod -R u+rwX,go+rX,go-w -- "$target/$name" || return 1
   done < <(find "$bundle" -mindepth 1 -maxdepth 1 -print0)
+}
+
+# 데이터 폴더를 소유자만 열게 한다: TARGET — archive/ 에는 수집 로그 원본(계정·IP·메시지), backups/·replica/ 에는 DB 백업이 있다.
+# 안의 파일은 컨테이너가 모두 읽기(0644)로 쓰므로 폴더에서 막는다. 예전 설치의 archive/(0755)도 업그레이드 때 여기를 지난다.
+# 소유자(archive 는 uid 10001)는 install.sh 7단계가 맞춘다. root 가 아니면 남의 폴더라 못 바꿀 수 있다 → 1 (멈추지 않고 알리게)
+restrict_data_dirs() {
+  local d rc=0
+  for d in archive backups replica; do
+    chmod 700 -- "$1/$d" 2>/dev/null || [ "$(stat -c %a -- "$1/$d" 2>/dev/null)" = 700 ] || rc=1
+  done
+  return "$rc"
+}
+
+# config/ 안의 심볼릭 링크(그 밖에 일반 파일·폴더가 아닌 것도)를 다섯 개까지 낸다: TARGET — 없으면 빈 글.
+# config/ 는 api(uid 10001)가 쓴다. 침해된 api 가 호스트 파일을 가리키는 링크를 심어 두면, root 로 도는 설치가 새 기본 설정을 복사하다
+# 그 파일을 덮어썼다(재현). config 자체가 링크인 것은 api 가 만들 수 없는 것(운영자가 둠)이라 따라간다. cat -v: 이름 속 제어 문자
+config_links() {
+  [ -d "$1/config" ] || return 0
+  find "$1/config/" -mindepth 1 ! -type f ! -type d -print 2>/dev/null | sed -n '1,5p' | cat -v || true
 }

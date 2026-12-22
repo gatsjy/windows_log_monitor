@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.filters import EventFilter, FilterError
+from app.filters import EventFilter, FilterError, parse_duration
 from app.repository import where_clause
 
 NOW = datetime(2026, 10, 3, 5, 0, 0, tzinfo=UTC)
@@ -35,6 +35,14 @@ def test_invalid_values_raise():
         EventFilter.from_params(Params(level="x"), now=NOW)
     with pytest.raises(FilterError):
         EventFilter.from_params(Params(since="yesterday"), now=NOW)
+
+
+@pytest.mark.parametrize("since", ["99999999999d", "999999999d", "9" * 400 + "s", "9" * 5000 + "s"])
+def test_period_beyond_the_calendar_is_a_filter_error(since):
+    """회귀: 날짜 계산이 넘치면 OverflowError 가 그대로 올라가 500 이었다."""
+    with pytest.raises(FilterError, match="시간 형식"):
+        EventFilter.from_params(Params(since=since), now=NOW)
+    assert parse_duration("99999999999d") is None and parse_duration("7d") == timedelta(days=7)
 
 
 def test_field_filters_and_matches():

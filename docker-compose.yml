@@ -14,9 +14,20 @@ x-logging: &logging
     max-size: "50m"
     max-file: "5"
 
+# 컨테이너 권한 줄이기 (CIS Docker 5장): 침해돼도 할 수 있는 일을 줄인다 — root 특권(capability) 없음, setuid 로 권한 올리기 금지,
+# 이미지 파일은 읽기 전용(쓰는 곳은 아래 volumes·tmpfs 뿐). 이 뒤로 docker cp 로는 파일을 넣을 수 없다
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+
 services:
   db:
     image: postgres:17-alpine
+    <<: *hardened
+    user: "70:70"   # 이미지의 postgres 계정. root 로 떠서 소유자를 고치는 단계가 없으므로 손으로 옮긴 데이터 폴더는 70:70 소유여야 한다
+    tmpfs: ["/tmp", "/run/postgresql:uid=70,gid=70,mode=2775"]
+    pids_limit: 1000   # 연결마다 프로세스 하나 — WLM_PG_MAX_CONNECTIONS 를 크게 올린 서버에서도 넉넉하게
     restart: unless-stopped
     logging: *logging
     environment:
@@ -44,16 +55,30 @@ services:
       - random_page_cost=1.1      # SSD
       - -c
       - jit=off                   # 짧은 조회가 많아 JIT 컴파일 비용이 더 크다
+      # DB 감사기록 (KISA DBMS·ISMS 2.9.4): 누가·어디서 붙었는지와 구조 변경(DDL)을 docker logs 에. 조회(SELECT)·데이터 수정은 남지 않는다
+      # DB 비밀번호를 바꿀 때는 SET log_statement='none' 을 먼저 — 아니면 비밀번호 해시가 로그에 남는다 (docs/AIRGAP.md)
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - log_statement=ddl
+      - -c
+      - "log_line_prefix=%m [%p] user=%u db=%d host=%h app=%a "
     shm_size: ${WLM_PG_SHM_SIZE:-512m}   # 병렬 조회가 쓰는 공유 메모리 (Docker 기본 64MB 는 부족)
     # 컨테이너 상한: 넘으면 커널이 먼저 페이지 캐시를 비우므로, 한 컨테이너가 서버 메모리를 다 차지하지 못한다
     mem_limit: ${WLM_DB_MEM_LIMIT:-1536m}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
+      # 127.0.0.1 로: 처음 설치할 때 초기화용 임시 서버(소켓으로만 열림)를 '정상'으로 보지 않게
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # 확인할 때마다 접속 로그가 남아 30초마다만. start_period 동안은 Docker 25 이상이 5초마다 보므로 기동은 느려지지 않는다
+      # (그 간격 start_interval 을 여기 적으면 Docker 25 전 버전에서는 compose 가 거부한다)
+      interval: 30s
       timeout: 3s
-      retries: 30
+      retries: 5
+      start_period: 60s
 
   api:
     # 폐쇄망에서는 반입한 이미지(log-monitor-api:<버전>)를 그대로 쓴다. 없으면 build 로 만든다.
@@ -62,6 +87,9 @@ services:
       context: .
       dockerfile: server/Dockerfile
       target: runtime
+    <<: *hardened
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    pids_limit: 200
     restart: unless-stopped
     logging: *logging
     # 정상 사용은 200~400MB. 상한을 두면 큰 요청이 몰려도 서버 전체가 멈추지 않고 이 컨테이너만 재시작된다
@@ -133,9 +161,10 @@ services:
       - "${WLM_INGEST_TLS_PORT:-6977}:8002"   # 에이전트 로그 수집 전용 TLS (WLM_TLS=off 면 연결 거부)
       # 8003(수집기 전용 내부 수집)은 게시하지 않는다 — 같은 compose 망의 collector 만
     volumes:
-      - ./server/app:/app/app                         # 코드 변경 시 이미지 재빌드 없이 바로 반영 (폐쇄망 핫픽스 지원)
-      - ./server/migrations:/app/migrations           # DB 마이그레이션 자동 반영
-      - ./web:/app/web                                 # 웹 UI 변경 시 즉시 반영
+      # 코드·화면은 읽기 전용 — api 가 침해돼도 재시작 뒤까지 남는 코드 변조를 할 수 없게. 서버에서 파일을 고치는 핫픽스는 그대로 된다
+      - ./server/app:/app/app:ro                      # 코드 변경 시 이미지 재빌드 없이 바로 반영 (폐쇄망 핫픽스 지원)
+      - ./server/migrations:/app/migrations:ro        # DB 마이그레이션 자동 반영
+      - ./web:/app/web:ro                              # 웹 UI 변경 시 즉시 반영
       - ./config:/app/config                           # 대시보드·알림 규칙·tnsnames.ora (화면에서 저장하면 이 폴더에 기록됨)
       - ./archive:/app/archive                         # 로그 보관 파일 (*.jsonl.gz + SHA-256 메타). 백업·별도 보관 대상
       - ./agent-installers:/app/agent-installers:ro   # Fluent Bit 설치 파일 → 에이전트 설치 묶음에 포함 (docs/AIRGAP.md)
@@ -148,6 +177,11 @@ services:
   #   지금 백업: docker compose exec backup backup.sh backup   /  복구 시험: ... backup.sh verify
   backup:
     image: postgres:17-alpine
+    <<: *hardened
+    # root 로 돌며 남의 파일을 읽고(config 는 uid 10001 의 0600) 복제본에 소유자·시각을 옮긴다(cp -p) — 그 셋만 되돌려 준다
+    cap_add: [DAC_OVERRIDE, CHOWN, FOWNER]
+    tmpfs: ["/tmp", "/var/lib/postgresql/data"]   # 뒤엣것은 이미지의 VOLUME — 두지 않으면 쓰지 않는 익명 볼륨이 생긴다
+    pids_limit: 100
     restart: unless-stopped
     logging: *logging
     depends_on:
@@ -185,6 +219,10 @@ services:
   collector:
     image: fluent/fluent-bit:4.0
     profiles: ["syslog"]
+    <<: *hardened
+    pids_limit: 100
+    # 인증 없이 누구나 보낼 수 있는 입력이라 상한을 둔다. api 가 멈춘 동안 쌓이는 것은 메모리가 아니라 collector-buffer 에(최대 1GB)
+    mem_limit: ${WLM_COLLECTOR_MEM_LIMIT:-256m}
     restart: unless-stopped
     logging: *logging
     depends_on:
@@ -194,6 +232,7 @@ services:
     command: ["/fluent-bit/bin/fluent-bit", "-c", "/fluent-bit/etc/collector.yaml"]
     volumes:
       - ./collector/collector.yaml:/fluent-bit/etc/collector.yaml:ro
+      - collector-buffer:/buffer           # 아직 보내지 못한 로그 — 수신기가 다시 떠도 남는다
     ports:
       - "${WLM_SYSLOG_PORT:-514}:5140/udp"        # RFC3164
       - "${WLM_SYSLOG_PORT:-514}:5140/tcp"        # RFC3164
@@ -201,3 +240,4 @@ services:
 
 volumes:
   pgdata:
+  collector-buffer:

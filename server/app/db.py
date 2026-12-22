@@ -161,9 +161,18 @@ async def audit(actor: str, action: str, target: str | None = None,
                 (actor, actor_ip, action, target, json.dumps(detail or {}, ensure_ascii=False)),
             )
     except Exception as exc:
-        log.exception("audit_log 기록 실패: %s %s", action, target)
+        if isinstance(exc, psycopg.DataError):   # 조회 조건에 든 NUL 문자 등 — 보낸 쪽 문제라 긴 추적 기록은 남기지 않는다
+            log.warning("audit_log 에 넣을 수 없는 값: %s (%s)", action, type(exc).__name__)
+        else:
+            log.exception("audit_log 기록 실패: %s %s", action, target)
         if required:
             raise AuditError(action) from exc
+
+
+async def role_is_superuser() -> bool:
+    """앱이 접속한 역할이 슈퍼유저인가. 그러면 SQL 주입 하나로 서버 파일 읽기·셸 실행까지 되고 감사로그 보호 트리거도 건너뛴다."""
+    row = await fetch_one("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+    return bool(row and row["rolsuper"])
 
 
 async def migrate() -> None:

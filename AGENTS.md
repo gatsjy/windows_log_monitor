@@ -45,7 +45,7 @@ Fluent Bit 에이전트가 보낸 Windows 이벤트 로그, IIS·SQL Server 로�
 server/app/
   rejects.py         수집 거절 장부 (메모리에 모아 30초마다 ingest_rejections 에, B-40)
   fieldstats.py      필드 카탈로그 (메모리에 모아 10초마다 field_stats 에 — 수집 트랜잭션 밖, ADR-068)
-  main.py            앱 진입점, 시작 시 마이그레이션·파티션 준비, 정적 UI 제공, 수집 포트 제한(IngestPortGuard), 보안 헤더(HSTS 선택)
+  main.py            앱 진입점, 시작 시 마이그레이션·파티션 준비, 정적 UI 제공, 수집 포트 제한(IngestPortGuard), 본문 크기 상한(BodyLimit), 보안 헤더(CSP·HSTS 선택)
   serve.py           운영 실행: 한 프로세스에 리스너 넷 — 8000 화면·API(TLS 면 https), 8001 평문 수집(6976), 8002 TLS 수집(6977), 8003 수집기 전용 내부
   tlsutil.py         ★ TLS: uvicorn TLS 설정(1.2+, ECDHE+AEAD), 기동 전 점검, 인증서 상태(만료·이름·CA), 자체 CA·서버 인증서 발급 (ADR-036)
   healthcheck.py     상태 확인(HEALTHCHECK·install.sh): config 만 읽고 TLS 면 https
@@ -94,6 +94,7 @@ web/js/
   dashform.js        대시보드 폼 ↔ JSON·저장 전 검사 (B-07 3단계, import·DOM 없음 — 서버 routers/dashboards._validate 와 케이스 표 tests/dashboard_cases.json 공유)
   dasheditor.js      대시보드 편집 패널 (폼·JSON 탭, 끌어 옮기기, 새로·복제·삭제)
   dashvars.js        대시보드 변수 → 위젯 문장에 addTerm (B-07, import·DOM 없음 — node 로 시험, 서버 키 목록 routers/dashboards.VAR_KEYS 와 같게)
+  theme-init.js      저장된 테마를 그리기 전에 적용 (CSP 때문에 인라인이 아닌 파일)
   responsive.js      좁은 화면 보정: 표 칸에 data-label(모바일 카드), 카드 격자 줄 단위 재배치 (MutationObserver)
   ruleform.js        알림 규칙 편집 패널 (Snort 식 규칙 문장·우리말 요약·미리보기)
   alertdetail.js     알림 상세 패널(확인·해결·메모·무음), 전송·처리 상태 칩, 규칙 요약 문구
@@ -109,6 +110,7 @@ tools/simulate.py    가짜 PC 로그 생성기 (표준 라이브러리만)
 tools/bench/         검색 성능 벤치마크 (별도 DB, docs/PERFORMANCE.md)
 deploy/airgap/       폐쇄망 배포: make-bundle.sh(인터넷 PC) · preflight.sh(설치 전 점검, 읽기만) · install.sh(서버 설치·업그레이드) · pgdata.sh(--pgdata: DB 데이터를 다른 디스크에, ADR-070) · docker-offline.sh(--install-docker: 묶음의 Docker 정적 바이너리 설치, ADR-071) — docs/AIRGAP.md
 deploy/backup/       backup.sh — compose 의 backup 서비스(postgres 이미지): 매일 백업·주간 복구 시험·복원 (ADR-031)
+deploy/db/           harden.sh — DB 역할 나누기(앱 = 일반 역할)·비밀번호 없는 접속 막기. install.sh 가 설치·업그레이드 때마다 db 컨테이너 안에서 (ADR-075)
 ```
 
 ## 실행과 검증
@@ -122,14 +124,17 @@ docker compose run --rm backup selftest     # 백업·복구 시험·복원 스�
 node --test 'server/tests/js/*.test.mjs'    # 검색 문장 화면 쪽 시험 + node·python3 교차 퍼징 (npm 없음, 개발 PC 에서)
 python3 tools/ci/render_agent_configs.py out  # 에이전트 설정 틀을 채워 보기 (CI 가 fluent-bit --dry-run 에 씀)
 bash tools/ci/test_airgap_pgdata.sh          # 서버 설치 install.sh --pgdata 판단 (docker 흉내 — 실제 설치는 Docker-in-Docker 리허설)
-bash tools/ci/test_airgap_docker.sh          # 서버 설치 --install-docker·preflight.sh 판단 (임시 루트·docker 흉내 — 실제 설치·재부팅은 systemd 컨테이너 리허설, AIRGAP.md §13)
-docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" rockylinux/rockylinux:9 bash /repo/tools/ci/test_install_sh.sh   # install.sh 실행 시험
+bash tools/ci/test_airgap_docker.sh          # 서버 설치 --install-docker·preflight.sh 판단과 install.sh 를 끝까지(기동 순서·권한 나누기 실패·수신기·비밀값·config 링크), make-bundle.sh 가 넣는 파일 (임시 루트·docker 흉내 — 실제 설치·재부팅은 systemd 컨테이너 리허설, AIRGAP.md §13)
+sh tools/ci/test_db_harden.sh                # DB 권한 나누기(deploy/db/harden.sh) — postgres 컨테이너 하나로
+docker run --rm --network none --cap-add SYS_ADMIN --security-opt apparmor=unconfined -e REQUIRE_NS=1 -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" rockylinux/rockylinux:9 bash /repo/tools/ci/test_install_sh.sh   # install.sh·uninstall.sh 실행 시험 (네임스페이스 경우까지)
 docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" mcr.microsoft.com/powershell:lts-alpine-3.20 pwsh -File /repo/tools/ci/test_install_ps1.ps1 -RenderDir /render -CaSha256 $(python3 tools/ci/render_agent_configs.py --ca-sha256 tools/ci/fixtures/ci-ca.crt) -Work /tmp/w   # install.ps1 (CI 는 5.1)
 tools/ci/test_fluentbit_mssql.sh out/windows.yaml   # ERRORLOG 묶음(multiline)을 Fluent Bit 컨테이너로 실제 실행 (기대값 다시 만들기: --update)
 python tools/ci/agent_memory.py --fluent-bit <fluent-bit.exe> --baseline tools/ci/fixtures/windows-agent-0.4.0.yaml   # 윈도 전용: 서버 장애 중 에이전트 메모리 (관리자)
+powershell -File tools/ci/test_agent_lifecycle.ps1 -Zip <fluent-bit-4.0.14-win64.zip> [-OldPackage <0.9.1 의 install.cmd·install.ps1 폴더>]   # 윈도 전용(관리자): 설치 묶음 그대로 설치 → '설정 > 앱' 제거 — PC 를 바꿨다가 모두 지움
+powershell -File tools/ci/test_agent_cmd.ps1   # 윈도: install.cmd·uninstall.cmd 흐름 (대역 스크립트, 설치 없음, 관리자 아님)
 curl -s localhost:8080/healthz
 # TLS 로 띄워 보기 (개발, .env 는 그대로): 인증서 → WLM_TLS=on 으로 up → https 확인 → 그냥 up 으로 평문 복귀 (AIRGAP.md §13)
-docker compose run --rm --no-deps --user 0 -v "$PWD/tls:/out" -v "$PWD/tls-ca:/ca" api python -m app.cli tls-init --out /out --ca-dir /ca --name logmon.dev.internal --name localhost --ip 127.0.0.1
+docker compose run --rm --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE -v "$PWD/tls:/out" -v "$PWD/tls-ca:/ca" api python -m app.cli tls-init --out /out --ca-dir /ca --name logmon.dev.internal --name localhost --ip 127.0.0.1
 WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && curl -s --cacert tls/ca.crt https://localhost:8080/healthz
 ```
 
@@ -237,6 +242,18 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
   - 윈도 CI 의 PowerShell 실행 본문은 영어만(5.1 이 임시 스크립트를 ANSI 로 읽을 수 있다). 파이썬은 `PYTHONUTF8=1`.
   - 내장 브라우저는 자체 서명 인증서를 열지 않는다 → TLS 화면은 같은 설정의 평문 리스너(개발 전용 `docker compose run -p 127.0.0.1:8090:8090 … uvicorn`)로 확인했다(AIRGAP.md §13).
 - 알림 규칙을 화면에서 저장하면 그 규칙 블록만 다시 쓴다(`ruleedit.py`). 블록 안의 주석은 그 규칙을 화면에서 저장하면 사라진다(켜기/끄기만은 보존).
+- **화면 HTML 은 `html` 템플릿으로만 만든다 (ADR-077).** 대시보드 JSON 의 값(색·높이 등)은 형식을 믿지 않는다 — 검사 전에 저장된 파일이 남아 있다. `raw()` 를 새로 쓰면 `server/tests/js/html_sinks.test.mjs` 의 목록에 이유와 함께 더한다. CSP 때문에 인라인 `<script>`·`on*=` 속성은 실행되지 않는다(테마는 `web/js/theme-init.js`). 데이터에서 온 색은 style 글이 아니라 `el.style.backgroundColor` 로.
+  - 위젯 색 규칙은 두 곳이다: `routers/dashboards.py` 의 `COLOR_RE`(fullmatch)와 `web/js/dashform.js` 의 `COLOR_RE`. 바꾸면 케이스 표 `server/tests/dashboard_cases.json` 에 줄을 먼저 넣는다.
+- **요청 본문 상한 (`main.BodyLimit`, ADR-077):** FastAPI 는 본문을 인자로 받으면 로그인 확인 전에 읽고 해석한다. 기본 1MB·`/api/auth/*` 64KB. 더 큰 본문이 필요한 새 API 는 `LARGE_PATHS` 에 넣고, 본문을 인자가 아니라 `require_*` 뒤 처리기 안에서 `await request.body()` 로 읽는다(`test_large_paths_check_the_account_before_reading`). 수집 레코드 상한(`routers/ingest.MAX_RECORDS`·`MAX_CONTAINERS`)을 줄이려면 실제 Fluent Bit 묶음을 다시 잰다 — 에이전트는 4xx 를 받으면 그 청크를 버린다. 로그 글 안의 괄호·쉼표를 세면 안 된다(`ingest._too_dense` 가 문자열 밖만 센다 — 세면 PC 사용자가 글 몇 줄로 그 청크를 버리게 만든다).
+  - DB 가 받지 못하는 값(`psycopg.DataError` — NUL·범위 밖 수)은 `main._bad_value` 가 400 으로 바꾼다(수집만 500 그대로). 입력 오류(422)는 `type·loc·msg` 만 돌려준다 — `input`·`ctx` 를 되살리지 않는다(비밀번호가 되돌아온다).
+- **로그인 자원 상한 (ADR-077):** 비밀번호 해시·확인은 `auth/service._hash`(전용 스레드 둘)로만 — `asyncio.to_thread` 로 돌리면 동시 로그인 몇 건이 128MiB 씩 써서 api 메모리를 채운다. 비밀번호·인증 코드를 확인하는 새 길은 `async with _attempt(ip, 감사 행위, 아이디)` 로 감싸고(IP 시도를 먼저 세고, AuthError 없이 끝나면 되돌림), 해시까지 하면 그 바깥에 `with _hash_turn()`.
+  - 막힌 IP 의 거절은 `_limited` 에 모아 1분에 한 줄(`count`) — 감사로그에서 로그인 실패를 세는 새 쿼리는 줄 수가 아니라 `detail.count` 를 더한다(없으면 1, `repository.inspection_access_stats` 처럼). `limited_forever`·`close_limited` 는 `main.py` 의 lifespan 이 돌린다(시험은 `service.flush_limited()` 를 직접 부르고 `_limited` 의 시각을 앞당긴다).
+- **저장된 비밀값은 넣을 때의 보내는 곳으로만 (`alerts/targets.py`, ADR-076):** 주소·계정이 바뀌는 저장·시험은 비밀값을 다시 받는다(422). 비밀값을 쓰는 새 연동 종류·시험 API 를 만들면 `_check_secret_stays`·`probe_conn` 처럼 보내는 곳을 먼저 견주고, `settings.js` 는 `askSecretAgain` 으로 미리 알린다. Oracle 접속 칸을 더하면 `OracleConn.destination` 과 화면의 `destination` 을 함께.
+  - 받는 곳의 주소·계정과 전송 오류 문구는 `visibility.sees_targets(user)` 일 때만 보인다. 알림을 돌려주는 새 API 는 `scrub_entities` 를 거치면 되고, `health.assess` 의 문제 문장에 오류 문구를 넣을 때는 `add(…, error=오류)` 로 넘겨야 `scrub_problems` 와 점검 보고서가 가린다.
+- `agents` 를 고치는 수집 SQL 에서 syslog 만 온 PC 는 하트비트가 있으면 `last_seen`·`up_since`·`last_ip` 를 바꾸지 않는다(`repository._SYSLOG_ONLY`) — 인증 없는 syslog 가 끊김 알림을 막지 못하게.
+- **DB 역할·컨테이너 권한 (ADR-075):** 앱의 DB 역할은 슈퍼유저가 아니다 — 마이그레이션에 슈퍼유저가 필요한 문장(신뢰되지 않은 확장, `ALTER EXTENSION`, `ALTER SYSTEM`, 서버 파일 COPY, `session_replication_role`)을 넣지 않는다. 시험 DB 는 슈퍼유저라 pytest 로는 드러나지 않는다: `deploy/db/harden.sh` 나 마이그레이션의 권한을 바꾸면 `sh tools/ci/test_db_harden.sh`.
+  - 운영 컨테이너는 루트가 읽기 전용이고 특권이 없다 — 새로 쓰는 경로는 `volumes`·`tmpfs` 에. 개발 override 는 api 의 읽기 전용을 풀어 두므로 개발에서만 되는 코드가 생길 수 있다(운영 compose 로도 띄워 본다). `compose run --user 0` 으로 남의 파일을 쓰려면 `--cap-add CHOWN --cap-add DAC_OVERRIDE`.
+  - `collector/collector.yaml` 은 `--dry-run` 만 믿지 않는다(모르는 `net.*` 키를 통과시키고 실제로는 뜨지 않는다) — CI 가 실제로 띄운다.
 - UI 디자인 값은 `web/css/app.css` 의 토큰(`:root`)만 쓴다. 좁은 화면 기준: 1000px(상단 바), 700px(표→카드), 600px(휴대폰).
 - 정규화기는 `None` 을 돌려 레코드를 저장하지 않을 수 있습니다(IIS `#Fields:` 머리줄). 그 외에는 버리지 않습니다.
 - **수집 견고성 (ADR-044):** 수집은 `normalize_safely`(정규화 예외 → 일반 로그 + `raw._ingest.error`, `_ingest` 는 서버 예약 키)와 `insert_batch`(값 오류 → 한 트랜잭션·저장점으로 반씩 나눠 문제 레코드만 `ingest_quarantine`, 격리한 이벤트를 돌려줌, 시도 상한 `ISOLATE_BUDGET`)를 거친다. 새 '값 오류' 종류는 `repository._DATA_ERRORS` 에.
@@ -255,6 +272,21 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
   - 틀의 `mssql_errorlog` 시작 정규식과 서버 `mssql._LINE` 은 같은 줄을 시각 줄로 봐야 한다(`tests/test_agent_sync.py`). 고정 자료 `tests/fixtures/mssql/fb-*.jsonl` 은 Fluent Bit 실제 출력 — Fluent Bit 을 올리면 `test_fluentbit_mssql.sh … --update` 후 서버 시험.
   - Windows 에이전트 설정 0.4.0 이상은 서버보다 먼저 배포하지 않는다(옛 서버는 묶인 레코드를 잘못 읽음).
 - **에이전트 출력은 둘 (ADR-039):** 로그(`match_regex: '^(?!heartbeat$).*'`, 무한 재시도·디스크 버퍼)와 하트비트(`retry_limit: 2`, 메모리). 하트비트를 로그 출력에 다시 합치면 서버 장애 동안 256KB 조각이 쌓여 PC 메모리가 하루 약 720MB 씩 는다. 서버 주소·TLS 등 출력 키는 **두 출력 모두** 고친다 — `render_agent_configs.check_heartbeat_route`·`check_tls` 가 막고, 윈도 CI `tools/ci/agent_memory.py` 가 실제 Fluent Bit 로 메모리·라우팅을 잰다.
+- **에이전트 지우기 (B-28, ADR-074):** 윈도 설치가 `C:\Program Files\knuh-agent` 에 `uninstall.cmd`·`.ps1` 을 복사하고 `HKLM\…\Uninstall\knuh-agent`(64비트 보기)에 등록한다 — `install.ps1`·`uninstall.ps1` 의 `$AppDir`·`$AppKey`·표시 파일 이름이 같아야 한다.
+  - 자기 폴더를 지우는 `.cmd` 는 PowerShell 을 부르는 마지막 줄을 `(goto) 2>nul & cd /d "%SystemRoot%" & powershell …` 꼴로 둔다(cmd 는 배치를 줄마다 다시 읽는다 — 블록 뒤 `exit /b` 면 '경로를 찾을 수 없음'·종료 코드 1). `(goto)` 는 `setlocal` 을 풀므로 같은 줄의 `%변수%` 로만 넘긴다. `.cmd` 는 ASCII·CRLF(`.gitattributes`).
+    - 그 줄의 `%ERRORLEVEL%` 은 줄을 읽을 때(PowerShell 전) 펼쳐진다 — PowerShell 뒤에 명령을 더 두면 `call set "X=%%ERRORLEVEL%%"` 로 받아 마지막에 `call "%ComSpec%" /d /c exit %%X%%` 로 넘긴다(`del` 하나로 종료 코드가 0 이 됐다 — `test_agent_cmd.ps1` 이 잡음). `(goto)` 뒤의 `exit /b` 는 콘솔 창을 닫는다.
+    - 두 번 눌러 실행하는 길은 `.cmd` 가 넘긴 시작 표시 파일(`WLM_AGENT_STARTED`)로 'PowerShell 이 스크립트를 실행하지 못함'을 가린다(종료 코드로는 못 가림). 두 `.ps1` 의 첫 문장이어야 하고, 시험의 대역과 글자까지 같다.
+  - Fluent Bit 폴더는 표시 파일(`installed-by-log-monitor-agent.txt`)이 있을 때만 지운다(옛 설치는 기본 경로이고 자체 제거 프로그램이 없을 때만). 다른 서비스·예약 작업·프로세스가 쓰면 남긴다. 표시는 설치가 잠가 만든 폴더에만, 복사 **전에** 둔다(남의 폴더에 두면 통째로 지워짐, 복사 뒤면 풀다 끊긴 설치를 다시 못 함). 이미 있는 폴더는 표시가 있을 때만 다시 풀고 권한을 통째로 다시 건다 — 관리자만 고칠 수 있는 남의 폴더도 쓰지 않는다(상속 전용 항목이 새 `fluent-bit.exe` 를 Users 에게 열었다). 다시 걸기 직전에 그 폴더를 한 번 더 본다(사이에 남이 표시 파일까지 넣어 만들 수 있다). zip 은 `%TEMP%` 가 아니라 확인을 마친 그 폴더 안(`wlm-unpack`)에서 푼다(같은 사용자의 권한 없는 프로그램이 풀린 파일을 바꿀 수 있었다). Linux 는 `/etc/wlm-agent/fluent-bit-package`(`install.sh` 가 `FLUENT_BIT_PACKAGES` — 묶음의 `packages/` — 에서 패키지를 설치했을 때만 씀, 패키지 고르기도 `install.sh` — 이름이 `fluent-bit` 인 것만), 그 Fluent Bit 을 돌리는 프로세스는 이름이 아니라 `/proc/*/exe -ef` 로 — 링크 글(readlink)이 `…/fluent-bit` 인 것만 stat 한다(모두 stat 하면 응답 없는 NFS·FUSE 에서 멈춘다, 재현). 그 자리에서 올린 패키지면 `… (deleted)` 의 폴더를 견준다: 마운트 네임스페이스가 같으면 링크 글 그대로, 다르면 `/proc/<pid>/root` 아래에서(링크 글은 그 네임스페이스의 `/` 기준 — 하나로만 찾으면 컨테이너의 같은 경로가 걸리거나 chroot·바인드 마운트를 놓친다). 유닛은 시스템 유닛 폴더 모두(`/usr/local/lib` 포함)와 사용자 유닛 공용 폴더에서(사용자 홈은 보지 않는다). 실행 파일 하나만 같은 경로에 바인드한 것은 그 경로가 `/proc/<pid>/exe` 와 같은지로 본다. 다른 패키지가 의존하면(`rpm -e --test`·`dpkg --dry-run -r` — 대안 의존이면 fluent-bit 이 뒤에 오므로 dpkg 줄의 패키지 이름만 본다) 남기고, 보류(hold)여도 지우며, 서비스 덮어쓰기 조각(`wlm-agent.service.d` — `system.control` 아래의 `set-property` 것도)을 지운다.
+    - 표시 파일에는 상태를 적는다 — '끝남'(`$MarkerDone`)이 아니면 `fluent-bit.exe` 가 있어도 끊긴 설치로 다시 푼다. 묶음에 zip 없이 설치 프로그램(.exe)만 있으면 같은 잠긴 폴더에 실행하고 안을 맞춘 뒤 그 설정 > 앱 항목도 잠근다(`Protect-SetupEntries`), 끝나면 표시를 지운다(지우기가 자체 제거 프로그램 쪽으로 남기게). 도는 동안은 이 프로세스가 만드는 것의 기본 소유자를 Administrators 로(`Set-DefaultOwner` — 메모리 안 P/Invoke, `Add-Type` 아님 — 항목이 생긴 순간부터 설치한 계정이 열어 둘 수 없게). 설치 프로그램이 깐 것인지(`Test-OwnSetup` — `Uninstall.exe`·그 폴더를 가리키는 설정 > 앱 항목, 64·32비트 보기)는 지우기가 표시보다 먼저 본다. 그 제거 프로그램을 권하기 전에 설치·지우기 모두 `Get-SetupProblems`(폴더·`Uninstall.exe`·그 폴더의 항목·Fluent Bit 으로 보이는 항목 `Get-NamedSetupEntries` 를 남이 고칠 수 있나)를 보고, 권할 때는 설정 > 앱이 아니라 그 `Uninstall.exe` 파일로(설정 > 앱의 'Fluent Bit' 은 남이 만든 닮은 항목일 수 있다). 항목 판단(`Get-KeyChangeProblem`)은 Uninstall 키가 물려주는 TERMINAL SERVER USER(S-1-5-13)를 `TSUserEnabled` = 1 일 때만 센다(`Test-TsUserSid` — 아니면 어느 토큰에도 없다, 세면 모든 항목이 문제). 그런 항목을 남이 고칠 수 있으면 설치 프로그램을 실행하지 않는다(`Get-SetupEntryProblems` — 그 항목에 쓰고 깔기 전에 그 제거 명령을 관리자로 돌릴 수 있다, 시험 K9·K12). 실행 직전에 남이 고칠 수 있던 항목과 실행 중에 남의 것으로 생긴 항목은 실행 뒤 잠그지 않고 멈춘다(`Get-EntryProblems` — 잠가도 열린 핸들은 남는다, K9b·K11). `TSUserEnabled` 면 설치 프로그램 길은 PC 를 바꾸기 전에 멈춘다. 풀 곳이 드라이브 맨 위·Windows 폴더면 멈춘다 — `Test-SystemFolder` 도 `install.ps1`·`uninstall.ps1` 에 같은 것이 둘이다.
+    - 표시 파일 없는 폴더에 설정 > 앱 항목이 있으면 지우지 않는다(0.9.1 이 푼 것과 MSI·다른 설치 프로그램으로 깐 것을 가릴 수 없다, 시험 K13). 함수가 돌려준 목록은 받는 쪽에서 `@(…)` 로 감싸거나 함수가 `return , $list` 로 — 원소가 하나면 풀려 `.Count` 가 비고, 서비스 하나뿐인 PC 의 지우기가 '지울 것 없음'으로 끝났다(시험 A·O).
+    - PowerShell 변수 이름은 대소문자를 가리지 않는다 — 함수 밖에서 `$here` 를 쓰면 `install.ps1` 의 `$Here`(묶음 폴더)를 덮어 다시 설치가 깨졌다(시험 A 가 잡음). 스크립트 맨 위의 변수 이름을 다른 뜻으로 쓰지 않는다.
+  - `sc.exe` 는 `Invoke-Sc`(60초 제한)로만 부른다 — 보안 프로그램이 붙잡은 `sc.exe` 가 끝나지 않아 몇 시간 멈췄다. 시험에서 `Start-Process -Wait` 은 자식의 자식까지 기다리므로 `WaitForExit(시간)` 으로.
+    - 서비스를 지웠는지는 종료 코드가 아니라 남은 서비스 키의 `DeleteFlag`(=1 삭제 표시, `Test-DeleteMarked`)로 — 표시 없이 남은 서비스를 '지움'으로 세면 다음 부팅에 다시 돈다. 그런 서비스가 있으면 지우기는 데이터 폴더(잠긴 설정)·등록을 남기고 1(지우면 사용자가 그 자리에 설정을 만들 수 있다).
+  - `C:\ProgramData\wlm-agent` 는 사용자도 만들 수 있다 — 넘겨받지 않는다(SYSTEM 서비스가 설정을 읽는다 = 권한 상승 통로). 폴더마다 **권한(`Get-Acl`, 링크를 따라가지 않음)을 먼저, 링크인지는 그다음** 본다 — 순서를 바꾸면 그 사이 바꿔치기가 된다. 그 폴더에 `icacls /T`·`Remove-Item -Recurse` 를 쓰지 않는다(`/T` 는 junction 을 따라간다, 실측). 속성은 `File.GetAttributes` 로(`FileInfo.Attributes` 는 지워진 파일에서 -1 = 링크로 보임). 판단 함수는 `install.ps1`·`uninstall.ps1` 에 같은 것이 둘 — 함께 고친다(`server/tests/test_agent_scripts.py` 가 목록의 함수·값이 글자까지 같은지 본다 — 둘에 새로 같이 두는 것은 목록에 더한다).
+  - '개체 작성자' 소유자 정책(관리자 창이 만든 것의 소유자 = 설치한 계정 — Git Bash 가 띄운 프로세스도 그렇다)에서도 그 계정이 고칠 수 없게: 잠가 만드는 폴더에 상속 OWNER RIGHTS(S-1-3-4) '권한 읽기' 항목(`New-LockedSecurity`), 만든 것은 소유자 Administrators.
+    소유자**만** 바꾸지 않는다(Windows 가 OWNER RIGHTS 를 지운다, 실측) — 파일은 `Set-AdminOwner`(소유자와 '상속만' 권한을 한 번에), 폴더 안 전체는 `icacls <폴더>\* /setowner /T` 다음에 `/reset /T`. 설정 > 앱 키는 있던 것을 지우고 보안 설명자를 준 `CreateSubKey` 로(부모 키의 CREATOR OWNER 때문). 시험 J.
+  - 관리자 창을 X 로 닫으면 처음 창은 설치가 끝났는지를 서비스 키의 `WlmInstallRun`(관리자 창이 다 마친 뒤 쓰는 이번 실행의 번호 `-RunId`)으로 본다 — 서비스가 새로 떴는지로 보지 않는다(Windows 가 죽은 서비스를 다시 띄운다).
+  - 고치면 `tools/ci/test_agent_lifecycle.ps1`(관리자 — 이 PC 의 서비스·Program Files·HKLM 을 바꿨다가 지운다, 이미 설치돼 있으면 거부, 개발 PC 는 수집 6976 을 쓰므로 `-Port` 기본 6999, CI 는 작업 `agents-windows-lifecycle`)·`tools/ci/test_agent_cmd.ps1`(`.cmd` 흐름, 관리자 아님)·`tools/ci/test_install_sh.sh`(Debian 은 진짜 dpkg) 로 실제로 돌린다.
 - **Windows EventData 이름 (ADR-038):** 에이전트(Fluent Bit 4.0)는 EventData 를 보내지 않고 StringInserts 만 보낸다(LogonType 은 숫자). 서버가 `win_templates` 로 `raw.winevtlog.EventData` 를 붙이고, `f.EventData.X` 는 별칭(보낸 값 → 붙인 값)이다.
   - 별칭은 세 곳이 같아야 한다: `repository._raw_clause`(SQL COALESCE), `querylang.raw_field`, `web/js/querylang.js` 의 `rawField`(SYNC `raw_alias`). 케이스 표에 줄을 먼저.
   - Windows 시험 자료는 실제 에이전트 모양으로(`tests/fixtures/winevtlog/agent-fb4.0.14.jsonl`). EventData 맵을 넣은 레코드로만 시험하면 실제 PC 에서 안 맞는 규칙이 통과한다(실제로 그랬다). 시뮬레이터 기본값도 StringInserts 만.
@@ -327,11 +359,16 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - `.env`·`.env.example` 에 `KEY=    # 설명` 처럼 빈 값 뒤 주석을 쓰지 않습니다. compose 가 설명문을 값으로 읽습니다(첫 관리자 비밀번호 사고 사례, docs/AIRGAP.md §13).
 - 컨테이너 이미지·의존성·포트·볼륨을 바꾸면 `deploy/airgap/` 스크립트와 docs/AIRGAP.md 도 확인합니다. 폐쇄망은 인터넷 없이 `--pull never` 로 기동합니다.
   - `docker-compose.yml` 의 `pgdata` 볼륨 정의(이름·driver·driver_opts)는 바꾸지 않는다 — compose 는 자기가 만든 볼륨의 설정 해시를 기억해, 정의가 달라지면 기존 설치를 올릴 때 'Recreate (data will be lost)?' 를 묻는다. DB 위치는 `install.sh --pgdata`(기동 전에 만든 bind 볼륨, `deploy/airgap/pgdata.sh`, ADR-070)로. compose 프로젝트 이름(`name: log-monitor`)도 바꾸면 볼륨 이름이 바뀌어 새 빈 DB 가 생긴다.
-  - `deploy/airgap/install.sh` 는 자동 시험이 판단까지다 — `--pgdata`(`tools/ci/test_airgap_pgdata.sh`)·`--install-docker`·`preflight.sh`(`tools/ci/test_airgap_docker.sh`)(`tools/ci/test_install_sh.sh` 는 에이전트 설치 스크립트). 고치면 Docker-in-Docker(`docker:27-dind` + bash, `--network none`, privileged)에 묶음을 풀어 실제로 설치해 본다. Docker 설치(`docker-offline.sh`)를 고치면 Docker 없는 systemd 컨테이너(Rocky 9 + systemd, `--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run`)에서 설치하고 재시작(재부팅 흉내) 뒤 다시 뜨는지까지(AIRGAP.md §13).
+  - `deploy/airgap/install.sh` 의 자동 시험은 docker 흉내다(순서·문구·권한까지) — `--pgdata`(`tools/ci/test_airgap_pgdata.sh`)·`--install-docker`·`preflight.sh`(`tools/ci/test_airgap_docker.sh`)(`tools/ci/test_install_sh.sh` 는 에이전트 설치 스크립트). 고치면 Docker-in-Docker(`docker:27-dind` + bash, `--network none`, privileged)에 묶음을 풀어 실제로 설치해 본다. Docker 설치(`docker-offline.sh`)를 고치면 Docker 없는 systemd 컨테이너(Rocky 9 + systemd, `--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run`)에서 설치하고 재시작(재부팅 흉내) 뒤 다시 뜨는지까지(AIRGAP.md §13).
+  - install.sh 의 순서를 지킨다: api·backup 멈춤 → config 링크 다시 확인 → 새 기본 설정 복사 → DB 만 기동 → `deploy/db/harden.sh` → 나머지 → api 정상 뒤 수신기. 설정 복사를 앞으로 옮기면 도는 api 가 심은 링크를 root 가 따라가고, 수신기를 api 와 함께 올리면 모아 둔 syslog 를 버린다.
+  - 파일 하나를 마운트한 컨테이너(수신기의 collector.yaml, backup.sh)는 호스트 파일을 바꿔 끼워도 다시 시작할 때까지 옛 파일을 본다.
+  - `chown -R` 에 `-H` 를 붙이지 않는다 — api 가 `archive/` 에 심은 링크가 가리키는 호스트 파일의 소유자까지 바꾼다. 폴더 자체가 링크인 경우는 끝에 `/` 를 붙인다. api·backup 을 멈춘 뒤(`RESUME=1`) 끊기면 EXIT 트랩이 다시 띄운다 — 스스로 멈출 때는 `die` 로.
+  - `.env` 에 쓰는 것은 `env_set` 으로만(비밀값을 명령줄 인자로 넘기지 않는다). `config/` 에 쓰는 새 코드는 `config_links` 확인 뒤에 둔다 — 멈추는 경우는 `files.sh` 함수로 두어 `preflight.sh` 도 함께 알게 한다.
   - install.sh 는 묶음의 최상위 이름을 root 소유·모두 읽기로 맞춘다(`deploy/airgap/files.sh` 의 `normalize_program_files`, ADR-073 — 일반 계정이 umask 027 로 풀면 api 가 `server/app` 을 읽지 못했다). 묶음에 비밀이 든 최상위 폴더를 넣거나 컨테이너가 쓰는 새 bind 마운트(uid 10001 소유여야 하는 곳)를 더하면 그 함수의 제외 목록에 넣는다. 시험은 `tools/ci/test_airgap_files.sh`(CI 는 sudo — 소유자까지).
   - 설치 판단은 `preflight.sh` 와 `install.sh` 가 같은 함수를 쓴다(`pgdata_decide`, `docker_offline_precheck`) — 새 '멈추는 경우'는 그 함수에 넣어 둘 다 알게 한다. 사전 점검만 따로 판단하면 '통과'인데 설치가 멈춘다.
   - 묶음의 Docker 설치 파일 해시는 `deploy/airgap/docker-installers/*.sha256` 에 고정(받은 파일은 `.gitignore`). `*.sha256` 은 `.gitattributes` 로 LF — RHEL 9 의 `sha256sum -c` 는 CRLF 줄을 '파일 없음'으로 실패한다(윈도 PC 에서 만든 묶음). 해시 파일을 읽는 새 코드도 `tr -d '\r'` 을 거친다. Docker 정적 묶음은 공식 해시가 없다 — `DOCKER_VERSION` 을 올리면 make-bundle 이 받은 파일로 만든 `.sha256` 을 검토해 커밋한다. Compose 최소 버전(`docker-offline.sh` 의 `COMPOSE_MIN`)은 compose 파일이 쓰는 기능을 따라 올린다(`env_file.required` = 2.24).
   - 실행 중에 인터넷에서 무언가를 내려받는 코드(CDN, 외부 글꼴, pip install 등)를 넣지 않습니다.
+- 이미지 점검(Trivy)은 compose 파일의 이미지 전부(matrix)와 매주 월요일. HIGH 는 수신기 이미지를 지원 중인 판으로 올리면 실패로 바꾼다(ci.yml 의 TODO, B-84).
 - CI(`.github/workflows/ci.yml`)는 개발 이미지 안에서 시험한다(시험이 `/app/...` 배치를 전제). 외부 action 은 커밋 해시로 고정하고, ruff 는 `requirements-dev.txt` 에 버전을 고정한다 — 올릴 때 새 규칙 위반을 함께 고친다(ADR-034).
 - 성능을 바꾸는 변경(인덱스, 쿼리 형태)은 `tools/bench/bench.py --skip-seed` 로 전후를 재고 docs/PERFORMANCE.md 에 기록합니다.
   - 예: 수신 시각 조건을 추가한 파티션 가지치기는 오히려 10배 느려져 기각했습니다(ADR-017).

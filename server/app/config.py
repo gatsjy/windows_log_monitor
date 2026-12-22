@@ -28,6 +28,10 @@ def _list(name: str) -> tuple[str, ...]:
     return tuple(s.strip() for s in _env(name, "").split(",") if s.strip())
 
 
+# 저장소에 공개된 비밀값: .env.example(change-me…)·compose 기본값·개발 override
+_PUBLIC_SECRETS = ("change-me", "dev-ingest-key", "wlm-dev-password", "dev-only-secret-key")
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = _env("DATABASE_URL", "postgresql://wlm:wlm@localhost:5432/wlm")
@@ -158,6 +162,16 @@ class Settings:
 
     # ---- 환경설정 비밀값 암호화 키 (DB 에 저장하는 SMTP·Oracle 비밀번호 등) ----
     secret_key: str = _env("SECRET_KEY", "")
+
+    @property
+    def example_secrets(self) -> list[str]:
+        """공개된 예시 값을 그대로 쓰는 .env 항목의 이름 (값은 돌려주지 않는다). 기동 로그와 운영 준비도가 알린다."""
+        used = {
+            "WLM_INGEST_API_KEYS": any(k.startswith(_PUBLIC_SECRETS) for k in self.ingest_api_keys),
+            "POSTGRES_PASSWORD": any(f":{p}" in self.database_url for p in _PUBLIC_SECRETS),
+            "WLM_SECRET_KEY": self.secret_key.startswith(_PUBLIC_SECRETS),
+        }
+        return [name for name, bad in used.items() if bad]
 
 
 settings = Settings()

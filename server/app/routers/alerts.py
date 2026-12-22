@@ -44,11 +44,15 @@ from ..alerts.message import RESOLUTION_LABELS, local
 from ..alerts.notifiers import SEVERITY_LABELS, NotifierError
 from ..alerts.rules import ACCOUNT_EXCLUDE_ERROR, SILENT_KINDS, AlertConfig, ConfigError, Rule, parse, parse_text
 from ..alerts.visibility import (
+    HIDDEN_ERROR,
     alert_stats_for,
     alert_visible,
     count_by_status,
+    public_target,
     scrub_entities,
+    scrub_problems,
     scrub_silence,
+    sees_targets,
     silence_target_visible,
     silence_visible,
 )
@@ -176,7 +180,7 @@ async def _alerts_csv(request: Request, user: User, start: datetime, since: str,
 
 @router.get("/api/alerts/config")
 async def alert_config(since: str = "24h", user: User = Depends(require_user)):
-    """화면용: 엔진 상태 + 규칙 목록(최근 발생 포함) + 알림 대상(비밀값 제외) + 원본 YAML(관리자만)."""
+    """화면용: 엔진 상태 + 규칙 목록(최근 발생 포함) + 알림 대상(비밀값 제외, 주소·오류 문구는 관리 권한이 있을 때만) + 원본 YAML(관리자만)."""
     # 파일을 다시 읽어 적용하면 판본도 바로 — 적용만 하고 기록이 늦으면 그 사이 되돌린 변경이 흔적 없이 지나간다(검토에서 재현)
     await _record_versions()
     # 조회 범위가 있으면 보이는 (규칙, 대상)의 알림만 센다 (B-27)
@@ -188,6 +192,13 @@ async def alert_config(since: str = "24h", user: User = Depends(require_user)):
     # 규칙별 90일 품질 (B-44): 발생·오탐률·평균 해결 시간 — 모든 알림을 센 숫자라 조회 범위가 없는 사용자에게만
     quality = await repository.alert_rule_quality(datetime.now(UTC) - QUALITY_WINDOW) if user.scopes is None else {}
     state = await health.current()
+
+    def shown(names: tuple[str, ...]) -> list[str]:
+        """규칙·경로에 적힌 PC 이름 — 조회 범위가 있으면 범위 밖은 수만(빈 목록은 화면에서 '모든 PC' 라 그냥 빼지 않는다).
+        규칙 관리 권한이 있으면 그대로: 원본 YAML 도 보고, 편집기가 이 목록을 그대로 저장해 빼면 그 서버가 감시에서 빠진다."""
+        mine = [n for n in names if user.can("alerts.manage") or scopes_allow(user.scopes, None, n)]
+        return mine if len(mine) == len(names) else [*mine, f"범위 밖 PC {len(names) - len(mine)}대"]
+
     rules = []
     for r in engine.config.rules:
         recent = stats["by_rule"].get(r.name, {})
@@ -197,7 +208,7 @@ async def alert_config(since: str = "24h", user: User = Depends(require_user)):
             "name": r.name, "kind": r.kind, "enabled": r.enabled, "severity": r.severity,
             "description": r.description, "notify": list(r.notify), "match": r.match,
             "window_sec": _seconds(r.window), "threshold": r.threshold, "group_by": r.group_by,
-            "cooldown_sec": _seconds(r.cooldown), "silent_for_sec": _seconds(r.silent_for), "hosts": list(r.hosts),
+            "cooldown_sec": _seconds(r.cooldown), "silent_for_sec": _seconds(r.silent_for), "hosts": shown(r.hosts),
             "fired": recent.get("n", 0), "last_fired_at": stats["last_fired"].get(r.name),
             "unknown_notify": [n for n in r.notify if n not in known],
             "tags": list(r.tags), "sid": r.sid, "group": r.group,
@@ -206,7 +217,7 @@ async def alert_config(since: str = "24h", user: User = Depends(require_user)):
             "fields": list(r.terms_fields), "history_sec": _seconds(r.history), "learn_sec": _seconds(r.learn),
             "max_terms": r.max_terms, "burst": r.burst,
             # 상관 알림 (B-67 2단계): 기준·볼 개체, 그리고 모든 규칙의 태그에서 읽은 전술(상관 알림에 드는지)·전술을 모르는 MITRE 태그
-            "min_tactics": r.min_tactics, "entities": list(r.entities), "hub_hosts": list(r.hub_hosts),
+            "min_tactics": r.min_tactics, "entities": list(r.entities), "hub_hosts": shown(r.hub_hosts),
             "tactics": [tactics.label(t) for t in tactics.of_tags(r.tags)], "unknown_tactic_tags": tactics.unknown_tags(r.tags),
             "resolve": r.resolve, "channels": list(r.channels), "coverage": coverage.public(data.get(r.name)),
             "mode": r.mode, "quality": quality.get(r.name),
@@ -226,23 +237,27 @@ async def alert_config(since: str = "24h", user: User = Depends(require_user)):
                 "queued": q.get("queued", 0), "next_at": q.get("next_at")}
 
     notifiers = [
-        {"name": name, "type": n.type, "target": n.target(), "error": None, "used_by": used.get(name, []),
-         "health": target_health(name, None)}
+        public_target(user, {"name": name, "type": n.type, "target": n.target(), "error": None, "used_by": used.get(name, []),
+                             "health": target_health(name, None)}, len(getattr(n, "to", ())))
         for name, n in sorted(loaded.items())
     ] + [
-        {"name": name, "type": "-", "target": "", "error": err, "used_by": used.get(name, []), "health": target_health(name, err)}
+        public_target(user, {"name": name, "type": "-", "target": "", "error": err, "used_by": used.get(name, []),
+                             "health": target_health(name, err)}, 0)
         for name, err in sorted(load_errors.items())
     ]
+    engine_status = engine.status()
+    if not sees_targets(user):
+        engine_status["last_error"] = engine_status["last_error"] and HIDDEN_ERROR
     path = engine.path
     return {
-        **engine.status(),
-        "health": {"status": state["status"], "problems": state["problems"], "checked_at": state["checked_at"]},
+        **engine_status,
+        "health": {"status": state["status"], "problems": scrub_problems(user, state["problems"]), "checked_at": state["checked_at"]},
         "silences_active": sum(silence_visible(user, r) for r in await repository.active_silence_refs(datetime.now(UTC))),
         "rules": rules,
         "notifiers": notifiers,
         # 받는 곳 경로 (B-26) — 규칙 관리 탭에 요약 (고치는 것은 YAML 편집)
         "routes": [{"name": r.name, "notify": list(r.notify), "groups": list(r.groups), "tags": list(r.tags),
-                    "severities": list(r.severities), "rules": list(r.rules), "hosts": list(r.hosts),
+                    "severities": list(r.severities), "rules": list(r.rules), "hosts": shown(r.hosts),
                     "continue": r.continue_, "replace": r.replace} for r in engine.config.routes],
         # 에스컬레이션 정책 (B-43) — 규칙 관리 탭에 요약 (고치는 것은 YAML 편집)
         "escalations": [{"name": p.name, "severities": list(p.severities), "rules": list(p.rules),
@@ -330,10 +345,17 @@ def _current_text() -> str:
 
 
 @router.put("/api/alerts/config")
-async def save_alert_config(request: Request, admin: User = Depends(require_permission("alerts.manage"))):
-    """본문 = YAML 텍스트(고급 편집). 검증에 실패하면 422 와 오류 내용을 돌려주고 파일은 바꾸지 않는다."""
+async def save_alert_config(request: Request, confirm_empty: bool = False,
+                            admin: User = Depends(require_permission("alerts.manage"))):
+    """본문 = YAML 텍스트(고급 편집). 검증에 실패하면 422 와 오류 내용을 돌려주고 파일은 바꾸지 않는다.
+    규칙이 있는데 0개로 만드는 저장(빈 본문·주석만·'rules:' 만도 맞는 YAML 이다)은 confirm_empty=1 일 때만 — 스크립트 오류나
+    편집 칸을 비운 채 누른 저장 한 번에 탐지가 모두 멈추지 않게."""
     text = (await request.body()).decode("utf-8", errors="replace")
     config = await _validate(text)
+    engine.reload()   # 서버에서 고친 파일의 규칙 수로 견준다
+    if not config.rules and engine.config.rules and not confirm_empty:
+        raise HTTPException(422, f"저장하면 알림 규칙 {len(engine.config.rules)}개가 모두 없어져 탐지가 멈춥니다. 정말 비우려면 확인이 필요합니다",
+                            headers={"X-WLM-Reason": "confirm_empty"})
     await _store(text, admin, request, "alerts.config.save", {"rules": len(config.rules)})
     return {"ok": True, "rules": len(config.rules)}
 
@@ -561,7 +583,8 @@ async def preview_rule(body: PreviewBody, request: Request, admin: User = Depend
     now = datetime.now(UTC)
     if rule.kind == "agent_silent":
         rows = await repository.silent_agents(now - rule.silent_for, rule.hosts)
-        return {"kind": rule.kind, "silent": [{"host": r["host"], "last_seen": r["last_seen"]} for r in rows]}
+        return {"kind": rule.kind, "silent": [{"host": r["host"], "last_seen": r["last_seen"]} for r in rows
+                                              if scopes_allow(admin.scopes, None, r["host"])]}
     if rule.kind == "stream_silent":
         wanted = {c.casefold() for c in rule.channels}
         rows = [r for r in await repository.silent_streams(now, list(rule.hosts) or None)

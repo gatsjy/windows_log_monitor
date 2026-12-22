@@ -652,15 +652,19 @@ export async function mount(root, params, sub) {
         <span class="muted" style="font-size:12.5px">오류가 있으면 저장되지 않습니다.</span></div>
       <div data-msg></div>`;
     const msg = body.querySelector('[data-msg]');
-    body.querySelector('[data-save]').addEventListener('click', async () => {
+    const save = async (confirmed) => {
       try {
-        const res = await api.send('PUT', '/api/alerts/config', body.querySelector('[data-yaml]').value);
+        const res = await api.send('PUT', `/api/alerts/config${confirmed ? '?confirm_empty=1' : ''}`, body.querySelector('[data-yaml]').value);
         msg.innerHTML = html`<div class="hint-box">✓ 저장됨 — 규칙 ${res.rules}개</div>`;
         setTimeout(() => { closeDrawer(); load(); }, 700);
       } catch (err) {
         msg.innerHTML = errorBox(err);
+        // 규칙이 하나도 남지 않는 저장은 서버가 한 번 막는다 — 정말 비우려는 것인지 묻고 다시 보낸다
+        if (!confirmed && err.reason === 'confirm_empty' && await confirmModal({
+          title: '알림 규칙을 모두 없앨까요?', message: err.message, danger: true, confirmText: '모두 없애고 저장', cancelText: '그만두기' })) save(true);
       }
-    });
+    };
+    body.querySelector('[data-save]').addEventListener('click', () => save(false));
   }
 
   // ------------------------------------------------------------ 알림 대상

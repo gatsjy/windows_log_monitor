@@ -96,21 +96,44 @@ def _constant(name: str) -> str:
     return name
 
 
+# Fluent Bit 은 청크(약 2MB) 하나를 요청 하나로 보내고 레코드마다 키 이름이 들어가 많아야 몇만 건이다 — 정상 묶음은 닿지 않는다.
+# 4xx 를 받은 에이전트는 그 청크를 버리므로 이 값을 줄일 때는 실제 설정으로 다시 잰다
+MAX_RECORDS = 100_000
+MAX_CONTAINERS, MAX_VALUES = 400_000, 1_000_000
+
+
+def _too_dense(body: bytes) -> bool:
+    """'[{},{},…]'·'[1.5,1.5,…]' 는 압축하면 몇 KB 인데 해석하는 동안 이벤트 루프(화면·수집·알림)가 몇 초 멈춘다 → 해석하기 전에 센다.
+    로그 글 안의 괄호·쉼표는 세지 않는다 — 세면 괄호가 많은 로그가 든 청크가 413 으로 버려진다."""
+    over = lambda b: b.count(b"{") + b.count(b"[") > MAX_CONTAINERS or b.count(b",") > MAX_VALUES
+    if not over(body):
+        return False
+    body = body.replace(b"\\\\", b"").replace(b'\\"', b"")   # 남은 따옴표는 모두 글의 시작·끝
+    return body.count(b'"') > 2 * MAX_VALUES or over(b"".join(body.split(b'"')[::2]))
+
+
 def _parse_records(body: bytes) -> list[dict]:
+    if _too_dense(body):
+        raise HTTPException(413, "한 요청에 든 JSON 값이 너무 많습니다")
     text = body.decode("utf-8", errors="replace").strip()
     if not text:
         return []
     try:
         data = json.loads(text, parse_constant=_constant)
     except json.JSONDecodeError:
-        try:  # NDJSON (Fluent Bit format: json_lines)
-            data = [json.loads(line, parse_constant=_constant) for line in text.splitlines() if line.strip()]
+        lines = text.strip().split("\n", MAX_RECORDS)   # NDJSON (Fluent Bit format: json_lines) — '1\\n1\\n…' 수백만 줄을 하나씩 해석하지 않게
+        if len(lines) > MAX_RECORDS:
+            raise HTTPException(413, f"한 요청의 레코드가 너무 많습니다 (최대 {MAX_RECORDS}건)") from None
+        try:
+            data = [json.loads(line, parse_constant=_constant) for line in lines if line.strip()]
         except json.JSONDecodeError as exc:
             raise HTTPException(400, f"JSON 형식 오류: {exc.msg}") from exc
     if isinstance(data, dict):
         data = [data]
     if not isinstance(data, list):
         raise HTTPException(400, "JSON 배열 또는 객체를 보내야 합니다")
+    if len(data) > MAX_RECORDS:
+        raise HTTPException(413, f"한 요청의 레코드가 너무 많습니다 (최대 {MAX_RECORDS}건)")
     records = [r for r in data if isinstance(r, dict)]
     # 본문에 서로게이트 이스케이프가 있을 때만 훑는다 (거의 모든 요청은 그냥 지나간다)
     return [_fix_surrogates(r) for r in records] if _SURROGATE_ESCAPE.search(text) else records

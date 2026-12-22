@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .. import accesslog, db, repository
+from ..alerts.visibility import HIDDEN_ERROR, sees_targets
 from ..auth.deps import client_ip, require_permission
 from ..auth.service import User
 from ..config import display_zone
@@ -35,14 +36,22 @@ async def _report(report_id: int) -> dict:
     return row
 
 
+def _scrub(user: User, row: dict) -> dict:
+    """전송 오류 문구에는 서버·메일 주소가 든다 — 관리 권한이 없으면 실패했다는 사실만."""
+    if not sees_targets(user):
+        row["deliveries"] = [{**d, "error": d.get("error") and HIDDEN_ERROR} for d in row["deliveries"]]
+    return row
+
+
 @router.get("/api/reports")
 async def list_reports(limit: int = Query(100, ge=1, le=500), user: User = Depends(report_reader)):
     cfg = await report_config.load()
+    failed = scheduler.scheduler.last_error
     return {
-        "items": await repository.list_reports(limit),
+        "items": [_scrub(user, r) for r in await repository.list_reports(limit)],
         "unreviewed_30d": await repository.count_unreviewed_reports(datetime.now(UTC) - timedelta(days=30)),
         "schedule": cfg, "tz": display_zone().key,
-        "scheduler": {"last_run_at": scheduler.scheduler.last_run_at, "last_error": scheduler.scheduler.last_error},
+        "scheduler": {"last_run_at": scheduler.scheduler.last_run_at, "last_error": failed if sees_targets(user) else failed and HIDDEN_ERROR},
     }
 
 
@@ -56,7 +65,7 @@ async def _record_view(request: Request, user: User, report_id: int, row: dict, 
 async def get_report(report_id: int, request: Request, user: User = Depends(report_reader)):
     row = await _report(report_id)
     await _record_view(request, user, report_id, row, printed=False)
-    return {**row, "summary": render.summary(row["payload"]), "sha256": scheduler.payload_sha256(row["payload"])}
+    return {**_scrub(user, row), "summary": render.summary(row["payload"]), "sha256": scheduler.payload_sha256(row["payload"])}
 
 
 @router.get("/api/reports/{report_id}/html", response_class=HTMLResponse)

@@ -54,11 +54,17 @@ docker version --format '  Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.
 docker buildx version >/dev/null || { echo "docker buildx 가 필요합니다" >&2; exit 1; }
 # compose 파일에 적힌 외부 이미지 (db, collector) — compose 를 바꾸면 자동으로 따라온다
 EXT_IMAGES=$(docker compose -f docker-compose.yml --profile syslog config --images | grep -v '^log-monitor-api' | sort -u)
+# API 이미지의 기반 — 어느 판이 들어갔는지 IMAGES.txt 에 적으려고 따로도 받는다
+BASE_IMAGES=$(tr -d '\r' < server/Dockerfile | sed -n 's/^FROM \([^ ]*:[^ ]*\).*/\1/p' | sort -u)
 echo "  버전 ${VERSION}, 대상 ${PLATFORM}"
 echo "  이미지: ${API_IMAGE} $(echo "$EXT_IMAGES" | tr '\n' ' ')"
 
 step "API 이미지 빌드 (${PLATFORM})"
-docker buildx build --platform "$PLATFORM" -f server/Dockerfile --target runtime -t "$API_IMAGE" --load .
+for image in $BASE_IMAGES; do
+  docker pull --quiet --platform "$PLATFORM" "$image"
+done
+# --pull --no-cache: 이 PC 에 남은 옛 기반 이미지·pip 층을 다시 쓰면 '새로 빌드했는데' 보안 수정이 빠진다(0.9.1 이 2주 지난 기반으로 나갔다)
+docker buildx build --pull --no-cache --platform "$PLATFORM" -f server/Dockerfile --target runtime -t "$API_IMAGE" --load .
 
 step "외부 이미지 내려받기 (${PLATFORM})"
 for image in $EXT_IMAGES; do
@@ -152,10 +158,20 @@ docker save --platform "$PLATFORM" "$API_IMAGE" $EXT_IMAGES | gzip -6 > "$STAGE/
   for image in "$API_IMAGE" $EXT_IMAGES; do
     echo "${image} $(docker image inspect --format '{{.Id}}' "$image")"
   done
+  # postgres:17-alpine 같은 태그는 그대로여도 안의 판은 바뀐다 — 폐쇄망에서 패치 수준을 보이고 견줄 수 있게 판 번호와 받은 원본의 다이제스트를 적는다
+  # (install.sh 가 이 파일을 화면에 보여 주므로 설치 기록에도 남는다)
+  for image in "$API_IMAGE" $EXT_IMAGES; do
+    docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" | grep -E '^(PG|FLUENT_BIT|PYTHON)_VERSION=' || true
+  done
+  for image in $BASE_IMAGES $EXT_IMAGES; do
+    docker image inspect --format "{{range .RepoDigests}}{{println \"digest $image\" .}}{{end}}" "$image" | grep . || true
+  done
 } > "$STAGE/images/IMAGES.txt"
-# 이미지에 들어간 파이썬 패키지 버전 (requirements.txt 는 범위만 적혀 있어 빌드 시점마다 다를 수 있다 → 반입 기록용)
+# 이미지에 들어간 파이썬·Debian 패키지 버전 (requirements.txt 는 범위만, Debian 은 빌드한 날의 보안 수정까지 → 빌드마다 다를 수 있다, 반입 기록용)
 docker run --rm --platform "$PLATFORM" --entrypoint pip "$API_IMAGE" freeze --all > "$STAGE/images/PACKAGES.txt"
 echo "  파이썬 패키지 $(wc -l < "$STAGE/images/PACKAGES.txt" | tr -d ' ')개 → images/PACKAGES.txt"
+docker run --rm --platform "$PLATFORM" --entrypoint dpkg-query "$API_IMAGE" -W > "$STAGE/images/OS-PACKAGES.txt"
+echo "  Debian 패키지 $(wc -l < "$STAGE/images/OS-PACKAGES.txt" | tr -d ' ')개 → images/OS-PACKAGES.txt"
 
 step "체크섬"
 (cd "$STAGE" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | sed 's|^\./||' | while read -r f; do sha256 "$f"; done > SHA256SUMS)

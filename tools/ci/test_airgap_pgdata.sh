@@ -34,7 +34,7 @@ case "$1 $2" in
   "compose version") if [ "${3:-}" = --short ]; then echo "2.33.0"; else echo "Docker Compose version v2.33.0"; fi ;;
   "compose -f")
     # docker compose -f docker-compose.yml config
-    printf 'name: log-monitor\nservices:\n  db:\n    image: postgres:17-alpine\nnetworks:\n  default:\n    name: log-monitor_default\nvolumes:\n  pgdata:\n    name: log-monitor_pgdata\nx-logging:\n  driver: json-file\n' ;;
+    printf 'name: log-monitor\nservices:\n  db:\n    image: postgres:17-alpine\nnetworks:\n  default:\n    name: log-monitor_default\nvolumes:\n  collector-buffer:\n    name: log-monitor_collector-buffer\n  pgdata:\n    name: log-monitor_pgdata\nx-logging:\n  driver: json-file\n' ;;
   "info "*|"info") exit 0 ;;
   "version --format") echo "27.5.1" ;;
   *) echo "fake docker: $*" >&2; exit 1 ;;

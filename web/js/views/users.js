@@ -129,7 +129,7 @@ export async function mount(root, params, sub) {
   async function renderPolicy() {
     const me = currentUser();
     root.querySelector('[data-policy]').innerHTML = html`
-      <li>비밀번호: 영문 대·소문자, 숫자, 특수문자 중 3종 이상이면 8자 이상, 2종이면 10자 이상 · 아이디 포함 금지</li>
+      <li>비밀번호: 영문 대·소문자, 숫자, 특수문자 중 3종 이상이면 8자 이상, 2종이면 10자 이상 · 아이디 포함·흔한 비밀번호(password1!, qwer1234! 등) 금지</li>
       <li>비밀번호 변경 주기: ${me.password_max_age_days ? `${me.password_max_age_days}일` : '사용 안 함'} · 임시 비밀번호는 첫 로그인 때 변경</li>
       <li>로그인 연속 실패 시 계정 잠금 (기본 5회 / 10분, 인증 코드 실패도 셈) · ${me.session_idle_min}분 동안 조작이 없으면 자동 로그아웃</li>
       <li>2단계 인증(인증 앱 6자리): 관리자와 관리 권한 그룹은 필수(WLM_MFA_REQUIRED) · 휴대폰 분실은 '2단계 초기화' 또는 서버에서 <code>python -m app.cli reset-mfa</code></li>

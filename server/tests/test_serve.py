@@ -48,6 +48,8 @@ def test_uvicorn_kwargs(monkeypatch):
     tls_ingest = serve.uvicorn_kwargs(s, specs["ingest-tls"])
     assert tls_ingest["timeout_keep_alive"] == 75 and tls_ingest["lifespan"] == "off" and "ssl_keyfile" in tls_ingest
     assert "ssl_certfile" not in serve.uvicorn_kwargs(s, specs["ingest"])
+    # 모든 리스너가 'Server: uvicorn' 을 보내지 않는다 (로그인 전에 서버 종류를 알리지 않게)
+    assert all(serve.uvicorn_kwargs(s, spec)["server_header"] is False for spec in specs.values())
     # 프록시 헤더: 적어 둔 프록시만. 비우면 끔 — .env 로 들어온 FORWARDED_ALLOW_IPS='*' 가 신뢰 범위를 바꾸지 못한다
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "*")
     plain = serve.uvicorn_kwargs(s, specs["ingest"])
