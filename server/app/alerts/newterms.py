@@ -258,8 +258,8 @@ async def evaluate(engine: Any, rule: Rule, now: datetime, run: Any = None) -> l
     if not backfilling and not current["fit_pending"]:
         fired = await _fire(engine, rule, ns, base, saved, exceptions, now)
     if over:
-        raise CappedError(f"값 조합 상한(max_terms {rule.max_terms:,}개)에 닿아 새 값을 두지 못하고 있습니다(지금까지 {over:,}번) — "
-                          "그 값들은 알리지 않습니다. 조건을 좁히거나 max_terms 를 늘리세요")
+        raise CappedError(f"값 조합 상한(max_terms {rule.max_terms:,}개)에 도달해 새 값을 알리지 않습니다 (누적 {over:,}회). "
+                          "조건을 좁히거나 max_terms 를 늘리세요")
     return fired
 
 

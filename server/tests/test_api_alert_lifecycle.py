@@ -107,7 +107,7 @@ def test_resolved_alert_recurs_only_with_new_events(client):
     assert payload["since_previous"] == 4   # 앞 알림 뒤 3건 + 해결 뒤 1건
     from app.alerts.message import AlertMessage
 
-    assert f"해결된 알림(#{first['id']}) 뒤 새로 발생" in AlertMessage.from_dict(payload).text()
+    assert f"알림 #{first['id']} 해결 후 다시 발생" in AlertMessage.from_dict(payload).text()
     # 앞 알림은 더 이상 가장 최근이 아니다 — 뒤 이벤트 수는 새 알림이 센다
     assert _payload(client, first["id"])["followup"] is None
 
@@ -126,7 +126,7 @@ def test_delayed_events_are_marked(client):
     _ingest(client, _event("H2", ago=timedelta(hours=5)), _event("H2", ago=timedelta(hours=4)))
     [alert_id] = [a for a in _evaluate(client)]
     message = AlertMessage.from_dict(_payload(client, alert_id)["payload"])
-    assert message.delayed_line().startswith("지연 수신분 포함 — 발생 시각")
-    assert "지연 수신분 포함" in message.text() and "지연 수신분 포함" in message.html()
+    assert message.delayed_line().startswith("지연 수신된 로그 포함: 발생 시각")
+    assert "지연 수신된 로그 포함" in message.text() and "지연 수신된 로그 포함" in message.html()
     on_time = AlertMessage.from_dict({**message.to_dict(), "first_event_at": message.fired_at.isoformat()})
     assert on_time.delayed_line() == ""

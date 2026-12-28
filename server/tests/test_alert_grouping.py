@@ -34,7 +34,7 @@ def test_group_message_counts_targets_and_lists_them():
     assert "같은 규칙의 알림 37건" in g.summary()
     lines = g.detail.split("\n")
     assert lines[0].startswith("- PC-000 · 1건 · ") and lines[0].endswith("#100")
-    assert lines[GROUP_LIST_MAX] == "… 외 17건 — 전체는 알림 화면에서"
+    assert lines[GROUP_LIST_MAX] == "… 외 17건 (전체 목록은 알림 화면에서 확인)"
     assert "/#/alerts?since=7d&rule=" in g.link
     assert g.fired_text().count("~") == 1 and "grouped" in g.to_dict()
     assert "grouped" not in _msg(1).to_dict()           # 저장되는 알림 payload 는 예전과 같다
@@ -42,14 +42,14 @@ def test_group_message_counts_targets_and_lists_them():
 
 def test_group_message_kinds():
     resolved = AlertMessage.group([_msg(i, event_action="resolve", resolved_at=NOW + timedelta(hours=1)) for i in range(3)])
-    assert resolved.title().startswith("[해소] [오류]") and "자동으로 해결됐습니다" in resolved.summary()
+    assert resolved.title().startswith("[해소] [오류]") and "자동으로 해결했습니다" in resolved.summary()
     assert "1건" not in resolved.detail                     # 해소 통지에는 건수를 다시 보이지 않는다
     silent = AlertMessage.group([_msg(i, kind="agent_silent", group_by="none", window_sec=900) for i in range(4)])
     assert silent.summary().startswith("4대에서 15분 이상") and "· 4대 (" in silent.title()
     users = AlertMessage.group([_msg(i, group_by="user", group_key=f"user{i}") for i in range(2)])
     assert "· 2건 (user0, user1)" in users.title()
     esc = AlertMessage.group([_msg(i, escalation="15분 동안 아무도 확인하지 않음") for i in range(2)])
-    assert esc.title().startswith("[다시 알림 — 15분 동안 아무도 확인하지 않음]") and esc.summary().startswith("15분 동안")
+    assert esc.title().startswith("[다시 알림: 15분 동안 아무도 확인하지 않음]") and esc.summary().startswith("15분 동안")
     # 가장 심각한 알림이 바탕 (같은 규칙이어도 내장 알림은 심각도가 다를 수 있다)
     assert AlertMessage.group([_msg(0, severity="warning"), _msg(1, severity="critical")]).severity == "critical"
 

@@ -1,11 +1,15 @@
-// 의존성 없는 SVG 차트. 규칙: 얇은 막대(최대 24px), 위쪽만 둥근 4px 끝, 막대 사이 2px 여백,
-// 흐린 1px 격자선, 마우스를 올리면 툴팁. 색은 CSS 변수(var(--...))로만 받는다.
+// 의존성 없는 SVG 차트. 규칙: 가는 막대(최대 24px, 모서리는 각지게), 막대·조각 사이는 바탕색 틈,
+// 흐린 1px 격자선 + 진한 기준선, 마우스를 올리면 툴팁. 색은 CSS 변수(var(--...))로만 받는다.
 // 색·높이는 대시보드 JSON 에서 그대로 온다(누가 언제 저장했는지 모르는 옛 파일도) — 그래서 SVG 조각도 모두 html`` 로 만든다.
 import { fmtCompact, fmtNum, html, fmtTime, raw } from './util.js';
 import * as tooltip from './tooltip.js';
 import { categoryLabel, levelColor, levelLabel, sourceLabel } from './levels.js';
 
-const GAP = 2;
+const GAP = 2;    // 막대 사이
+const SEAM = 1;   // 쌓은 조각 사이
+
+/** 왼쪽 눈금이 차지하는 폭 (11px 글자, 한글은 한 칸이 넓다) — 가장 긴 눈금이 카드 제목과 같은 선에서 시작하게 */
+export const axisWidth = (labels) => Math.ceil(Math.max(0, ...labels.map((t) => [...String(t)].reduce((w, c) => w + (c > '\u00ff' ? 11 : /[.,]/.test(c) ? 3.2 : 6.9), 0)))) + 8;
 
 // ---------------------------------------------------------------- 색/라벨
 const CHANNEL_COLORS = {
@@ -76,17 +80,12 @@ function niceScale(max, ticks = 4) {
   return { step, top: Math.ceil(Math.max(max, 1) / step) * step };
 }
 
-function roundTopPath(x, y, w, h, r) {
-  r = Math.max(0, Math.min(r, w / 2, h));
-  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
-}
-
-function tickLabel(date, intervalSec, spanSec) {
+export function tickLabel(date, intervalSec, spanSec) {
   const d = new Date(date);
   const p = (n) => String(n).padStart(2, '0');
   if (intervalSec >= 86400) return `${d.getMonth() + 1}/${d.getDate()}`;
   if (spanSec > 36 * 3600) return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${p(d.getHours())}:${p(d.getMinutes())}${intervalSec < 60 ? `:${p(d.getSeconds())}` : ''}`;
 }
 
 // ------------------------------------------------------------- 누적 막대
@@ -94,7 +93,7 @@ function tickLabel(date, intervalSec, spanSec) {
  * 시간대별 누적 막대.
  * @param {HTMLElement} el
  * @param {{buckets:string[], intervalSec:number, series:{key,label,color,values:number[]}[],
- *          height?:number, onSelect?:(range:{since:string,until:string})=>void}} opt
+ *          height?:number, ticks?:number, onSelect?:(range:{since:string,until:string})=>void}} opt
  *   series 순서 = 아래에서 위로 쌓는 순서
  */
 export function columnChart(el, opt) {
@@ -102,19 +101,21 @@ export function columnChart(el, opt) {
   const height = Number(opt.height) || 200;   // 옛 대시보드 JSON 의 글자 높이도 숫자로 — 글자 그대로면 svg height="…" 에서 태그로 새어 나왔다(재현)
   if (!buckets.length || !series.some((s) => s.values.some((v) => v > 0))) {
     el._ro?.disconnect();
-    el.innerHTML = '<div class="empty">이 기간에 데이터가 없습니다</div>';
+    el.innerHTML = '<div class="empty">이 기간에 데이터가 없습니다.</div>';
     return;
   }
   el.classList.add('chart-wrap');
   const spanSec = buckets.length * intervalSec;
 
   observeWidth(el, (width) => {
-    const M = { top: 10, right: 4, bottom: 24, left: 42 };
-    const pw = width - M.left - M.right;
-    const ph = height - M.top - M.bottom;
     const n = buckets.length;
     const totals = buckets.map((_, i) => series.reduce((a, s) => a + (s.values[i] || 0), 0));
-    const { step, top } = niceScale(Math.max(...totals));
+    const { step, top } = niceScale(Math.max(...totals), opt.ticks);
+    const labels = [];
+    for (let v = 0; v <= top + 1e-9; v += step) labels.push(fmtCompact(v));
+    const M = { top: 10, right: 0, bottom: 24, left: axisWidth(labels) };
+    const pw = width - M.left - M.right;
+    const ph = height - M.top - M.bottom;
     const y = (v) => M.top + ph - (v / top) * ph;
     const band = pw / n;
     const barW = Math.max(1, Math.min(24, band - GAP));
@@ -135,12 +136,10 @@ export function columnChart(el, opt) {
       visible.forEach((se, j) => {
         const h = (se.values[i] / top) * ph;
         const segTop = base - h;
-        const bottom = base - (j > 0 ? GAP : 0);
+        const bottom = base - (j > 0 ? SEAM : 0);
         const segH = bottom - segTop;
         if (segH >= 0.5) {
-          s += j === visible.length - 1
-            ? html`<path d="${roundTopPath(x, segTop, barW, segH, 4)}" fill="${se.color}"/>`
-            : html`<rect x="${x}" y="${segTop}" width="${barW}" height="${segH}" fill="${se.color}"/>`;
+          s += html`<rect class="bar" x="${x}" y="${segTop}" width="${barW}" height="${segH}" fill="${se.color}"/>`;
         }
         base = segTop;
       });
@@ -171,7 +170,7 @@ export function columnChart(el, opt) {
         <div class="tt-title">${fmtTime(start, { seconds: false })} – ${fmtTime(end, { seconds: false, date: false })}</div>
         ${rows.map((se) => html`<div class="tt-row"><span class="sw" style="background:${se.color}"></span>${se.label}<span class="v">${fmtNum(se.values[i])}</span></div>`)}
         <div class="tt-row tt-total">합계<span class="v">${fmtNum(totals[i])}</span></div>
-        ${onSelect ? html`<div class="muted" style="margin-top:4px">클릭하면 이 구간만, 끌면 여러 구간을 검색</div>` : ''}
+        ${onSelect ? html`<div class="muted" style="margin-top:4px">클릭하여 이 시간대 검색</div>` : ''}
       `, ev.clientX, ev.clientY);
     });
     svg.addEventListener('mouseleave', () => { hoverBand.setAttribute('visibility', 'hidden'); tooltip.hide(); });
@@ -232,7 +231,7 @@ export function legend(items) {
  */
 export function barList(el, rows, onClick) {
   if (!rows.length) {
-    el.innerHTML = '<div class="empty">데이터가 없습니다</div>';
+    el.innerHTML = '<div class="empty">데이터가 없습니다.</div>';
     return;
   }
   const max = Math.max(...rows.map((r) => r.value), 1);
@@ -251,16 +250,14 @@ export function barList(el, rows, onClick) {
   }
 }
 
-// --------------------------------------------------------------- 스파크라인
-export function sparkline(values, color = 'var(--s1)') {
+// --------------------------------------------------------------- 숫자 카드의 작은 막대
+/** 구간마다 막대 하나 — 건수라서 이어진 선이 아니라 큰 차트와 같은 막대로. 0 인 구간은 바닥선만 남는다 */
+export function sparkline(values, color = 'var(--data)') {
   if (!values?.length) return '';
   const max = Math.max(...values, 1);
-  const n = values.length;
-  const pts = values.map((v, i) => [n === 1 ? 50 : (i / (n - 1)) * 100, 30 - (v / max) * 27 - 1.5]);
-  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`).join('');
-  const area = `${line}L100,30L0,30Z`;
-  return html`<svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
-    <path d="${area}" fill="${color}" opacity="0.10"/>
-    <path d="${line}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-  </svg>`;
+  const step = 100 / values.length;
+  return html`<svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+    <rect x="0" y="31" width="100" height="1" fill="var(--border)"/>
+    ${values.map((v, i) => (v > 0 ? html`<rect x="${(i * step).toFixed(2)}" y="${(31 - Math.max(1.5, (v / max) * 30)).toFixed(2)}"
+      width="${(step * 0.78).toFixed(2)}" height="${Math.max(1.5, (v / max) * 30).toFixed(2)}" fill="${color}"/>` : ''))}</svg>`;
 }

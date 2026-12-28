@@ -189,7 +189,7 @@ def test_a_burst_of_concurrent_guesses_is_still_capped(ctx):
                                           for _ in range(25)])
 
     responses = c.portal.call(burst)
-    checked = [r for r in responses if r.status_code == 400 or (r.status_code == 423 and "회 틀려" in r.text)]
+    checked = [r for r in responses if r.status_code == 400 or (r.status_code == 423 and "회 입력 오류" in r.text)]
     assert len(checked) <= 5 and sql("SELECT locked_until IS NOT NULL FROM users WHERE username = 'admin'") == [(True,)]
     sql("UPDATE users SET locked_until = NULL, failed_count = 0 WHERE username = 'admin'")
     service._ip_failures.clear()

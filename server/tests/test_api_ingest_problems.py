@@ -278,8 +278,8 @@ def test_report_points_at_rejections_and_quarantine(client):
     rejected = {r["status"]: (r["n"], r["ips"]) for r in payload["ingest"]["rejected"]}
     assert payload["ingest"]["quarantined"] == 3 and rejected[400] == (1, 1) and rejected[401] == (7, 2) and rejected[499] == (1, 1)
     texts = [a["text"] for a in payload["attention"]]
-    assert "저장하지 못해 격리한 수집 레코드 3건 — 수집 PC 화면에서 확인하세요" in texts
-    assert "API 키가 틀리거나 없어 거절된 수집 요청 7건 (보낸 곳 2곳) — 키를 바꾼 뒤 옛 설치 묶음으로 보내는 PC" in texts
+    assert "저장하지 못해 격리한 수집 레코드 3건. 수집 PC 화면에서 확인하세요" in texts
+    assert "API 키 오류로 거절된 수집 요청 7건 (보낸 곳 2곳). 변경 전 API 키를 쓰는 PC가 있는지 확인하세요" in texts
     assert not [t for t in texts if t.startswith("499")]   # 보내는 쪽이 끊은 것은 점검 필요가 아니다
     assert "수집 거절·격리" in render.html(payload)
 

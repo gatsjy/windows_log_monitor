@@ -4,11 +4,12 @@
 import * as api from '../api.js';
 import { can } from '../auth.js';
 import { closeDrawer, openDrawer } from '../drawer.js';
-import { confirmModal, errorBox, fmtRelative, fmtTime, html, toast } from '../util.js';
+import { icon } from '../icons.js';
+import { confirmModal, errorBox, fmtRelative, fmtTime, html, toast, ts } from '../util.js';
 import { REPORT_TABS, mountInspections } from './inspections.js';
 
 const WEEKDAYS = ['', '월', '화', '수', '목', '금', '토', '일'];
-const DELIVERY = { sent: ['✓', '전송됨', 'sent'], failed: ['!', '실패', 'gave_up'], pending: ['…', '보내는 중', 'skipped'] };
+const DELIVERY = { sent: ['check', '전송됨', 'sent'], failed: ['alert', '실패', 'gave_up'], pending: ['clock', '전송 중', 'skipped'] };
 
 // 받는 곳마다 마지막 결과. 전송 기록은 다시 보낼 때마다 덧붙으므로(첫 발송 결과도 남김) 화면에는 마지막 것만
 function latest(list = []) {
@@ -18,11 +19,11 @@ function latest(list = []) {
 }
 
 function deliveries(list = []) {
-  if (!list.length) return html`<span class="muted">보내지 않음</span>`;
+  if (!list.length) return html`<span class="muted">전송 안 함</span>`;
   return html`${latest(list).map((d) => {
-    const [mark, label, cls] = DELIVERY[d.status] ?? ['?', d.status, ''];
-    const tip = `${label}${d.error ? `: ${d.error}` : ''}${d.tries > 1 ? ` (${d.tries}번 보냄)` : ''}`;
-    return html`<span class="dlv ${cls}" title="${tip}">${mark} ${d.target}</span>`;
+    const [mark, label, cls] = DELIVERY[d.status] ?? ['help', d.status, ''];
+    const tip = `${label}${d.error ? `: ${d.error}` : ''}${d.tries > 1 ? ` (${d.tries}회 전송)` : ''}`;
+    return html`<span class="dlv ${cls}" title="${tip}">${icon(mark)}${d.target}</span>`;
   })}`;
 }
 
@@ -35,15 +36,15 @@ export async function mount(root, params, sub) {
   root.innerHTML = html`
     <div class="page-head">
       <div><h1 class="page-title">점검 보고서</h1>
-        <p class="page-sub">정해진 시각에 로그·보안 이벤트·알림 처리·수집 PC·보관·백업 상태를 모아 저장하고 보냅니다. 내용은 고칠 수 없고, 담당자가 점검 확인을 남깁니다 (ISMS 2.9.5).</p></div>
+        <p class="page-sub">저장된 보고서는 수정할 수 없습니다. 담당자의 점검 확인을 기록합니다 (ISMS 2.9.5).</p></div>
       <div class="toolbar">
-        <button class="btn" data-make="daily" title="어제 하루 보고서를 지금 만듭니다 (보내지 않음)">일간 지금 만들기</button>
-        <button class="btn" data-make="weekly" title="지난주 보고서를 지금 만듭니다 (보내지 않음)">주간 지금 만들기</button>
+        <button class="btn" data-make="daily" title="어제 보고서를 만듭니다. 전송하지 않습니다.">일간 지금 만들기</button>
+        <button class="btn" data-make="weekly" title="지난주 보고서를 만듭니다. 전송하지 않습니다.">주간 지금 만들기</button>
         ${can('settings.manage') ? html`<a class="btn ghost" href="#/settings/reports">일정·받는 곳</a>` : ''}
       </div>
     </div>
     ${REPORT_TABS('')}
-    <div data-status style="margin-bottom:14px"></div>
+    <div data-status></div>
     <section class="card"><div class="card-body flush" data-list><div class="skeleton"></div></div></section>`;
 
   let data = null;
@@ -56,7 +57,7 @@ export async function mount(root, params, sub) {
       .filter(Boolean).join(' · ') || '정기 보고서 꺼짐';
     root.querySelector('[data-status]').innerHTML = html`
       <div class="card status-strip">
-        <span class="status ${data.unreviewed_30d ? 'stale' : 'online'}"><span class="dot"></span>${data.unreviewed_30d ? `확인 안 한 보고서 ${data.unreviewed_30d}건 (30일)` : '모든 보고서 확인됨'}</span>
+        <span class="status ${data.unreviewed_30d ? 'stale' : 'online'}"><span class="dot"></span>${data.unreviewed_30d ? `미확인 보고서 ${data.unreviewed_30d}건 (최근 30일)` : '미확인 보고서 없음'}</span>
         <span class="muted">${plan} · ${data.tz} · 받는 곳 ${s.targets.length ? s.targets.join(', ') : '없음 (저장만)'}</span>
       </div>
       ${data.scheduler.last_error ? html`<div class="error-box" style="margin-top:8px">보고서 작업 오류: ${data.scheduler.last_error}</div>` : ''}`;
@@ -65,18 +66,18 @@ export async function mount(root, params, sub) {
   function renderList() {
     const el = root.querySelector('[data-list]');
     if (!data.items.length) {
-      el.innerHTML = html`<div class="empty">아직 보고서가 없습니다. 정해진 시각에 자동으로 만들어지고, '지금 만들기'로 바로 만들 수도 있습니다.</div>`;
+      el.innerHTML = html`<div class="empty">보고서가 없습니다.</div>`;
       return;
     }
     el.innerHTML = html`<div class="table-wrap"><table class="table">
       <thead><tr><th>보고서</th><th>점검 필요</th><th>전송</th><th>점검 확인</th><th>만든 시각</th></tr></thead>
       <tbody>${data.items.map((r) => html`<tr class="clickable ${r.reviewed_at ? 'row-done' : ''}" data-id="${r.id}">
-        <td><b>${r.title ?? `보고서 #${r.id}`}</b>${r.scheduled ? '' : html` <span class="type-tag" title="${r.created_by}">지금 만듦</span>`}</td>
+        <td><b>${r.title ?? `보고서 #${r.id}`}</b>${r.scheduled ? '' : html` <span class="type-tag" title="${r.created_by}">수동</span>`}</td>
         <td class="nowrap">${attentionChip(r.attention)}</td>
         <td class="dlv-cell">${deliveries(r.deliveries)}</td>
         <td class="nowrap">${r.reviewed_at ? html`<span class="ast resolved" title="${r.review_note}">${r.reviewed_by}</span> <span class="muted">${fmtRelative(r.reviewed_at)}</span>`
           : html`<span class="ast open">확인 필요</span>`}</td>
-        <td class="nowrap muted num">${fmtTime(r.created_at, { seconds: false })}</td>
+        <td class="nowrap">${ts(r.created_at, { seconds: false })}</td>
       </tr>`)}</tbody></table></div>`;
     el.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => openReport(tr.dataset.id)));
   }
@@ -118,14 +119,14 @@ export async function mount(root, params, sub) {
         ${r.reviewed_at ? html`<div class="handle-state"><span class="ast resolved">점검 확인</span>
             <span class="muted">${r.reviewed_by} · ${fmtTime(r.reviewed_at)}</span></div>
             ${r.review_note ? html`<div class="tl-text">${r.review_note}</div>` : ''}`
-          : html`<label class="field"><span>점검 확인 — 무엇을 보았고 어떻게 조치했는지 (선택, 남기면 고칠 수 없음)</span>
-              <textarea class="input" rows="3" maxlength="4000" data-note placeholder="예: 로그 삭제 1건은 정기 작업(변경 CR-77)으로 확인. 연락 끊긴 PC 2대는 폐기 예정 장비."></textarea></label>
+          : html`<label class="field"><span>점검 내용과 조치 (선택, 저장 후 수정 불가)</span>
+              <textarea class="input" rows="3" maxlength="4000" data-note placeholder="예: 로그 삭제 1건은 정기 작업(변경 CR-77)으로 확인. 수신이 끊긴 PC 2대는 폐기 예정."></textarea></label>
             <div class="toolbar"><button class="btn primary" data-review>점검 확인 남기기</button><span data-msg></span></div>`}
       </div>
       <div class="toolbar" style="margin:0 0 8px">
         <a class="btn sm" href="/api/reports/${r.id}/html?print=1" target="_blank" rel="noopener">인쇄용으로 열기</a>
         ${sendButton}
-        <span class="muted" style="font-size:12px" title="${r.sha256}">내용 해시 ${r.sha256.slice(0, 12)}… · 전송 ${r.deliveries.length ? '' : '없음'}</span>
+        <span class="muted" style="font-size:var(--fs-12)" title="${r.sha256}">내용 해시 ${r.sha256.slice(0, 12)}… · 전송 ${r.deliveries.length ? '' : '없음'}</span>
         ${r.deliveries.length ? deliveries(r.deliveries) : ''}
       </div>
       <iframe class="report-frame" sandbox="allow-same-origin" title="보고서 내용" src="/api/reports/${r.id}/html"></iframe>`;
@@ -133,7 +134,7 @@ export async function mount(root, params, sub) {
       e.target.disabled = true;
       try {
         await api.send('POST', `/api/reports/${r.id}/review`, { note: body.querySelector('[data-note]').value.trim() });
-        toast('점검 확인을 남겼습니다.', { type: 'success' });
+        toast('점검 확인을 저장했습니다.', { type: 'success' });
         await load();
         openReport(r.id);
       } catch (err) {
@@ -144,11 +145,11 @@ export async function mount(root, params, sub) {
     });
     body.querySelector('[data-send]')?.addEventListener('click', async (e) => {
       const all = e.target.dataset.send === 'all';
-      if (all && !await confirmModal({ title: '모두 다시 보내기', message: '이미 받은 곳에도 이 보고서를 다시 보냅니다.', confirmText: '보내기' })) return;
+      if (all && !await confirmModal({ title: '모두 다시 보내기', message: '이미 받은 곳에도 이 보고서를 다시 보내시겠습니까?', confirmText: '보내기' })) return;
       e.target.disabled = true;
       try {
         const res = await api.send('POST', `/api/reports/${r.id}/send`, { all });
-        toast(res.ok ? '보냈습니다.' : '일부 받는 곳으로 보내지 못했습니다 — 전송 칩에 마우스를 올려 사유를 보세요.', { type: res.ok ? 'success' : 'error' });
+        toast(res.ok ? '전송했습니다.' : '일부 받는 곳에 전송하지 못했습니다. 전송 항목의 툴팁에서 사유를 확인하세요.', { type: res.ok ? 'success' : 'error' });
         await load();
         openReport(r.id);
       } catch (err) {

@@ -60,7 +60,7 @@ async def create_user(body: CreateBody, request: Request, admin: User = Depends(
     except AuthError as exc:
         raise _error(exc) from exc
     if body.role == "admin":   # 관리 권한 부여는 다른 사람에게도 알린다 (B-36)
-        await adminwatch.notify(admin.username, "관리 권한 부여", [f"관리자 계정 '{row['username']}' 을(를) 만들었습니다"])
+        await adminwatch.notify(admin.username, "관리 권한 부여", [f"관리자 계정 '{row['username']}' 을(를) 추가했습니다"])
     # 임시 비밀번호는 이 응답에서 한 번만 보여준다 (저장하지 않음)
     return {"user": row, "temp_password": temp}
 
@@ -76,7 +76,8 @@ async def update_user(user_id: int, body: UpdateBody, request: Request, admin: U
     if before and after and after["role"] == "admin" and after["is_active"] and not (
             before["role"] == "admin" and before["is_active"]):
         await adminwatch.notify(admin.username, "관리 권한 부여",
-                                [f"'{after['username']}' 을(를) 관리자로 {'바꿨' if before['role'] != 'admin' else '다시 켰'}습니다"])
+                                [f"'{after['username']}' 의 역할을 관리자로 변경했습니다" if before["role"] != "admin"
+                                 else f"관리자 계정 '{after['username']}' 을(를) 다시 활성화했습니다"])
     return {"ok": True}
 
 
@@ -222,16 +223,16 @@ async def access_review_csv(review_id: int, request: Request, reason: str | None
         raise HTTPException(exc.status, exc.message) from exc
     await db.audit(admin.username, "access_review.export", r["title"], {"id": review_id, "rows": len(r["users"]), "reason": why},
                    actor_ip=client_ip(request), required=True)
-    rows = [[u["username"], u["display_name"], u["role_label"], "켜짐" if u["is_active"] else "꺼짐", ", ".join(u["groups"]),
+    rows = [[u["username"], u["display_name"], u["role_label"], "활성" if u["is_active"] else "비활성", ", ".join(u["groups"]),
              ", ".join(u["permissions"]), "예" if u["scoped"] else "", "예" if u["mfa"] else "", _local(u["last_used"]),
              review.DECISIONS.get((u["decision"] or {}).get("decision"), ""), (u["decision"] or {}).get("note", ""),
              (u["decision"] or {}).get("author", ""), _local((u["decision"] or {}).get("at")),
-             {True: "켜짐", False: "꺼짐", None: "지움"}[u["now_active"]]] for u in r["users"]]
+             {True: "활성", False: "비활성", None: "삭제됨"}[u["now_active"]]] for u in r["users"]]
     for label, e in (("서명", r["signed"]), ("승인", r["approved"])):
         if e:
             rows.append([f"({label})", e["author"], "", "", "", "", "", "", "", "", e["note"], e["author"], _local(e["at"]), ""])
-    return csv_response(["아이디", "이름", "역할", "검토 때 상태", "그룹", "권한", "조회 범위 있음", "2단계 인증", "마지막 사용",
-                         "결정", "사유", "결정한 사람", "결정 시각", "지금 상태"], rows, f"access-review-{review_id}.csv")
+    return csv_response(["아이디", "이름", "역할", "검토 시점 상태", "그룹", "권한", "조회 범위 제한", "2단계 인증", "마지막 사용",
+                         "결정", "사유", "결정자", "결정 시각", "현재 상태"], rows, f"access-review-{review_id}.csv")
 
 
 def _local(value: Any) -> str:

@@ -91,7 +91,7 @@ def _sample_lines(m: AlertMessage) -> list[str]:
         ident = " ".join(str(x) for x in (s.get("channel"), s.get("event_id")) if x)
         text = " ".join((s.get("message") or "").replace("\r", " ").split("\n", 1)[0].split())
         parts = [when, str(LEVEL_LABELS.get(s.get("level"), s.get("level"))), str(s.get("host") or ""), ident]
-        lines.append(_cut(" · ".join(p for p in parts if p) + f" — {text}", SAMPLE_LINE_MAX))
+        lines.append(_cut(" · ".join(p for p in parts if p) + f": {text}", SAMPLE_LINE_MAX))
     return lines
 
 
@@ -154,7 +154,7 @@ def build_slack(m: AlertMessage) -> dict[str, Any]:
         # 버튼(url)은 앱에 상호작용 설정이 없으면 누를 때 오류 표시가 떠서, 글자 링크로 둔다
         details.append({"type": "context", "elements": [
             {"type": "mrkdwn", "text": f"<{_slack_url(_link(m))}|{LINK_TITLE}>"}]})
-    fallback = _mrkdwn(f"{_title(m)} — {_summary(m)}", 3000)
+    fallback = _mrkdwn(f"{_title(m)}: {_summary(m)}", 3000)
     return {
         "text": fallback,  # 휴대폰 푸시·검색에 쓰이는 대체 문구 (블록이 있으면 화면에는 안 보인다)
         "blocks": [{"type": "header", "text": {"type": "plain_text", "text": _cut(m.title(), 150)}}],
@@ -318,23 +318,23 @@ class WebhookFormat:
 
 
 FORMATS: dict[str, WebhookFormat] = {f.key: f for f in (
-    WebhookFormat("json", "json — 알림 전체 데이터 (사내 시스템 연동)", build_json, groups=False),
-    WebhookFormat("text", "text — {\"text\": \"...\"} (Mattermost·Rocket.Chat 등)", build_text, notice=notice_text),
-    WebhookFormat("slack", "Slack — 수신 웹훅 (색 막대·항목·최근 이벤트)", build_slack,
+    WebhookFormat("json", "json (알림 전체 데이터, 사내 시스템 연동용)", build_json, groups=False),
+    WebhookFormat("text", "text (Mattermost·Rocket.Chat 등)", build_text, notice=notice_text),
+    WebhookFormat("slack", "Slack 수신 웹훅", build_slack,
                   ("hooks.slack.com", "hooks.slack-gov.com"), https_only=True, min_interval_sec=1.0, notice=notice_slack),
-    WebhookFormat("teams", "Microsoft Teams — 워크플로 웹훅 (Adaptive Card)", build_teams,
+    WebhookFormat("teams", "Microsoft Teams 워크플로 웹훅", build_teams,
                   ("environment.api.powerplatform.com",), https_only=True, min_interval_sec=0.3, notice=notice_teams),
-    WebhookFormat("dooray", "두레이 — 메신저 Incoming", build_dooray,
+    WebhookFormat("dooray", "두레이 메신저 Incoming 웹훅", build_dooray,
                   ("hook.dooray.com", "hook.gov-dooray.com", "hook.dooray.co.kr", "hook.gov-dooray.co.kr"),
                   https_only=True, min_interval_sec=1.1, notice=notice_dooray),
-    WebhookFormat("jandi", "잔디 — Incoming 웹훅", build_jandi, ("wh.jandi.com",),
+    WebhookFormat("jandi", "잔디 Incoming 웹훅", build_jandi, ("wh.jandi.com",),
                   {"Accept": "application/vnd.tosslab.jandi-v2+json"}, https_only=True, min_interval_sec=1.0, notice=notice_jandi),
 )}
 
 # 주소로 알 수 있는 '쓰면 안 되는' 웹훅 — 화면에서 경고 (저장은 막지 않는다: 사내 프록시 등 예외가 있을 수 있다)
 URL_WARNINGS = [
-    ("webhook.office.com", "Office 365 커넥터 웹훅은 2026년 5월에 종료되었습니다. Teams 에서 워크플로 웹훅을 새로 만들어 주소를 넣으세요."),
-    ("outlook.office.com", "Office 365 커넥터 웹훅은 2026년 5월에 종료되었습니다. Teams 에서 워크플로 웹훅을 새로 만들어 주소를 넣으세요."),
-    ("logic.azure.com", "옛 워크플로 주소(logic.azure.com)는 2025년 11월 30일부터 동작하지 않습니다. 워크플로 트리거에서 새 주소를 복사하세요."),
-    ("hooks.slack.com/triggers/", "Slack 워크플로 빌더 주소는 지원하지 않습니다. 'Incoming Webhooks' 앱의 주소(hooks.slack.com/services/…)를 쓰세요."),
+    ("webhook.office.com", "Office 365 커넥터 웹훅은 2026년 5월에 종료되었습니다. Teams 워크플로 웹훅 주소를 입력하세요."),
+    ("outlook.office.com", "Office 365 커넥터 웹훅은 2026년 5월에 종료되었습니다. Teams 워크플로 웹훅 주소를 입력하세요."),
+    ("logic.azure.com", "이전 워크플로 주소(logic.azure.com)는 2025년 11월 30일에 종료되었습니다. 워크플로 트리거에서 새 주소를 복사하세요."),
+    ("hooks.slack.com/triggers/", "Slack 워크플로 빌더 주소는 지원하지 않습니다. 'Incoming Webhooks' 앱의 주소(hooks.slack.com/services/…)를 입력하세요."),
 ]

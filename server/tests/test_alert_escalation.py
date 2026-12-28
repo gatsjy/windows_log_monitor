@@ -39,7 +39,7 @@ def test_policy_parsed_and_targets_counted_as_used():
 
 
 @pytest.mark.parametrize(("old", "new", "error"), [
-    ("after: 15m\n        notify: [당직]", "after: 1h\n        unless: resolved\n        notify: [당직]", "겹칩니다"),
+    ("after: 15m\n        notify: [당직]", "after: 1h\n        unless: resolved\n        notify: [당직]", "중복됩니다"),
     ("after: 15m", "after: 8d", "7일"),
     ("unless: resolved", "unless: read", "unless"),
     ("notify: [당직]\n      - after: 1h", "notify: []\n      - after: 1h", "받는 곳"),
@@ -79,8 +79,8 @@ def test_stale_at_send_time():
     """넣을 때가 아니라 보낼 때 본다 — 그 사이 누가 확인·해결했으면 다시 알리지 않는다."""
     job, reader = {"action": "escalate:900:acked", "alert_status": "open"}, _Reader()
     assert _stale(job, reader) is None
-    assert _stale({**job, "alert_status": "acked"}, reader) == "다시 알리기 전에 확인됨"
-    assert _stale({**job, "alert_status": "resolved"}, reader) == "다시 알리기 전에 해결됨"
+    assert _stale({**job, "alert_status": "acked"}, reader) == "다시 알림 전에 확인됨"
+    assert _stale({**job, "alert_status": "resolved"}, reader) == "다시 알림 전에 해결됨"
     assert _stale({"action": "escalate:3600:resolved", "alert_status": "acked"}, reader) is None   # 해결 전까지는 보냄
 
 
@@ -103,8 +103,8 @@ def test_message_says_why_it_comes_again():
     m = AlertMessage(rule="보안 감사 로그 삭제", severity="critical", kind="count", group_by="host", group_key="DC-01",
                      event_count=1, threshold=1, window_sec=300, fired_at=datetime.now(UTC))
     m.escalation = escalation_from_action("escalate:900:acked")
-    assert m.title() == "[다시 알림 — 15분 동안 아무도 확인하지 않음] [심각] 보안 감사 로그 삭제 · DC-01"
-    assert m.summary().startswith("15분 동안 아무도 확인하지 않음 — 담당자가 확인하세요.")
+    assert m.title() == "[다시 알림: 15분 동안 아무도 확인하지 않음] [심각] 보안 감사 로그 삭제 · DC-01"
+    assert m.summary().startswith("15분 동안 아무도 확인하지 않음. 담당자가 확인하세요.")
     m.escalation = ""
     assert "escalation" not in m.to_dict()        # 보통 알림의 본문(웹훅 json·저장 payload)은 예전과 같다
     assert escalation_from_action("trigger") is None and escalation_from_action("escalate:x:acked") is None

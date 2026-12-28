@@ -15,7 +15,7 @@ from ..auth.service import User
 from .builtin import ADMIN_RULE, BUILTIN_RULES, TARGET_DOWN_RULE
 from .engine import engine
 
-HIDDEN_ERROR = "자세한 내용은 알림 규칙 관리·환경설정 권한이 있는 사람에게만 보입니다"
+HIDDEN_ERROR = "상세 내용은 알림 규칙 관리 또는 환경설정 권한이 있는 사용자에게만 표시됩니다"
 
 
 def sees_targets(user: User) -> bool:
@@ -51,7 +51,7 @@ def public_target(user: User, target: dict[str, Any], recipients: int) -> dict[s
         return target
     health = target["health"]
     return {**target, "target": f"수신자 {recipients}명" if target["type"] == "email" else "",
-            "error": target["error"] and f"지금 보낼 수 없습니다. {HIDDEN_ERROR}",
+            "error": target["error"] and f"전송할 수 없습니다. {HIDDEN_ERROR}",
             "health": {**health, "last_error": health.get("last_error") and HIDDEN_ERROR}}
 
 

@@ -75,7 +75,7 @@ class Chain:
         if len(self.problems) < PROBLEMS_SHOWN:
             self.problems.append(text)
         elif not self.problems[-1].startswith("그 밖에도"):
-            self.problems[-1] = f"그 밖에도 문제가 있습니다 (앞의 {PROBLEMS_SHOWN - 1}개만 보임)"
+            self.problems[-1] = f"그 밖에도 문제가 있습니다 (처음 {PROBLEMS_SHOWN - 1}개만 표시)"
 
     def feed(self, r: dict[str, Any]) -> bool:
         """행 하나 — 내용이 해시와 맞고 앞 행과 이어지면 True."""
@@ -83,27 +83,27 @@ class Chain:
         self.first = self.first or r
         rid = r["id"]
         if r["row_hash"] is None:
-            self.problem(f"#{rid} 해시가 없습니다 — 체인 트리거를 끈 채 넣은 행일 수 있습니다 ({r['action']})")
+            self.problem(f"#{rid} 해시가 없습니다. 체인 트리거를 끄고 추가한 행일 수 있습니다 ({r['action']})")
             return False
         ok = True
         if r["at_us"] is None:
-            self.problem(f"#{rid} 시각이 올바르지 않습니다 — 고쳐진 행 ({r['action']})")
+            self.problem(f"#{rid} 시각이 올바르지 않습니다. 수정된 행입니다 ({r['action']})")
             ok = False
         elif row_hash(canonical(r["prev_hash"], rid, r["at_us"], r["actor"], r["actor_ip"], r["action"], r["target"],
                                 r["detail"])) != r["row_hash"]:
-            self.problem(f"#{rid} 내용이 해시와 다릅니다 — 고쳐진 행 ({r['action']})")
+            self.problem(f"#{rid} 내용이 해시와 다릅니다. 수정된 행입니다 ({r['action']})")
             ok = False
         if self.last is not None and r["prev_hash"] != self.last["row_hash"]:
-            self.problem(f"#{rid} 앞 행(#{self.last['id']})과 이어지지 않습니다 — 그 사이 행이 지워지거나 끼워졌습니다")
+            self.problem(f"#{rid} 앞 행(#{self.last['id']})과 연결되지 않습니다. 중간 행이 삭제되거나 추가되었습니다")
             ok = False
         if r["at"] is not None:
             if r["at"] > self.now + FUTURE_SLACK:
-                self.problem(f"#{rid} 시각이 미래입니다 ({r['at']:%Y-%m-%d %H:%M}) — 체인 트리거를 끄고 넣은 행")
+                self.problem(f"#{rid} 시각이 미래입니다 ({r['at']:%Y-%m-%d %H:%M}). 체인 트리거를 끄고 추가한 행입니다")
                 ok = False
             elif (rid > self.backfill_max_id and self.last is not None and self.last.get("at") is not None
                   and r["at"] < self.last["at"] - BACKWARD_SLACK):
                 # 022 이후 행은 트리거가 시각을 정한다(잠금 순서) — 거꾸로 가면 트리거를 끄고 과거 시각으로 넣은 행
-                self.problem(f"#{rid} 시각({r['at']:%Y-%m-%d %H:%M})이 앞 행보다 이릅니다 — 체인 트리거를 끄고 넣은 행이거나 서버 시계를 크게 되돌림")
+                self.problem(f"#{rid} 시각({r['at']:%Y-%m-%d %H:%M})이 앞 행보다 이릅니다. 체인 트리거를 끄고 추가한 행이거나 서버 시계가 과거로 변경되었습니다")
                 ok = False
         self.start = self.start or r
         self.last = r
@@ -130,7 +130,7 @@ def list_anchors(extra_dirs: Iterable[Path | str] = ()) -> list[dict[str, Any]]:
         paths = sorted(folder.glob(f"{ANCHOR_PREFIX}*.json"))
         if label and not paths:
             # 덧붙인 폴더(복제본)는 대조하려고 일부러 준 것 — 경로를 틀리면 아무것도 대조하지 않고 '정상'이 나왔다
-            out.append({"file": str(folder), "error": "폴더가 없거나 앵커(integrity-*.json)가 하나도 없습니다"})
+            out.append({"file": str(folder), "error": "폴더 또는 앵커 파일(integrity-*.json)이 없습니다"})
         for path in paths:
             name = label + path.name
             try:
@@ -178,7 +178,7 @@ async def verify(now: datetime | None = None, anchor_dirs: Iterable[Path | str] 
     async with repository.audit_snapshot() as snap:
         head = await snap.head()
         if head is None:
-            return _result(now, ["체인 머리(audit_chain)가 없습니다 — 지워졌거나 마이그레이션 022 가 적용되지 않았습니다"])
+            return _result(now, ["체인 머리(audit_chain)가 없습니다. 삭제되었거나 마이그레이션 022 가 적용되지 않았습니다"])
         chain = Chain(now, head["backfill_max_id"])
         after = 0
         while batch := await snap.rows(after, BATCH):
@@ -197,14 +197,14 @@ async def verify(now: datetime | None = None, anchor_dirs: Iterable[Path | str] 
     if last is None:
         # 만료 삭제는 같은 트랜잭션에 기록을 남기므로 정상이라면 이어진 행이 늘 하나는 있다 (처음 설치해 아직 아무 기록도 없을 때만 0)
         if head["last_id"] > 0:
-            chain.problem(f"체인 머리는 #{head['last_id']} 인데 이어진 감사로그가 없습니다 — 지워졌습니다")
+            chain.problem(f"체인 머리는 #{head['last_id']} 이지만 연결된 감사 로그가 없습니다. 감사 로그가 삭제되었습니다")
     else:
         # 같은 시점이라 마지막 행은 머리와 같아야 한다 — 다르면 끝이 지워졌거나 머리를 되돌려 그 뒤에 행을 끼웠다
         if (last["id"], last["row_hash"]) != (head["last_id"], head["last_hash"]):
-            chain.problem(f"마지막 행(#{last['id']})이 체인 머리(#{head['last_id']})와 다릅니다 — 끝쪽 행이 지워졌거나 머리가 고쳐졌습니다")
+            chain.problem(f"마지막 행(#{last['id']})이 체인 머리(#{head['last_id']})와 다릅니다. 마지막 행이 삭제되었거나 체인 머리가 수정되었습니다")
         if start["prev_hash"] != head["start_hash"] and not any(
                 m["last_hash"] == start["prev_hash"] and m["upto_id"] < start["id"] for m in marks):
-            chain.problem(f"#{start['id']} 체인의 시작이 맞지 않습니다 — 앞쪽 행이 보관기간 만료가 아닌 방법으로 지워졌습니다")
+            chain.problem(f"#{start['id']} 체인의 시작이 맞지 않습니다. 앞쪽 행이 보관기간 만료 외의 방법으로 삭제되었습니다")
     checked, expired, superseded = _check_anchors(anchors, seen, marks, restores, first, now, chain)
     event_problems, event_hours = await eventdigest.check_recent(now, events_window)
     for text in event_problems:
@@ -247,11 +247,11 @@ def _check_anchors(anchors: list[dict[str, Any]], seen: dict[int, str | None], m
             expired += 1
             continue
         if stored == "missing":
-            chain.problem(f"앵커 {a['file']} 의 #{aid} 가 없습니다 — 보관기간 안인데 지워졌습니다")
+            chain.problem(f"앵커 {a['file']} 의 #{aid} 가 없습니다. 보관기간 내에 삭제되었습니다")
         elif stored is None:
-            chain.problem(f"앵커 {a['file']} 의 #{aid} 가 고쳐졌습니다")
+            chain.problem(f"앵커 {a['file']} 의 #{aid} 가 수정되었습니다")
         else:
-            chain.problem(f"앵커 {a['file']} 의 #{aid} 가 다릅니다 — 그 뒤로 감사로그가 지워지거나 다시 쓰였습니다")
+            chain.problem(f"앵커 {a['file']} 의 #{aid} 가 다릅니다. 이후 감사 로그가 삭제되거나 다시 작성되었습니다")
     return checked, expired, superseded
 
 
@@ -312,7 +312,7 @@ async def record_verify(now: datetime | None = None, actor: str = "system", ip: 
         result = await verify(now, anchor_dirs, events_window)
     except Exception as exc:
         log.exception("감사로그 위·변조 검증 중 오류")
-        result = _result(now, [f"검증하지 못했습니다 — {type(exc).__name__}: {str(exc)[:200]}"])
+        result = _result(now, [f"검증하지 못했습니다: {type(exc).__name__}: {str(exc)[:200]}"])
     await db.audit(actor, "integrity.verify", "audit_log",
                    {"ok": result["ok"], "rows": result["rows"], "last_id": result["last_id"], "last_hash": result["last_hash"],
                     "problems": result["problems"][:5], "anchors_checked": result["anchors_checked"],
@@ -343,13 +343,13 @@ async def status(now: datetime | None = None) -> dict[str, Any]:
                                latest.get(MARK_ACTION))
     notices: list[dict[str, str]] = []
     if head is None:
-        notices.append({"level": "bad", "text": "감사로그 체인 머리가 없습니다 — 감사로그를 남길 수 없습니다 (마이그레이션 022 확인)"})
+        notices.append({"level": "bad", "text": "감사 로그 체인 머리가 없어 감사 로그를 기록할 수 없습니다. 마이그레이션 022 적용 여부를 확인하세요"})
     if verify_row and not verify_row["detail"].get("ok"):
         first = (verify_row["detail"].get("problems") or ["문제"])[0]
-        notices.append({"level": "bad", "text": f"감사로그 위·변조 검증 실패: {first} — python -m app.cli verify-chain 으로 확인"})
+        notices.append({"level": "bad", "text": f"감사 로그 위·변조 검증 실패: {first}. python -m app.cli verify-chain 으로 확인하세요"})
     if refused and (purged is None or refused["id"] > purged["id"]):
         first = (refused["detail"].get("problems") or ["문제"])[0]
-        notices.append({"level": "bad", "text": f"감사로그 만료 삭제를 멈췄습니다 (지울 행이 체인과 맞지 않음): {first}"})
+        notices.append({"level": "bad", "text": f"감사 로그 만료 삭제를 중지했습니다 (삭제할 행이 체인과 불일치): {first}"})
     mismatch = latest.get(eventdigest.MISMATCH_ACTION)
     if mismatch and now - mismatch["at"] < RESTORE_NOTICE:
         # 보관 파일을 만들 때 그 달의 로그가 다이제스트와 달랐다 — 파티션은 지워졌으므로 그 뒤 매일 검증에는 다시 나오지 않는다
@@ -359,16 +359,16 @@ async def status(now: datetime | None = None) -> dict[str, Any]:
                 if (at := _parse_at(s.get("restore_at"))) and now - at < RESTORE_NOTICE]
     if restored:
         # 정상적인 백업 복원과 가짜 복원 기록(끝을 지우고 넣은 것)은 같은 모양이다 — 한 달 동안 사람에게 확인을 묻는다
-        notices.append({"level": "warn", "text": f"DB 복원 기록(#{restored[0]['restore_id']}) 전에 남긴 앵커 {len(restored)}개를 대조하지 "
-                                                 "않았습니다 — 그 무렵 백업으로 되돌린 적이 없다면 위·변조를 의심하세요"})
+        notices.append({"level": "warn", "text": f"DB 복원 기록(#{restored[0]['restore_id']}) 이전의 앵커 {len(restored)}개를 대조에서 "
+                                                 "제외했습니다. 해당 시기에 백업을 복원한 적이 없다면 위·변조 여부를 확인하세요"})
     started = head["started_at"] if head else now
     if now - started > STALE_AFTER:
         if verify_row is None or not (now - STALE_AFTER < verify_row["at"] <= now + FUTURE_SLACK):
-            notices.append({"level": "warn", "text": "감사로그 위·변조 검증이 이틀 넘게 없습니다 — 정기 정리(1시간마다)가 도는지 확인"})
+            notices.append({"level": "warn", "text": "2일 넘게 감사 로그 위·변조 검증 기록이 없습니다. 정기 정리 작업(1시간마다) 실행 상태를 확인하세요"})
         if anchor_row is None or now - anchor_row["at"] > STALE_AFTER:
-            text = "감사로그 체인 앵커를 이틀 넘게 남기지 못했습니다"
+            text = "2일 넘게 감사 로그 체인 앵커를 저장하지 못했습니다"
             if failed and (anchor_row is None or failed["id"] > anchor_row["id"]):
-                text += f" — {failed['detail'].get('error', '')[:120]}"
-            notices.append({"level": "warn", "text": text + " (보관 폴더 쓰기 권한·디스크 확인)"})
+                text += f": {failed['detail'].get('error', '')[:120]}"
+            notices.append({"level": "warn", "text": text + ". 보관 폴더의 쓰기 권한과 디스크를 확인하세요"})
     return {"head": head, "last_verify": verify_row, "last_anchor": anchor_row, "anchors": len(list_anchors()),
             "replica": settings.replica, "notices": notices}

@@ -171,9 +171,9 @@ def _differs(rec: dict[str, Any], got: dict[str, Any] | None) -> bool:
 
 def _mismatch(rec: dict[str, Any], got: dict[str, Any] | None) -> str:
     rows = got["rows"] if got else 0
-    change = "지워짐" if rows < rec["rows"] else "끼워짐" if rows > rec["rows"] else "고쳐짐"
-    return (f"수집 로그 {datetime.fromisoformat(rec['hour']):%Y-%m-%d %H시}(UTC) 가 다이제스트와 다릅니다 — 기록 {rec['rows']:,}건, "
-            f"지금 {rows:,}건 ({change})")
+    change = "삭제됨" if rows < rec["rows"] else "추가됨" if rows > rec["rows"] else "변경됨"
+    return (f"수집 로그 {datetime.fromisoformat(rec['hour']):%Y-%m-%d %H시}(UTC) 가 다이제스트와 다릅니다: 기록 {rec['rows']:,}건, "
+            f"현재 {rows:,}건 ({change})")
 
 
 async def check_recent(now: datetime | None = None, window: timedelta | None = None) -> tuple[list[str], int]:

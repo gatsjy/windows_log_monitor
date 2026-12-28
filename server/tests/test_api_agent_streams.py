@@ -140,8 +140,8 @@ def test_report_points_at_the_quiet_channel(client):
     assert payload["agents"]["silent_streams"][0] | {"last_at": None} == {
         "host": "DC-01", "source": "winevtlog", "channel": "Security", "last_at": None, "per_day": 5000}
     texts = [a["text"] for a in payload["attention"]]
-    assert "늘 오던 로그가 끊긴 채널 1개: DC-01 Security — 감사 정책·에이전트 설정을 확인하세요" in texts
-    assert "늘 오던 로그가 끊긴 채널" in render.html(payload)
+    assert "수신이 끊긴 채널 1개: DC-01 Security. 감사 정책·에이전트 설정을 확인하세요" in texts
+    assert "수신이 끊긴 채널" in render.html(payload)
 
 
 # ------------------------------------------------------------------ B-37 2단계: 이벤트 ID·규칙별 데이터 유무·채널 끊김 알림
@@ -200,7 +200,7 @@ def test_rule_coverage_shows_pcs_that_do_not_send_the_channel(client, stream_rul
     payload = client.portal.call(builder.build, "daily", NOW - timedelta(days=1), NOW + timedelta(minutes=1))
     [gap] = payload["agents"]["coverage_gaps"]
     assert gap["channel"] == "Security" and "SYS-ONLY" in gap["hosts"] and gap["rules"] == ["로그온 실패 급증"]
-    assert any("규칙이 보는 채널 Security 을(를) 보내지 않는 PC" in a["text"] for a in payload["attention"])
+    assert any("규칙에 필요한 채널 Security 을(를) 보내지 않는 PC" in a["text"] for a in payload["attention"])
 
 
 def test_quiet_channel_alerts_once_and_resolves_when_it_comes_back(client, stream_rules):
@@ -210,7 +210,7 @@ def test_quiet_channel_alerts_once_and_resolves_when_it_comes_back(client, strea
     [(key, payload)] = sql("SELECT group_key, payload FROM alerts WHERE id = %s", (alert_id,))
     assert key == "DC-01 · Security" and payload["stream"] == {"host": "DC-01", "source": "winevtlog", "channel": "Security",
                                                                "per_day": 5000}
-    assert "DC-01 · Security 로그가 6시간 넘게 들어오지 않습니다" in payload["description"] or payload["kind"] == "stream_silent"
+    assert "DC-01 · Security 로그가 6시간 넘게 수신되지 않습니다" in payload["description"] or payload["kind"] == "stream_silent"
     assert client.portal.call(stream_rules.evaluate, rule, now) == []   # 끊긴 동안 한 번만
     assert client.post("/api/ingest", json=[_win("DC-01", "Security", 4624)], headers=KEY).status_code == 200
     assert client.portal.call(stream_rules.evaluate, rule, datetime.now(UTC)) == []

@@ -22,8 +22,8 @@ PERMISSIONS = {
     "alerts.handle": "알림 처리 (해결·다시 열기·무음)",
     "dashboards.edit": "대시보드 편집",
     "settings.manage": "환경설정 (수신자·수신 그룹·외부 연동·메일 서버·로그 보관)",
-    "audit.view": "감사 로그 보기·내려받기",
-    "reports.view": "점검 보고서 보기·점검 확인·지금 만들기 (조회 범위가 없는 사용자만)",
+    "audit.view": "감사 로그 조회·내려받기",
+    "reports.view": "점검 보고서 조회·확인·생성 (조회 범위가 제한된 사용자 제외)",
     "agents.deploy": "에이전트 설치 묶음 내려받기 (수집 API 키 포함)",
 }
 # 관리 권한 — 이것을 주면 '관리 작업 알림'(B-36), 가진 사람은 2단계 인증 필수(B-74, WLM_MFA_REQUIRED=privileged)
@@ -83,7 +83,7 @@ def clean(body: dict[str, Any]) -> dict[str, Any]:
         if not h:
             continue
         if len(h) > 128 or any(c in h for c in "%_?[]\\"):
-            raise GroupError(f"PC 이름 형식: {h!r} — 글자·숫자·하이픈과 * 만 씁니다 (예: MED-*)")
+            raise GroupError(f"PC 이름 형식이 올바르지 않습니다: {h!r}. 글자·숫자·하이픈·* 만 사용할 수 있습니다 (예: MED-*)")
         hosts.append(h)
     members = sorted({int(u) for u in body.get("member_ids") or []})
     return {"name": name, "description": str(body.get("description") or "").strip()[:200], "permissions": sorted(set(perms)),
@@ -95,7 +95,7 @@ async def save(group_id: int | None, body: dict[str, Any]) -> dict[str, Any]:
     dup = await db.fetch_one("SELECT id FROM user_groups WHERE lower(name) = lower(%s) AND id IS DISTINCT FROM %s",
                              (g["name"], group_id))
     if dup:
-        raise GroupError(f"같은 이름의 그룹이 있습니다: {g['name']}", 409)
+        raise GroupError(f"이미 사용 중인 그룹 이름입니다: {g['name']}", 409)
     async with db.pool().connection() as conn, conn.transaction():
         if group_id is None:
             row = await (await conn.execute(

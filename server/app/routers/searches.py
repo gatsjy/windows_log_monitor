@@ -45,7 +45,7 @@ def _canonical(text: str) -> str:
     except QueryError as exc:
         raise HTTPException(400, f"검색 문장 오류: {exc}") from exc
     if not terms:
-        raise HTTPException(400, "빈 검색은 저장하지 않습니다")
+        raise HTTPException(400, "검색 문장을 입력하세요")
     return format_query(terms)
 
 
@@ -67,10 +67,10 @@ def _view(row: dict[str, Any], user: User) -> dict[str, Any]:
 
 def _refusal(row: dict[str, Any]) -> str:
     if row["protected"]:
-        return "보호된 검색은 관리자만 고칠 수 있습니다"
+        return "보호된 검색은 관리자만 수정할 수 있습니다"
     if used_by(row["name"]):
-        return "알림 규칙이 쓰는 검색은 알림 규칙을 고칠 수 있는 사람만 고칩니다"
-    return "만든 사람이나 관리자만 고칠 수 있습니다"
+        return "알림 규칙에서 사용 중인 검색은 알림 규칙 관리 권한이 있어야 수정할 수 있습니다"
+    return "만든 사람 또는 관리자만 수정할 수 있습니다"
 
 
 async def _rules_accept(name: str, query: str, user: User) -> list[str]:
@@ -79,19 +79,19 @@ async def _rules_accept(name: str, query: str, user: User) -> list[str]:
     if not users:
         return []
     if not user.can("alerts.manage"):
-        raise HTTPException(403, f"알림 규칙 {', '.join(users)} 이(가) 이 이름의 검색을 씁니다 — 알림 규칙을 고칠 수 있는 사람만 정합니다")
+        raise HTTPException(403, f"알림 규칙 {', '.join(users)} 에서 사용하는 이름입니다. 알림 규칙 관리 권한이 필요합니다")
     now = datetime.now(UTC)
     for rule in engine.config.rules:
         if rule.name in users:
             try:
                 await rule_filter(rule, now, saved=query)
             except FilterError as exc:
-                raise HTTPException(400, f"알림 규칙 '{rule.name}' 의 조건과 합치면: {exc}") from exc
+                raise HTTPException(400, f"알림 규칙 '{rule.name}' 에 적용할 수 없습니다: {exc}") from exc
     return users
 
 
 async def _notify_rules(user: User, name: str, rules: list[str], lines: list[str]) -> None:
-    await adminwatch.notify(user.username, "알림 규칙이 쓰는 저장한 검색을 바꿨습니다 — 다음 평가부터 그 규칙의 조건이 바뀝니다",
+    await adminwatch.notify(user.username, "알림 규칙에서 사용하는 저장한 검색이 변경되었습니다. 다음 평가부터 적용됩니다.",
                             [f"검색 '{name}'", *lines, *(f"규칙 '{r}'" for r in rules)])
 
 
@@ -121,7 +121,7 @@ async def recent(user: User = Depends(require_user)):
 async def create_search(body: SearchBody, request: Request, user: User = Depends(require_user)):
     query = _canonical(body.query)
     if body.protected and not user.is_admin:
-        raise HTTPException(403, "보호는 관리자만 정합니다")
+        raise HTTPException(403, "보호 설정은 관리자만 변경할 수 있습니다")
     rules = await _rules_accept(body.name.strip(), query, user)
     row = await repository.insert_saved_search(body.name.strip(), query, body.description.strip(), user.username, body.shared)
     if row is None:
@@ -132,7 +132,7 @@ async def create_search(body: SearchBody, request: Request, user: User = Depends
                                                                  "protected": row["protected"], "used_by": rules},
                    actor_ip=client_ip(request))
     if rules:
-        await _notify_rules(user, row["name"], rules, [f"새로 만듦: {query}"])
+        await _notify_rules(user, row["name"], rules, [f"추가: {query}"])
     return _view(row, user)
 
 
@@ -142,9 +142,9 @@ async def update_search(search_id: int, body: SearchBody, request: Request, user
     query = _canonical(body.query)
     name = body.name.strip()
     if body.protected != old["protected"] and not user.is_admin:
-        raise HTTPException(403, "보호는 관리자만 정합니다")
+        raise HTTPException(403, "보호 설정은 관리자만 변경할 수 있습니다")
     if name != old["name"] and (users := used_by(old["name"])):
-        raise HTTPException(409, f"알림 규칙 {', '.join(users)} 이(가) 이 이름으로 씁니다 — 이름을 바꾸려면 규칙부터 고치세요")
+        raise HTTPException(409, f"알림 규칙 {', '.join(users)} 에서 사용 중인 이름입니다. 규칙을 먼저 변경하세요")
     rules = await _rules_accept(name, query, user)   # 이름이 같으면 지금 쓰는 규칙, 바꾸면 그 이름을 가리키던 규칙
     row = await repository.update_saved_search(search_id, name, query, body.description.strip(), body.shared, body.protected)
     if row is None:
@@ -154,7 +154,7 @@ async def update_search(search_id: int, body: SearchBody, request: Request, user
                     "protected": row["protected"], "used_by": rules}, actor_ip=client_ip(request))
     if rules and (query != old["query"] or name != old["name"]):
         await _notify_rules(user, row["name"], rules,
-                            [f"이름: {old['name']} → {name}"] * (name != old["name"]) + [f"전: {old['query']}", f"후: {query}"])
+                            [f"이름: {old['name']} → {name}"] * (name != old["name"]) + [f"변경 전: {old['query']}", f"변경 후: {query}"])
     return _view(row, user)
 
 
@@ -162,7 +162,7 @@ async def update_search(search_id: int, body: SearchBody, request: Request, user
 async def delete_search(search_id: int, request: Request, user: User = Depends(require_user)):
     old = await _editable(search_id, user)
     if users := used_by(old["name"]):
-        raise HTTPException(409, f"알림 규칙 {', '.join(users)} 이(가) 이 검색을 씁니다 — 규칙에서 먼저 빼세요")
+        raise HTTPException(409, f"알림 규칙 {', '.join(users)} 에서 사용 중입니다. 규칙에서 먼저 제외하세요")
     await repository.delete_saved_search(search_id)
     await db.audit(user.username, "search.delete", old["name"], {"query": old["query"]}, actor_ip=client_ip(request))
     return {"ok": True}

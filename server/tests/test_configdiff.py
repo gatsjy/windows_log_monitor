@@ -150,7 +150,7 @@ def test_reenabling_compares_with_the_last_enabled_version():
     history = {"sid:1000001": (on.rules[0], 7)}
     changes = configdiff.diff(off_and_weaker, back_on, history)
     assert [(c["change"], c["weakens"]) for c in changes] == [("enabled", False), ("severity", True), ("threshold", True)]
-    assert changes[1]["text"] == "규칙 '로그온 실패 급증'(1000001) 다시 켬 — 판본 #7에서 켜져 있던 때와 비교: 심각도 오류 → 정보"
+    assert changes[1]["text"] == "규칙 '로그온 실패 급증'(1000001) 다시 켬 (판본 #7 대비) 심각도 오류 → 정보"
     assert [r.name for r in configdiff.affected(off_and_weaker, back_on, changes, history)] == ["로그온 실패 급증"]
     # 기록이 없어도 켜면서 함께 바꾼 것은 비교한다 (꺼진 규칙이라는 이유로 넘기지 않는다)
     assert [(c["change"], c["weakens"]) for c in configdiff.diff(

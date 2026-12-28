@@ -1,6 +1,6 @@
 // 상위 N 개 값 (가로 막대 목록). 막대를 누르면 그 값으로 이벤트 검색.
 //   field: "host"(기본) | "channel" | "provider" | "source" | "event_id" | "level" | "f.<원본경로>"
-//   limit: 개수 (기본 8), color: 막대 색 (기본 var(--s1))
+//   limit: 개수 (기본 8), color: 막대 색 (기본 var(--data))
 // 실시간: 새 이벤트의 값만큼 막대가 늘고 순위가 바로 바뀐다.
 import * as api from '../api.js';
 import { barList } from '../charts.js';
@@ -22,7 +22,7 @@ function draw(body, cfg, ctx, st) {
         : field === 'source' ? sourceLabel(it.value)
           : field === 'category' ? categoryLabel(it.value) : it.value,
     sub: field === 'event_id' ? eventDoc(it.value, (cfg.query || {}).source || ((cfg.query || {}).category === 'iis' ? 'iis' : null)) : '',
-    color: field === 'level' ? levelColor(Number(it.value)) : cfg.color || 'var(--s1)',
+    color: field === 'level' ? levelColor(Number(it.value)) : cfg.color || 'var(--data)',
   }));
   barList(body, rows, (row) => {
     if (row.raw == null) return;
@@ -32,7 +32,7 @@ function draw(body, cfg, ctx, st) {
 }
 
 export default {
-  label: '상위 값 목록',
+  label: '상위 값',
   async render(body, cfg, ctx) {
     const field = cfg.field || 'host';
     const limit = cfg.limit || 8;

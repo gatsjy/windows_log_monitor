@@ -80,7 +80,7 @@ class Notifier:
 
     async def send_notice(self, notice: Notice) -> None:
         """공지(점검 보고서). 메일·웹훅만 받는다 — Oracle 은 알림 표에 넣는 연동이라 보고서를 보내지 않는다."""
-        raise NotifierError(f"'{self.name}' ({self.type}) 은(는) 보고서를 받을 수 없습니다 — 수신 그룹이나 웹훅을 고르세요")
+        raise NotifierError(f"'{self.name}' ({self.type}) 은(는) 보고서를 받을 수 없습니다. 수신 그룹이나 웹훅을 선택하세요.")
 
 
 # ------------------------------------------------------------------- 메일
@@ -130,7 +130,7 @@ class EmailNotifier(Notifier):
 
     def _send(self, mail: EmailMessage) -> None:
         if not self.to:
-            raise NotifierError(f"수신 그룹 '{self.name}' 에 이메일이 있는 활성 수신자가 없습니다 (환경설정 > 수신자)",
+            raise NotifierError(f"수신 그룹 '{self.name}' 에 이메일이 등록된 활성 수신자가 없습니다 (환경설정 > 수신자)",
                                 target_down=True)
         if not self.smtp.host:
             raise NotifierError("메일 서버가 설정되지 않았습니다 (환경설정 > 메일 서버)", target_down=True)
@@ -212,7 +212,7 @@ class WebhookNotifier(Notifier):
             raise NotifierError("웹훅 주소는 http:// 또는 https:// 로 시작해야 합니다")
         # 공백·제어 문자가 섞이면 전송 때 http.client 가 주소 전체(토큰 포함)를 오류 문구에 넣는다 → 저장 전에 막는다
         if _BAD_URL_CHARS.search(url):
-            raise NotifierError("웹훅 주소에 공백이나 줄바꿈이 섞여 있습니다. 주소를 다시 복사해 넣으세요")
+            raise NotifierError("웹훅 주소에 공백이나 줄바꿈이 있습니다. 주소를 다시 입력하세요.")
         self.url = url
         self.format = fmt if fmt in FORMATS else "json"
         spec = FORMATS[self.format]
@@ -227,12 +227,12 @@ class WebhookNotifier(Notifier):
             raise NotifierError("웹훅 주소 형식이 올바르지 않습니다 (예: https://호스트:포트/경로)")
         known_host = any(host == h or host.endswith(f".{h}") for h in _HTTPS_HOSTS)
         if url.startswith("http://") and host not in _LOOPBACK and (spec.https_only or known_host):
-            what = f"'{spec.label.split(' —')[0]}' 형식" if spec.https_only else "메신저 웹훅 주소"
-            raise NotifierError(f"{what}은 https:// 주소만 씁니다 (주소에 든 토큰이 평문으로 나가지 않게)")
+            what = f"'{spec.label}' 형식" if spec.https_only else "메신저 웹훅 주소"
+            raise NotifierError(f"{what}은 https:// 주소만 사용할 수 있습니다")
         self.headers = {str(k): str(v) for k, v in (headers or {}).items()}
         # 줄바꿈이 섞인 값은 http.client 가 거절하면서 값(토큰)을 오류 문구에 그대로 넣는다 → 보내기 전에 값 없이 알린다
         if any(not _HEADER_NAME.fullmatch(k) or "\r" in v or "\n" in v for k, v in self.headers.items()):
-            raise NotifierError("웹훅 헤더의 이름이나 값에 쓸 수 없는 글자(줄바꿈 등)가 있습니다. 헤더를 다시 입력하세요")
+            raise NotifierError("웹훅 헤더에 사용할 수 없는 문자(줄바꿈 등)가 있습니다. 헤더를 다시 입력하세요.")
         self.timeout = float(timeout_sec)
 
     def target(self) -> str:
@@ -273,7 +273,7 @@ class WebhookNotifier(Notifier):
         except urllib.error.HTTPError as exc:
             # 넉넉히 읽어 가린 '뒤에' 자른다 — 먼저 자르면 경계에 걸친 토큰 앞부분이 가려지지 않고 남는다
             detail = self.redact(exc.read(4096).decode("utf-8", "replace"))[:300]
-            moved = " — 다른 주소로 넘기려 합니다. 넘어간 뒤의 최종 주소를 넣으세요" if 300 <= exc.code < 400 else ""
+            moved = " (다른 주소로 리디렉션됨, 최종 주소 입력 필요)" if 300 <= exc.code < 400 else ""
             # 본문 때문인 응답(400·413·422)만 그 알림 하나의 문제 — 401·403·404·410(주소·토큰이 지워졌거나 막힘)·408·429(잠시)·5xx·넘김은
             # 받는 곳 문제. 403 은 방화벽이 본문을 막은 것일 수도 있어 전송기가 여러 건 묶음이면 나눠 본다(status)
             raise NotifierError(f"웹훅 응답 {exc.code}{moved}: {detail}", target_down=exc.code not in PER_MESSAGE,
@@ -429,7 +429,7 @@ class OracleNotifier(Notifier):
         1분마다 스레드가 하나씩 쌓이지 않게."""
         previous = _HEARTBEAT_INFLIGHT.get(self.name)
         if previous is not None and not previous.done():
-            raise NotifierError("앞의 생존 신호가 아직 끝나지 않았습니다 — Oracle 이 응답하지 않습니다", target_down=True)
+            raise NotifierError("이전 생존 신호가 완료되지 않았습니다. Oracle 응답을 확인하세요.", target_down=True)
         used = _binds_in(self.heartbeat_sql)
         future = _ORACLE_POOL.submit(self._execute, {k: v for k, v in values.items() if k in used}, True, self.heartbeat_sql)
         _HEARTBEAT_INFLIGHT[self.name] = future

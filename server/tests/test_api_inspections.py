@@ -79,7 +79,7 @@ def test_flow_with_evidence_and_two_step_approval(ctx, monkeypatch):
     d = auditor.get(f"/api/inspections/{iid}").json()
     items = {i["key"]: i for i in d["items"]}
     assert list(items) == list(inspection.ITEM_KEYS) and d["status"] == "open"
-    assert items["downloads"]["evidence"]["total"] >= 1 and "사유가 짧은 것 1건" in items["downloads"]["summary"]
+    assert items["downloads"]["evidence"]["total"] >= 1 and "사유가 짧은 내려받기 1건" in items["downloads"]["summary"]
     assert {r["actor"] for r in items["accounts"]["evidence"]["logins"]} >= {"admin", "auditor", "medic", "plain"}
     assert "업무시간" in items["off_hours"]["summary"] and items["off_hours"]["evidence"]["logins"]
     assert items["privilege"]["evidence"]["actions"].get("user.create") >= 3   # 처음 관리자도 센다

@@ -63,7 +63,7 @@ async def current_user(user: User = Depends(session_user)) -> User:
     """로그인 확인 (비밀번호 변경이 필요한 사용자도 통과). 인증 API 에서 사용. 2단계 코드를 기다리는 세션은 막는다 —
     비밀번호만 아는 사람이 비밀번호를 바꾸거나 2단계를 다시 등록하지 못하게."""
     if not user.mfa_ok:
-        raise HTTPException(403, "인증 코드를 넣어야 합니다", headers={"X-WLM-Reason": MFA_REASON})
+        raise HTTPException(403, "인증 코드를 입력해야 합니다", headers={"X-WLM-Reason": MFA_REASON})
     return user
 
 
@@ -78,7 +78,7 @@ async def require_user(user: User = Depends(current_user)) -> User:
 
 async def require_admin(user: User = Depends(require_user)) -> User:
     if not user.is_admin:
-        raise HTTPException(403, "관리자만 할 수 있는 작업입니다")
+        raise HTTPException(403, "관리자 권한이 필요합니다")
     return user
 
 

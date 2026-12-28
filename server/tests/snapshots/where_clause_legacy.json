@@ -545,7 +545,7 @@
   ]
  },
  {
-  "name": "dashboard: errors[5] 오류를 낸 프로그램 (공급자)",
+  "name": "dashboard: errors[5] 오류가 많은 프로그램 (공급자)",
   "params": {
    "query": "level:심각,오류"
   },
@@ -797,7 +797,7 @@
   ]
  },
  {
-  "name": "dashboard: mssql[7] 자주 나는 오류 번호",
+  "name": "dashboard: mssql[7] 자주 발생한 오류 번호",
   "params": {
    "category": "mssql",
    "level": "1,2,3"

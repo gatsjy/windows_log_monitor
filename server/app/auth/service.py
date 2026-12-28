@@ -145,7 +145,7 @@ def _hash_turn() -> Iterator[None]:
     """해시 차례. 줄이 길면 바로 429 — 시도를 세기 전에 잡아, 확인하지도 않은 비밀번호가 실패로 세어지지 않게."""
     global _hash_turns
     if _hash_turns >= HASH_TURNS_MAX:
-        raise AuthError("요청이 몰렸습니다. 잠시 후 다시 시도하세요", 429, "busy")
+        raise AuthError("로그인 요청이 많습니다. 잠시 후 다시 시도하세요", 429, "busy")
     _hash_turns += 1
     try:
         yield
@@ -301,7 +301,7 @@ async def _login(name: str, password: str, ip: str | None, user_agent: str | Non
             await db.audit("system", "auth.account_locked", name,
                            {"failures": failures, "minutes": settings.login_lockout_min}, actor_ip=ip)
             await fail("bad_password", {"failures": failures},
-                       message=f"비밀번호를 {failures}회 틀려 계정이 {settings.login_lockout_min}분 동안 잠겼습니다",
+                       message=f"비밀번호 {failures}회 입력 오류로 계정이 {settings.login_lockout_min}분 동안 잠겼습니다",
                        status=423, code="locked")
         # 남은 횟수를 알려주면 '있는 아이디'라는 사실이 드러나므로 일반 문구만 보낸다
         await fail("bad_password", {"failures": failures})
@@ -312,7 +312,7 @@ async def _login(name: str, password: str, ip: str | None, user_agent: str | Non
     if row["mfa_enabled_at"] is not None:
         if not settings.secret_key:
             # 키가 없으면 비밀값을 풀 수 없다 — 비밀번호만으로 들여보내지 않는다(닫힌 쪽으로). 비상: cli reset-mfa
-            await fail("mfa_no_secret_key", message="서버에 WLM_SECRET_KEY 가 없어 2단계 인증을 확인할 수 없습니다 — 서버 관리자에게 문의하세요",
+            await fail("mfa_no_secret_key", message="서버에 WLM_SECRET_KEY 가 없어 2단계 인증을 확인할 수 없습니다. 서버 관리자에게 문의하세요",
                        status=503, code="mfa_unavailable")
         # 2단계 인증을 쓰는 사람: 코드를 기다리는 세션만 (5분, 인증 API 일부만). 실패 횟수는 여기서 지우지 않는다 —
         # 비밀번호를 아는 사람이 다시 로그인할 때마다 지워지면 코드를 끝없이 맞혀 볼 수 있다. 이 로그인도 시도 하나로 남는다
@@ -441,7 +441,7 @@ async def _require_password(user: User, password: str, ip: str | None) -> None:
             await _drop_sessions(user.id)
             await db.audit("system", "auth.account_locked", user.username,
                            {"failures": failures, "minutes": settings.login_lockout_min, "stage": "password"}, actor_ip=ip)
-            raise AuthError(f"현재 비밀번호를 여러 번 틀려 계정이 {settings.login_lockout_min}분 동안 잠겼습니다."
+            raise AuthError(f"현재 비밀번호 입력 오류가 반복되어 계정이 {settings.login_lockout_min}분 동안 잠겼습니다."
                             " 잠시 후 다시 로그인하세요", 423, "locked")
         raise AuthError("현재 비밀번호가 올바르지 않습니다", 400, "bad_current")
 
@@ -452,8 +452,8 @@ async def _drop_sessions(user_id: int) -> None:
 
 # ------------------------------------------------------ 2단계 인증 (B-74)
 _U_COLUMNS = ", ".join("u." + c.strip() for c in _USER_COLUMNS.split(","))
-KEY_CHANGED = ("서버 키(WLM_SECRET_KEY)가 바뀌어 2단계 인증을 확인할 수 없습니다 — 서버 관리자가 키를 되돌리거나"
-               " python -m app.cli reset-mfa 로 다시 등록하게 하세요")
+KEY_CHANGED = ("서버의 WLM_SECRET_KEY 가 변경되어 2단계 인증을 확인할 수 없습니다. 서버 관리자가 이전 키로 복구하거나"
+               " python -m app.cli reset-mfa 로 초기화해야 합니다")
 
 
 def _secret_of(encrypted: str | None) -> str:
@@ -516,7 +516,7 @@ async def _mfa_verify(token: str, username: str, code: str, ip: str | None, user
             await _drop_pending(row["id"])
             await db.audit("system", "auth.account_locked", row["username"],
                            {"failures": failures, "minutes": settings.login_lockout_min, "stage": "mfa"}, actor_ip=ip)
-            raise AuthError(f"인증 코드를 {failures}회 틀려 계정이 {settings.login_lockout_min}분 동안 잠겼습니다", 423, "locked")
+            raise AuthError(f"인증 코드 {failures}회 입력 오류로 계정이 {settings.login_lockout_min}분 동안 잠겼습니다", 423, "locked")
         # 400 — 401 이면 화면이 '세션 만료'로 보고 로그인 화면으로 돌아갔다(검토)
         raise AuthError(MFA_ERROR, 400, "mfa_invalid")
     # 코드를 기다리던 토큰은 버리고 새 토큰으로 — 비밀번호 단계의 토큰이 새어도 정식 세션이 되지 않게
@@ -535,7 +535,7 @@ async def _drop_pending(user_id: int) -> None:
 async def mfa_setup(user: User, ip: str | None) -> dict[str, str]:
     """등록 시작: 새 비밀값(아직 쓰지 않음). 인증 앱에 넣고 enroll 로 코드를 맞히면 켜진다. 다시 부르면 새 비밀값."""
     if user.mfa_enabled:
-        raise AuthError("이미 2단계 인증을 쓰고 있습니다", 409, "mfa_enabled")
+        raise AuthError("이미 2단계 인증을 사용 중입니다", 409, "mfa_enabled")
     if not settings.secret_key:
         raise AuthError("서버에 WLM_SECRET_KEY 가 없어 2단계 인증을 켤 수 없습니다 (.env 확인)", 409, "no_secret_key")
     secret = totp.new_secret()
@@ -562,7 +562,7 @@ async def mfa_enroll(user: User, token: str, code: str, ip: str | None) -> list[
         cur = await conn.execute("SELECT mfa_secret_enc, mfa_enabled_at FROM users WHERE id = %s FOR UPDATE", (user.id,))
         row = await cur.fetchone()
         if row["mfa_enabled_at"] is not None:
-            raise AuthError("이미 2단계 인증을 쓰고 있습니다", 409, "mfa_enabled")
+            raise AuthError("이미 2단계 인증을 사용 중입니다", 409, "mfa_enabled")
         if not row["mfa_secret_enc"]:
             raise AuthError("먼저 등록을 시작하세요", 409, "mfa_not_started")
         step = totp.verify(_secret_of(row["mfa_secret_enc"]), code, datetime.now(UTC), 0)
@@ -574,7 +574,7 @@ async def mfa_enroll(user: User, token: str, code: str, ip: str | None) -> list[
             codes = await _store_recovery_codes(conn, user.id)
     if enroll_failed:
         await db.audit(user.username, "auth.mfa.enroll_failed", user.username, {}, actor_ip=ip)
-        raise AuthError(MFA_ERROR + " — 휴대폰 시계가 맞는지, 키를 바르게 넣었는지 확인하세요", 400, "mfa_invalid")
+        raise AuthError(MFA_ERROR + ". 휴대폰 시각과 인증 앱에 등록한 키를 확인하세요", 400, "mfa_invalid")
     await db.fetch_all("DELETE FROM sessions WHERE user_id = %s AND token_hash <> %s RETURNING token_hash",
                        (user.id, _token_hash(token)))
     await db.audit(user.username, "auth.mfa.enroll", user.username, {"recovery_codes": len(codes)}, actor_ip=ip)
@@ -591,7 +591,7 @@ async def _require_code(user: User, code: str, ip: str | None, action: str, *, r
 async def _check_required_code(user: User, code: str, ip: str | None, action: str, *, recovery: bool) -> str:
     row = await db.fetch_one("SELECT mfa_secret_enc, mfa_enabled_at, mfa_last_step FROM users WHERE id = %s", (user.id,))
     if row["mfa_enabled_at"] is None:
-        raise AuthError("2단계 인증을 쓰고 있지 않습니다", 409, "mfa_disabled")
+        raise AuthError("2단계 인증을 사용하고 있지 않습니다", 409, "mfa_disabled")
     attempt = await _reserve_attempt(user.id)
     if attempt is None:
         await _drop_sessions(user.id)
@@ -605,7 +605,7 @@ async def _check_required_code(user: User, code: str, ip: str | None, action: st
             await db.audit("system", "auth.account_locked", user.username,
                            {"failures": attempt["failed_count"], "minutes": settings.login_lockout_min, "stage": action},
                            actor_ip=ip)
-            raise AuthError("인증 코드를 여러 번 틀려 계정이 잠겼습니다. 잠시 후 다시 로그인하세요", 423, "locked")
+            raise AuthError("인증 코드 입력 오류가 반복되어 계정이 잠겼습니다. 잠시 후 다시 로그인하세요", 423, "locked")
         raise AuthError(MFA_ERROR, 400, "mfa_invalid")
     await db.fetch_one("UPDATE users SET failed_count = 0 WHERE id = %s RETURNING id", (user.id,))
     return method
@@ -641,7 +641,7 @@ async def mfa_reenroll(user: User, token: str, code: str, ip: str | None) -> Non
 async def mfa_disable(user: User, code: str, ip: str | None) -> None:
     """스스로 끄기 — 필수인 사람은 못 끈다(다시 등록은 mfa_reenroll)."""
     if user.mfa_required:
-        raise AuthError("2단계 인증이 필수라 끌 수 없습니다 — 휴대폰을 바꿨으면 '다시 등록'을 쓰세요", 403, "mfa_mandatory")
+        raise AuthError("2단계 인증이 필수라 끌 수 없습니다. 휴대폰을 바꾼 경우 '휴대폰 바꾸기'를 사용하세요", 403, "mfa_mandatory")
     await _require_code(user, code, ip, "disable")
     await _clear_mfa(user.id)
     await db.audit(user.username, "auth.mfa.disable", user.username, {}, actor_ip=ip)
@@ -675,9 +675,9 @@ async def create_user(username: str, display_name: str, role: str, actor: str, i
                       password: str | None = None, check_policy_: bool = True) -> tuple[dict, str]:
     name = normalize_username(username)
     if not name or not all(c.isalnum() or c in "._-" for c in name) or len(name) > 64:
-        raise AuthError("아이디는 영문/숫자/._- 로 64자 이내", 400, "invalid_username")
+        raise AuthError("아이디는 영문·숫자·마침표(.)·밑줄(_)·하이픈(-)으로 64자 이하여야 합니다", 400, "invalid_username")
     if role not in ROLES:
-        raise AuthError(f"역할은 {ROLES} 중 하나", 400, "invalid_role")
+        raise AuthError(f"역할은 {', '.join(ROLES)} 중 하나여야 합니다", 400, "invalid_role")
     temp = password or generate_password()
     if password and check_policy_ and (problem := check_policy(password, name)):
         raise AuthError(problem, 400, "policy")
@@ -690,7 +690,7 @@ async def create_user(username: str, display_name: str, role: str, actor: str, i
         )
     except Exception as exc:
         if "users_username_key" in str(exc):
-            raise AuthError("이미 있는 아이디입니다", 409, "duplicate") from exc
+            raise AuthError("이미 사용 중인 아이디입니다", 409, "duplicate") from exc
         raise
     await db.audit(actor, "user.create", name, {"role": role, "display_name": display_name}, actor_ip=ip)
     return row, temp
@@ -713,12 +713,12 @@ async def update_user(user_id: int, changes: dict[str, Any], actor: User, ip: st
         raise AuthError("사용자가 없습니다", 404, "not_found")
     allowed = {k: v for k, v in changes.items() if k in ("display_name", "role", "is_active")}
     if "role" in allowed and allowed["role"] not in ROLES:
-        raise AuthError(f"역할은 {ROLES} 중 하나", 400, "invalid_role")
+        raise AuthError(f"역할은 {', '.join(ROLES)} 중 하나여야 합니다", 400, "invalid_role")
     if user_id == actor.id and (allowed.get("role", row["role"]) != row["role"] or allowed.get("is_active") is False):
-        raise AuthError("자기 자신의 역할을 바꾸거나 비활성화할 수 없습니다", 400, "self")
+        raise AuthError("본인 계정의 역할을 변경하거나 비활성화할 수 없습니다", 400, "self")
     demoting = row["role"] == "admin" and (allowed.get("role") == "viewer" or allowed.get("is_active") is False)
     if demoting and await _active_admins(exclude_id=user_id) == 0:
-        raise AuthError("마지막 관리자는 바꿀 수 없습니다", 400, "last_admin")
+        raise AuthError("마지막 관리자 계정은 변경할 수 없습니다", 400, "last_admin")
     diff = {k: {"from": row[k], "to": v} for k, v in allowed.items() if row[k] != v}
     if not diff:
         return

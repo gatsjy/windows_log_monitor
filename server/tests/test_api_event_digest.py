@@ -101,12 +101,12 @@ def test_db_and_archive_file_give_the_same_digest(client):
 
 
 @pytest.mark.parametrize(("change", "word"), [
-    ("UPDATE events SET message = '고친 메시지' WHERE id = (SELECT min(id) FROM events WHERE host = 'DIGEST-PC')", "고쳐짐"),
-    ("UPDATE events SET raw = raw || '{{\"x\": 1}}' WHERE id = (SELECT min(id) FROM events WHERE host = 'DIGEST-PC')", "고쳐짐"),
-    ("UPDATE events SET src_ip = NULL WHERE id = (SELECT min(id) FROM events WHERE host = 'DIGEST-PC')", "고쳐짐"),
-    ("DELETE FROM events WHERE id = (SELECT max(id) FROM events WHERE host = 'DIGEST-PC')", "지워짐"),
+    ("UPDATE events SET message = '고친 메시지' WHERE id = (SELECT min(id) FROM events WHERE host = 'DIGEST-PC')", "변경됨"),
+    ("UPDATE events SET raw = raw || '{{\"x\": 1}}' WHERE id = (SELECT min(id) FROM events WHERE host = 'DIGEST-PC')", "변경됨"),
+    ("UPDATE events SET src_ip = NULL WHERE id = (SELECT min(id) FROM events WHERE host = 'DIGEST-PC')", "변경됨"),
+    ("DELETE FROM events WHERE id = (SELECT max(id) FROM events WHERE host = 'DIGEST-PC')", "삭제됨"),
     (("INSERT INTO events (received_at, ts, host, source, level, message, raw)"
-      " VALUES ('{h}'::timestamptz + interval '30 minutes', now(), 'GHOST', 'winevtlog', 4, '끼운 로그', '{{}}')"), "끼워짐"),
+      " VALUES ('{h}'::timestamptz + interval '30 minutes', now(), 'GHOST', 'winevtlog', 4, '끼운 로그', '{{}}')"), "추가됨"),
 ])
 def test_tampering_with_collected_logs_is_detected(client, change, word):
     with psycopg.connect(os.environ["WLM_DATABASE_URL"]) as conn:   # 바꾸고 확인한 뒤 되돌린다 (트랜잭션 안에서 다른 연결이 보도록 커밋)
@@ -139,7 +139,7 @@ def test_daily_verify_includes_recent_digests_and_cli_window(client):
     assert result["events_hours"] == 1
     sql("UPDATE events SET message = '다시 고침' WHERE id = (SELECT min(id) FROM events WHERE host = 'DIGEST-PC')")
     result = client.portal.call(partial(integrity.verify, now, (), window))
-    assert not result["ok"] and any("수집 로그" in p and "고쳐짐" in p for p in result["problems"])
+    assert not result["ok"] and any("수집 로그" in p and "변경됨" in p for p in result["problems"])
 
 
 def test_archiving_a_tampered_month_is_flagged(client):
@@ -151,6 +151,6 @@ def test_archiving_a_tampered_month_is_flagged(client):
     meta = client.portal.call(archive.archive_partition, partition, HOUR, end)
     assert meta["digest_hours"] == 1 and meta["digest_problems"] == 1   # 앞 시험에서 고친 행
     [(target, detail)] = sql("SELECT target, detail FROM audit_log WHERE action = 'integrity.events_mismatch'")
-    assert target == partition and "고쳐짐" in detail["problems"][0]
+    assert target == partition and "변경됨" in detail["problems"][0]
     notices = client.portal.call(integrity.status)["notices"]
     assert any(n["level"] == "bad" and partition in n["text"] for n in notices)

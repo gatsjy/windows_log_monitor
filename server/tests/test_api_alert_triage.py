@@ -162,6 +162,6 @@ def test_rule_quality_and_report(ctx):
     assert al["resolutions"] == {"fp_rule": 3, "tp_malicious": 2, "auto": 1}
     assert al["false_positive_rules"] == [{"rule": "로그온 실패", "n": 3}]
     page = render.html(payload, 1)
-    assert "해결한 알림의 종료 분류" in page and "오탐 — 규칙 문제" in page and "오탐이 많은 규칙" in page
+    assert "해결한 알림의 종료 분류" in page and "오탐: 규칙 문제" in page and "오탐이 많은 규칙" in page
     old = {**payload, "alerts": {k: v for k, v in al.items() if k not in ("resolutions", "false_positive_rules")}}
     assert "종료 분류" not in render.html(old, 1)        # B-44 이전 보고서도 그린다

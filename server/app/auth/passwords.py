@@ -117,10 +117,10 @@ def check_policy(password: str, username: str = "") -> str | None:
     if username and len(username) >= 3 and username.lower() in password.lower():
         return "비밀번호에 아이디를 포함할 수 없습니다"
     if re.search(r"(.)\1{3,}", password):
-        return "같은 문자를 4번 이상 연속해서 쓸 수 없습니다"
+        return "같은 문자를 4번 이상 연속해서 사용할 수 없습니다"
     if _is_common(password):
-        return ("쉽게 맞힐 수 있는 비밀번호입니다. 흔한 낱말에 숫자·기호만 붙이거나(password1!, qwer1234! 등)"
-                " 이어지는 숫자로 만든 것은 쓸 수 없습니다")
+        return ("추측하기 쉬운 비밀번호입니다. 흔한 단어에 숫자·기호만 붙이거나 연속된 숫자로 만든 비밀번호는"
+                " 사용할 수 없습니다 (예: password1!, qwer1234!)")
     return None
 
 

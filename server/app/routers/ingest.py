@@ -114,7 +114,7 @@ def _too_dense(body: bytes) -> bool:
 
 def _parse_records(body: bytes) -> list[dict]:
     if _too_dense(body):
-        raise HTTPException(413, "한 요청에 든 JSON 값이 너무 많습니다")
+        raise HTTPException(413, "한 요청의 JSON 값이 너무 많습니다")
     text = body.decode("utf-8", errors="replace").strip()
     if not text:
         return []
@@ -182,7 +182,7 @@ async def _ingest(request: Request, x_api_key: str | None, client_ip: str | None
     try:
         bad = await repository.insert_batch(events, heartbeats, client_ip, transport, iis_ctx.learned)
     except repository.TooManyBadRecords as exc:
-        raise HTTPException(400, "저장할 수 없는 값이 든 레코드가 너무 많아 요청을 받지 않았습니다") from exc
+        raise HTTPException(400, "저장할 수 없는 레코드가 너무 많아 요청을 거부했습니다") from exc
     repository.remember_iis_layouts(iis_ctx.learned)
     if bad:   # 격리한 레코드는 저장되지 않았다 — 실시간·수에서도 뺀다 (200 이라 에이전트는 다시 보내지 않는다)
         gone = {id(e) for e in bad}

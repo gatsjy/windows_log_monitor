@@ -53,16 +53,16 @@ def target_changes(before: dict[str, dict], after: dict[str, dict], watched: set
             continue
         found = len(lines)
         if new is None:
-            lines.append(f"'{name}' 이(가) 꺼졌거나 지워져 이제 알림을 받지 못합니다")
+            lines.append(f"'{name}' 이(가) 꺼지거나 삭제되어 알림을 받지 못합니다")
         elif "error" in new:
-            lines.append(f"'{name}'(으)로 이제 보낼 수 없습니다: {new['error'][:120]}")   # 꺼짐·비밀값 문제 등
+            lines.append(f"'{name}'(으)로 보낼 수 없습니다: {new['error'][:120]}")   # 꺼짐·비밀값 문제 등
         else:
             if SEVERITY_RANK[new["min_severity"]] > SEVERITY_RANK[old["min_severity"]]:
-                lines.append(f"'{name}' 받을 최소 수준 {old['min_severity']} → {new['min_severity']} (그보다 낮은 알림은 받지 않음)")
+                lines.append(f"'{name}' 받을 최소 수준 {old['min_severity']} → {new['min_severity']}")
             if old["type"] == "email" and (gone := set(old["dest"]) - set(new["dest"])):
-                lines.append(f"'{name}' 에서 받는 사람 {len(gone)}명이 빠졌습니다 (남은 {len(new['dest'])}명)")
+                lines.append(f"'{name}' 의 수신자 {len(gone)}명이 제외되었습니다 (남은 수신자 {len(new['dest'])}명)")
             elif old["type"] != "email" and old["dest"] != new["dest"]:
-                lines.append(f"'{name}' 의 보내는 곳이 바뀌었습니다 ({old['dest'][0]} → {new['dest'][0]})")
+                lines.append(f"'{name}' 의 전송 주소가 변경되었습니다 ({old['dest'][0]} → {new['dest'][0]})")
         if len(lines) > found:
             hit.add(name)
     return lines, hit
@@ -79,7 +79,7 @@ async def watch_targets(actor: str, what: str) -> AsyncIterator[None]:
     try:
         lines, hit = target_changes(before, await _snapshot(), watched)
         if lines:
-            await notify(actor, f"알림 받는 곳을 약하게 하는 변경 {len(lines)}건 ({what})", lines, exclude=hit)
+            await notify(actor, f"알림 받는 곳 축소 {len(lines)}건 ({what})", lines, exclude=hit)
     except Exception:
         log.exception("관리 작업 알림 실패 (%s)", what)
 
@@ -109,8 +109,8 @@ async def privileged_group(actor: str, name: str, old: dict[str, Any] | None, ne
     joined = set(new["member_ids"]) - (set(old["member_ids"]) if old else set())
     lines = []
     if granted and new["member_ids"]:
-        lines.append(f"그룹 '{name}' 에 관리 권한 {', '.join(sorted(granted))} 을(를) 주었습니다 (구성원 {len(new['member_ids'])}명)")
+        lines.append(f"그룹 '{name}' 에 관리 권한 {', '.join(sorted(granted))} 을(를) 부여했습니다 (구성원 {len(new['member_ids'])}명)")
     if privileged and joined:
-        lines.append(f"관리 권한({', '.join(sorted(privileged))})이 있는 그룹 '{name}' 에 {len(joined)}명을 넣었습니다")
+        lines.append(f"관리 권한({', '.join(sorted(privileged))})이 있는 그룹 '{name}' 에 {len(joined)}명을 추가했습니다")
     if lines:
         await notify(actor, "관리 권한 부여", lines)

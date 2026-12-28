@@ -25,7 +25,7 @@ router = APIRouter(tags=["reports"])
 
 async def report_reader(user: User = Depends(require_permission("reports.view"))) -> User:
     if user.scopes is not None:
-        raise HTTPException(403, "조회 범위가 정해진 사용자는 전체 점검 보고서를 볼 수 없습니다")
+        raise HTTPException(403, "조회 범위가 제한된 사용자는 점검 보고서를 볼 수 없습니다")
     return user
 
 
@@ -122,12 +122,12 @@ async def resend_report(report_id: int, request: Request, body: SendBody | None 
     row = await _report(report_id)
     targets = (await report_config.load())["targets"]
     if not targets:
-        raise HTTPException(422, "받는 곳이 없습니다 — 환경설정 > 점검 보고서에서 수신 그룹·웹훅을 고르세요")
+        raise HTTPException(422, "받는 곳이 없습니다. 환경설정 > 점검 보고서에서 선택하세요")
     if not (body and body.all):
         sent = {d["target"] for d in row["deliveries"] if d["status"] == "sent"}
         targets = [t for t in targets if t not in sent]
         if not targets:
-            raise HTTPException(409, "설정된 받는 곳으로 이미 모두 보냈습니다 — 다시 보내려면 '모두 다시 보내기'")
+            raise HTTPException(409, "모든 받는 곳에 이미 보냈습니다. 다시 보내려면 '모두 다시 보내기'를 사용하세요")
     results = await scheduler.deliver(report_id, row["payload"], targets)
     await db.audit(user.username, "report.send", f"보고서 #{report_id}",
                    {"id": report_id, "all": bool(body and body.all), "results": results},

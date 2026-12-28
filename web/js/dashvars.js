@@ -15,7 +15,7 @@ export function varValues(variables, params = {}) {
 /** 변수 하나 → 검색 조건 하나 (term). 값이 그 키에 맞지 않으면(예: event_id:abc) 오류 */
 export function varTerm(variable, value) {
   const [term, ...rest] = parseTerms(`${variable.key}:${formatValue(value)}`);
-  if (!term || rest.length) throw new Error(`변수 ${variable.name} 의 값이 조건 하나가 아닙니다`);
+  if (!term || rest.length) throw new Error('검색 조건으로 쓸 수 없는 값입니다. 다른 값을 입력하세요.');
   return term;
 }
 

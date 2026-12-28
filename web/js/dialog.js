@@ -1,6 +1,7 @@
 // 모던 다이얼로그 & 토스트 알림 컴포넌트
 // 브라우저 기본 alert(), confirm() 대신 부드럽고 일관된 UI 제공
-import { SafeHTML, esc, html, raw } from './util.js';
+import { icon } from './icons.js';
+import { SafeHTML, esc, html, lockScroll } from './util.js';
 
 let toastContainer = null;
 
@@ -14,12 +15,7 @@ function ensureToastContainer() {
   return toastContainer;
 }
 
-const TOAST_ICONS = {
-  success: '<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>',
-  error: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>',
-  warning: '<svg viewBox="0 0 24 24"><path d="M10.3 3.4L1.7 18.5A2 2 0 0 0 3.4 21.5h17.2a2 2 0 0 0 1.7-3L13.7 3.4a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></svg>',
-  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
-};
+const TOAST_ICONS = { success: 'check', error: 'alert', warning: 'alert', info: 'info' };
 
 /**
  * 토스트 메시지를 화면에 띄웁니다.
@@ -33,16 +29,17 @@ export function toast(message, { type = 'info', duration = 3200, action = null }
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
   el.innerHTML = `
-    <div class="toast-icon">${TOAST_ICONS[type] || TOAST_ICONS.info}</div>
+    <div class="toast-icon">${icon(TOAST_ICONS[type] ?? 'info')}</div>
     <div class="toast-msg">${message instanceof SafeHTML ? message : esc(String(message ?? ''))}</div>
     ${action ? html`<button type="button" class="btn sm toast-action">${action.label}</button>` : ''}
-    <button type="button" class="toast-close" aria-label="닫기">✕</button>
+    <button type="button" class="toast-close" aria-label="닫기">${icon('close')}</button>
   `;
 
   const remove = () => {
     if (el.classList.contains('toast-out')) return;
     el.classList.add('toast-out');
     el.addEventListener('animationend', () => el.remove(), { once: true });
+    setTimeout(() => el.remove(), 400);   // 움직임을 끈 PC 에서는 끝났다는 신호가 오지 않을 수 있다
   };
 
   el.querySelector('.toast-close').addEventListener('click', remove);
@@ -72,20 +69,15 @@ export function confirmModal(opt) {
   } = options;
 
   return new Promise((resolve) => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
 
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
-    const dangerIcon = danger
-      ? '<span class="modal-danger-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.4L1.7 18.5A2 2 0 0 0 3.4 21.5h17.2a2 2 0 0 0 1.7-3L13.7 3.4a2 2 0 0 0-3.4 0z"/></svg></span>'
-      : '';
-
     overlay.innerHTML = html`
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="modal-head">
-          <div class="modal-title" id="modal-title">${danger ? raw(dangerIcon) : ''}${title}</div>
-          <button type="button" class="modal-close" data-cancel aria-label="닫기">✕</button>
+          <div class="modal-title" id="modal-title">${danger ? html`<span class="modal-danger-badge">${icon('alert')}</span>` : ''}${title}</div>
+          <button type="button" class="modal-close" data-cancel aria-label="닫기">${icon('close')}</button>
         </div>
         <div class="modal-body">
           <p class="modal-text">${message}</p>
@@ -98,7 +90,7 @@ export function confirmModal(opt) {
     `.s;
 
     const close = (result) => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       document.removeEventListener('keydown', onKeyDown);
       overlay.classList.add('closing');
       overlay.addEventListener('animationend', () => overlay.remove(), { once: true });
@@ -139,8 +131,7 @@ export function alertModal(opt) {
   const { title = '알림', message, confirmText = '확인' } = options;
 
   return new Promise((resolve) => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
 
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
@@ -148,7 +139,7 @@ export function alertModal(opt) {
       <div class="modal-card" role="dialog" aria-modal="true">
         <div class="modal-head">
           <div class="modal-title">${title}</div>
-          <button type="button" class="modal-close" data-confirm aria-label="닫기">✕</button>
+          <button type="button" class="modal-close" data-confirm aria-label="닫기">${icon('close')}</button>
         </div>
         <div class="modal-body">
           <p class="modal-text">${message}</p>
@@ -160,7 +151,7 @@ export function alertModal(opt) {
     `.s;
 
     const close = () => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       document.removeEventListener('keydown', onKeyDown);
       overlay.classList.add('closing');
       overlay.addEventListener('animationend', () => overlay.remove(), { once: true });
@@ -204,8 +195,7 @@ export function promptModal(opt) {
   } = options;
 
   return new Promise((resolve) => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
 
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
@@ -213,7 +203,7 @@ export function promptModal(opt) {
       <div class="modal-card" role="dialog" aria-modal="true">
         <div class="modal-head">
           <div class="modal-title">${title}</div>
-          <button type="button" class="modal-close" data-cancel aria-label="닫기">✕</button>
+          <button type="button" class="modal-close" data-cancel aria-label="닫기">${icon('close')}</button>
         </div>
         <div class="modal-body">
           <p class="modal-text">${message}</p>
@@ -231,7 +221,7 @@ export function promptModal(opt) {
     const input = overlay.querySelector('[data-input]');
 
     const close = (result) => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       document.removeEventListener('keydown', onKeyDown);
       overlay.classList.add('closing');
       overlay.addEventListener('animationend', () => overlay.remove(), { once: true });

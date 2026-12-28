@@ -106,7 +106,7 @@ def query_text(params) -> str:
     raw = params.getlist("query") if hasattr(params, "getlist") else [params.get("query")]
     raw = [v for v in raw if v is not None]
     if len(raw) > 1:
-        raise FilterError("query 는 한 번만 쓸 수 있습니다")
+        raise FilterError("query 는 한 번만 지정할 수 있습니다")
     return str(raw[0]) if raw and str(raw[0]).strip() else ""
 
 

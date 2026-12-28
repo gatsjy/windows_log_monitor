@@ -13,12 +13,12 @@ LATE_MIN = 100            # 이만큼 이상이면 알린다
 
 # 칸 → (점검 필요 문구, 무엇을 고치나)
 PROBLEMS = {
-    "parse_errors": ("해석하지 못해 일반 로그로 저장한 로그", "서버 로그의 정규화 오류를 확인하세요 (raw._ingest.error)"),
-    "unparsed": ("열 순서를 몰라 원문 그대로 둔 IIS 줄", "사용자·IP·상태 코드 규칙이 이 줄을 보지 못합니다 — 그 사이트의 #Fields 머리줄을 확인하세요"),
-    "template_mismatch": ("필드 수가 템플릿과 다른 Windows 이벤트", "이벤트 버전이 바뀌어 f.EventData 조건이 어긋날 수 있습니다 (ADR-038)"),
+    "parse_errors": ("해석 오류로 일반 로그로 저장한 로그", "raw._ingest.error 에서 오류 내용을 확인하세요"),
+    "unparsed": ("열 순서를 확인할 수 없어 원문으로 저장한 IIS 로그", "사용자·IP·상태 코드 규칙이 적용되지 않습니다. 해당 사이트의 #Fields 머리줄을 확인하세요"),
+    "template_mismatch": ("필드 수가 템플릿과 다른 Windows 이벤트", "f.EventData 조건이 맞지 않을 수 있습니다"),
     "future_n": ("발생 시각이 5분 넘게 미래인 로그", "PC 시계를 확인하세요"),
 }
-LABELS = {"parse_errors": "해석 오류", "unparsed": "원문 그대로", "template_mismatch": "템플릿 불일치", "late_n": "1시간+ 늦음",
+LABELS = {"parse_errors": "해석 오류", "unparsed": "원문 저장", "template_mismatch": "템플릿 불일치", "late_n": "1시간 이상 지연",
           "future_n": "미래 시각"}
 
 
@@ -35,9 +35,9 @@ def attention(q: dict[str, Any] | None) -> list[dict[str, str]]:
     total, rows, out = q["total"], q["rows"], []
     for column, (what, fix) in PROBLEMS.items():
         if total.get(column):
-            out.append({"level": "warn", "text": f"{what} {total[column]:,}건 — {_where(rows, column)}. {fix}"})
+            out.append({"level": "warn", "text": f"{what} {total[column]:,}건: {_where(rows, column)}. {fix}"})
     late, n = total.get("late_n", 0), total.get("n", 0)
     if late >= LATE_MIN and n and late / n > LATE_SHARE:
-        out.append({"level": "warn", "text": f"1시간 넘게 늦게 들어온 로그 {late:,}건({round(late / n * 100)}%) — {_where(rows, 'late_n')}. "
-                                             "에이전트가 밀린 로그를 보냈거나 PC 시계가 틀렸습니다 (알림 판단은 받은 시각 기준)"})
+        out.append({"level": "warn", "text": f"1시간 이상 늦게 수신한 로그 {late:,}건({round(late / n * 100)}%): {_where(rows, 'late_n')}. "
+                                             "에이전트 연결 상태와 PC 시계를 확인하세요"})
     return out

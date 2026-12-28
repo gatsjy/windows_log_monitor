@@ -1,40 +1,50 @@
 // 이벤트 목록 표 (검색 화면, 실시간 화면, 대시보드 위젯에서 공용).
 import { eventDoc } from './catalog.js';
 import { openEvent } from './drawer.js';
-import { categoryLabel, levelBadge, sourceLabel } from './levels.js';
+import { eventBadge, sourceLabel } from './levels.js';
 import { html } from './util.js';
 
-const pad = (n) => String(n).padStart(2, '0');
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+/** 'MM-DD HH:mm:ss.SSS'. 원본이 초까지만 주면(윈도 이벤트의 TimeCreated) 밀리초를 붙이지 않는다 — .000 은 잰 값이 아니다 */
 export function shortTime(value) {
   const d = new Date(value);
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const ms = d.getMilliseconds();
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${ms ? `.${pad(ms, 3)}` : ''}`;
 }
+
+// 긴 이름의 앞부분(모든 공급자가 같다)은 줄이고, 전체 이름은 마우스를 올리면
+const shortName = (name) => String(name ?? '').replace(/^Microsoft-Windows-/, '');
 
 /** 머리글. extra = 더 볼 열의 머리글 칸 내용(검색 화면 cols=, B-65) — 메시지 앞에 */
 export function eventHead(extra = []) {
   return html`<tr>
-  <th class="nowrap">발생 시각</th><th>수준</th><th>PC</th><th>분류</th><th>이벤트</th>${extra.map((x) => html`<th class="nowrap">${x}</th>`)}<th>메시지</th></tr>`;
+  <th class="nowrap">수준</th><th class="nowrap">발생 시각</th><th>PC</th><th>채널</th><th class="nowrap">이벤트 ID</th><th>공급자</th>${extra.map((x) => html`<th class="nowrap">${x}</th>`)}<th>메시지</th></tr>`;
 }
 export const EVENT_HEAD = eventHead();
+const BASE_COLS = 7;
 
 /** extra = [{label, value}] — 더 볼 열 (B-65). 모바일 카드에 그 열 이름이 보이게 칸마다 data-label */
 export function eventRow(ev, key, { flash = false, extra = [] } = {}) {
   const doc = eventDoc(ev.event_id, ev.source);
-  // Windows 이벤트는 서버가 만든 한 줄 요약(B-68)을 먼저 — 원래 메시지 첫 줄은 마우스를 올리면
-  const firstLine = ev.summary || (ev.message || '').split(/\r?\n/, 1)[0];
-  return html`<tr class="clickable${flash ? ' flash' : ''}" data-k="${key}">
-    <td class="nowrap num muted">${shortTime(ev.ts)}</td>
-    <td class="nowrap">${levelBadge(ev.level)}</td>
-    <td class="nowrap">${ev.host}</td>
-    <td class="nowrap ink-2" title="${[ev.channel, ev.provider].filter(Boolean).join(' · ')}">${ev.category ? categoryLabel(ev.category) : ev.channel || sourceLabel(ev.source)}</td>
-    <td class="nowrap">${ev.event_id != null ? html`<span class="num">${ev.event_id}</span>${doc ? html` <span class="muted">${doc}</span>` : ''}` : html`<span class="muted">${ev.provider ?? ''}</span>`}</td>
-    ${extra.map((c) => html`<td class="nowrap ev-extra" data-label="${c.label}" title="${c.value ?? ''}">${c.value ?? html`<span class="muted">–</span>`}</td>`)}
-    <td class="msg" title="${firstLine}">${firstLine}</td>
+  // Windows 이벤트는 서버가 만든 한 줄 요약(B-68)을 먼저 — 없으면 이벤트 ID 의 뜻 + 메시지 첫 줄
+  const firstLine = (ev.message || '').split(/\r?\n/, 1)[0];
+  const channel = ev.channel || sourceLabel(ev.source);
+  const time = shortTime(ev.ts);
+  return html`<tr class="clickable${flash ? ' flash' : ''}" data-k="${key}" id="ev-${key}">
+    <td class="nowrap">${eventBadge(ev)}</td>
+    <td class="nowrap mono ev-time">${time.slice(0, 14)}<span class="muted">${time.slice(14)}</span></td>
+    <td class="nowrap ev-host">${ev.host}</td>
+    <td class="ev-ch" title="${channel}">${shortName(channel)}</td>
+    <td class="nowrap mono">${ev.event_id ?? html`<span class="muted">–</span>`}</td>
+    <td class="ev-src" title="${ev.provider ?? ''}">${ev.provider ? shortName(ev.provider) : html`<span class="muted">–</span>`}</td>
+    ${extra.map((c) => html`<td class="nowrap mono ev-extra" data-label="${c.label}" title="${c.value ?? ''}">${c.value ?? html`<span class="muted">–</span>`}</td>`)}
+    <td class="msg" title="${firstLine}">${ev.summary ? ev.summary : html`${doc ? html`<b class="${firstLine ? 'ev-doc' : ''}">${doc}</b> ` : ''}${firstLine}`}</td>
   </tr>`;
 }
 
-/** 표 전체를 그린다. items 는 최신순. 행 클릭 시 상세 패널. */
-export function eventTable(el, items, { emptyText = '조건에 맞는 이벤트가 없습니다' } = {}) {
+export const emptyRow = (text, extra = 0) => html`<tr class="ev-none"><td colspan="${BASE_COLS + extra}" class="empty">${text}</td></tr>`;
+
+export function eventTable(el, items, { emptyText = '이벤트가 없습니다.' } = {}) {
   if (!items.length) {
     el.innerHTML = html`<div class="empty">${emptyText}</div>`;
     return;
@@ -45,12 +55,72 @@ export function eventTable(el, items, { emptyText = '조건에 맞는 이벤트�
   bindRows(el, (k) => items[Number(k)]);
 }
 
+const detail = (item) => (item.raw ? item : item.id);
+
 /** tbody 안 행 클릭 → 상세. lookup(key) 로 이벤트를 찾는다 */
 export function bindRows(el, lookup) {
+  if (el._rows) { el._rows.lookup = lookup; return; }   // 위젯은 새 로그마다 같은 요소에 다시 그린다 — 누를 때마다 여러 번 열리지 않게
+  el._rows = { lookup };
   el.addEventListener('click', (ev) => {
     const tr = ev.target.closest('tr[data-k]');
-    if (!tr) return;
-    const item = lookup(tr.dataset.k);
-    if (item) openEvent(item.raw ? item : item.id);
+    const item = tr && el._rows.lookup(tr.dataset.k);
+    if (item) openEvent(detail(item));
   });
+}
+
+/**
+ * 표를 화살표로 훑기: ↑/↓(또는 k/j) 고르기, Enter 상세, 상세가 열려 있으면 고르는 대로 따라 바뀐다.
+ * 입력 칸·단추에 있을 때와 다른 창(설정 패널·확인 창)이 떠 있을 때는 건드리지 않는다.
+ * @param {HTMLElement} rowsEl tbody
+ * @param {{lookup: (key: string) => object|undefined, more?: () => void, scroller?: () => HTMLElement|null}} opt
+ */
+export function rowNavigator(rowsEl, { lookup, more }) {
+  let selected = null;   // 고른 행의 key
+  let timer = null;
+  const rowOf = (key) => rowsEl.querySelector(`tr[data-k="${CSS.escape(String(key))}"]`);
+  const inspecting = () => Boolean(document.querySelector('.drawer.dock'));
+
+  function mark(tr) {
+    rowsEl.querySelectorAll('tr.sel').forEach((x) => { x.classList.remove('sel'); x.removeAttribute('aria-selected'); });
+    selected = tr?.dataset.k ?? null;
+    tr?.classList.add('sel');
+    tr?.setAttribute('aria-selected', 'true');
+  }
+  function open() {
+    const item = selected != null && lookup(selected);
+    if (item) openEvent(detail(item), { nav: { prev: () => move(-1), next: () => move(1) } });
+  }
+  function move(step) {
+    const now = selected != null ? rowOf(selected) : null;
+    let next = now ? (step > 0 ? now.nextElementSibling : now.previousElementSibling) : rowsEl.querySelector('tr[data-k]');
+    if (!next?.dataset.k) { if (step > 0) more?.(); return; }
+    mark(next);
+    next.scrollIntoView({ block: 'nearest' });
+    // 화살표를 누르고 있는 동안 지나가는 행마다 서버에 묻지 않게 — 멈춘 행만 연다
+    if (inspecting()) { clearTimeout(timer); timer = setTimeout(open, 140); }
+  }
+  const onClick = (e) => {
+    const tr = e.target.closest('tr[data-k]');
+    if (!tr) return;
+    clearTimeout(timer);
+    mark(tr);
+    open();
+  };
+  const onKey = (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!rowsEl.offsetParent) return;   // 다른 탭(통계·세션·필드)을 보는 중 — 안 보이는 목록이 움직이지 않게
+    if (document.querySelector('.drawer-overlay, .modal-overlay, .pop') || document.body.classList.contains('nav-open')) return;
+    const t = e.target;
+    if (t.closest?.('input, select, textarea, button, a, [contenteditable], .drawer')) return;
+    if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Enter' && selected != null) { e.preventDefault(); open(); }
+  };
+  rowsEl.addEventListener('click', onClick);
+  document.addEventListener('keydown', onKey);
+  return {
+    get selected() { return selected; },
+    clear() { mark(null); },
+    destroy() { clearTimeout(timer); rowsEl.removeEventListener('click', onClick); document.removeEventListener('keydown', onKey); },
+  };
 }

@@ -17,8 +17,8 @@ SEVERITY_COLORS = {"critical": "#d03b3b", "error": "#ec835a", "warning": "#fab21
 RESOLVED_COLOR = "#2f9e5b"   # 해소 통지 (B-35 2단계)
 LEVEL_LABELS = {1: "심각", 2: "오류", 3: "경고", 4: "정보", 5: "상세"}
 # 알림 종료 분류 (B-44) — 해결할 때 사람이 고른다. auto 는 엔진의 자동 해소(사람이 고를 수 없음)
-RESOLUTION_LABELS = {"tp_malicious": "정탐 — 의심 행위", "tp_expected": "정탐 — 예상된 관리 작업", "fp_rule": "오탐 — 규칙 문제",
-                     "fp_data": "오탐 — 데이터 문제", "undetermined": "판단 불가", "auto": "자동 해소"}
+RESOLUTION_LABELS = {"tp_malicious": "정탐: 의심 행위", "tp_expected": "정탐: 예상된 관리 작업", "fp_rule": "오탐: 규칙 문제",
+                     "fp_data": "오탐: 데이터 문제", "undetermined": "판단 불가", "auto": "자동 해소"}
 
 
 def local(dt: datetime | None) -> str:
@@ -208,13 +208,13 @@ class AlertMessage:
             unit = self.group_unit
             target = f" · {len(self.grouped)}{unit} ({', '.join(keys)}{f' 외 {rest}{unit}' if rest > 0 else ''})"
         prefix = ("[테스트] " if self.test else "[해소] " if self.resolved
-                  else f"[다시 알림 — {self.escalation}] " if self.escalation else "")
+                  else f"[다시 알림: {self.escalation}] " if self.escalation else "")
         return f"{prefix}[{self.severity_label}] {self.rule}{target}"
 
     def summary(self) -> str:
         text = self._summary()
         if self.escalation and not self.resolved and not self.test:   # 에스컬레이션 (B-43): 왜 다시 오는지 먼저
-            return f"{self.escalation} — 담당자가 확인하세요. {text}"
+            return f"{self.escalation}. 담당자가 확인하세요. {text}"
         return text
 
     @property
@@ -237,28 +237,28 @@ class AlertMessage:
             return self._group_summary()
         if self.resolved:
             if self.kind == "agent_silent":
-                return f"{self.group_key} 에서 로그/하트비트가 다시 들어옵니다 — 자동으로 해결했습니다 ({local(self.resolved_at)})"
+                return f"{self.group_key} 에서 로그/하트비트 수신이 재개되어 자동으로 해결했습니다 ({local(self.resolved_at)})"
             if self.kind == "stream_silent":
-                return f"{self.group_key} 로그가 다시 들어옵니다 — 자동으로 해결했습니다 ({local(self.resolved_at)})"
+                return f"{self.group_key} 로그 수신이 재개되어 자동으로 해결했습니다 ({local(self.resolved_at)})"
             target = f"{self.group_key} 에서 " if self.group_key else ""
-            return (f"{target}최근 {_window_text(self.window_sec)} 동안 조건에 맞는 이벤트가 기준({self.threshold:,}건) 아래로 "
-                    f"내려가 자동으로 해결했습니다 ({local(self.resolved_at)})")
+            return (f"{target}최근 {_window_text(self.window_sec)} 동안 조건에 맞는 이벤트가 기준({self.threshold:,}건) 미만으로 "
+                    f"감소해 자동으로 해결했습니다 ({local(self.resolved_at)})")
         if self.kind in ("config", "system"):   # 내장 알림 (ADR-043·045): 설명 첫 줄이 요약, 나머지가 내용
             return self.description.split("\n", 1)[0]
         if self.kind == "agent_silent":
-            return (f"{self.group_key} 에서 {_window_text(self.window_sec)} 이상 로그/하트비트가 들어오지 않았습니다 "
+            return (f"{self.group_key} 에서 {_window_text(self.window_sec)} 이상 로그/하트비트 수신이 없습니다 "
                     f"(마지막 수신 {local(self.last_event_at)})")
         if self.kind == "stream_silent":
             per_day = (self.stream or {}).get("per_day")
             usual = f"평소 하루 {per_day:,}건, " if per_day else ""
-            return (f"{self.group_key} 로그가 {_window_text(self.window_sec)} 넘게 들어오지 않습니다 — PC 는 살아 있습니다 "
-                    f"({usual}마지막 수신 {local(self.last_event_at)}). 감사 정책·에이전트 설정을 확인하세요")
+            return (f"{self.group_key} 로그가 {_window_text(self.window_sec)} 넘게 수신되지 않습니다 "
+                    f"({usual}마지막 수신 {local(self.last_event_at)}). PC 연결은 정상입니다. 감사 정책·에이전트 설정을 확인하세요.")
         if self.kind == "new_terms" and self.terms:
             return self._terms_summary()
         if self.kind == "correlation" and self.correlation:
             steps = " → ".join(f"{s['name']}({s['rule']})" for s in self.correlation.get("tactics", []))
             return (f"{self.group_key} 에서 최근 {_window_text(self.window_sec)} 동안 서로 다른 전술 "
-                    f"{len(self.correlation.get('tactics', [])):,}개 (기준 {self.threshold:,}개 이상) — {steps}")
+                    f"{len(self.correlation.get('tactics', [])):,}개 (기준 {self.threshold:,}개 이상): {steps}")
         target = f"{self.group_key} 에서 " if self.group_key else ""
         if self.distinct_field:
             label = DISTINCT_LABELS.get(self.distinct_field, self.distinct_field.removeprefix("f."))
@@ -274,34 +274,34 @@ class AlertMessage:
         days = t.get("history_days") or 0
         if "items" in t:   # 한 주기에 몰려온 새 조합 — 하나로 (burst)
             first = [" · ".join(f"{label} {v}" for label, v in zip(labels, item["values"], strict=False)) for item in t["items"][:5]]
-            return (f"처음 보는 값 조합 {t.get('count', len(t['items'])):,}개가 한꺼번에 들어왔습니다 (최근 {days}일 동안 없던 값) — "
-                    + ", ".join(first) + (" 외" if t.get("count", 0) > 5 else "") + ". 네트워크·계정 변경이 아니면 확인하세요")
+            return (f"처음 보는 값 조합 {t.get('count', len(t['items'])):,}개가 한꺼번에 발생했습니다 (최근 {days}일 동안 없던 값): "
+                    + ", ".join(first) + (" 외" if t.get("count", 0) > 5 else "") + ". 서브넷·계정 일괄 변경 여부를 확인하세요.")
         pairs = " · ".join(f"{label} {v}" for label, v in zip(labels, t.get("values", []), strict=False))
         again = ""
         if t.get("prev_last_seen"):
-            again = f" — 마지막으로 본 지 {_days_since(t['prev_last_seen'], self.fired_at)}일 만에 다시"
+            again = f" (이전 발생 {_days_since(t['prev_last_seen'], self.fired_at)}일 전)"
         where = f" ({t['host']})" if t.get("host") else ""
-        return f"처음 보는 값: {pairs}{where} — 최근 {days}일 동안 없던 조합입니다{again}"
+        return f"처음 보는 값: {pairs}{where}. 최근 {days}일 동안 없던 조합입니다{again}."
 
     def _group_summary(self) -> str:
         n, unit = len(self.grouped), self.group_unit
         if self.resolved:
-            return f"{n}{unit}의 알림이 조건이 풀려 자동으로 해결됐습니다 ({local(self.resolved_at)})"
+            return f"알림 {n}{unit}의 조건이 해소되어 자동으로 해결했습니다 ({local(self.resolved_at)})"
         if self.kind == "agent_silent":
-            return f"{n}대에서 {_window_text(self.window_sec)} 이상 로그/하트비트가 들어오지 않았습니다"
+            return f"{n}대에서 {_window_text(self.window_sec)} 이상 로그/하트비트 수신이 없습니다"
         if self.kind == "stream_silent":
-            return (f"{n}{unit}의 로그가 {_window_text(self.window_sec)} 넘게 들어오지 않습니다 — PC 는 살아 있습니다. "
-                    "감사 정책·에이전트 설정을 확인하세요")
+            return (f"{n}{unit}의 로그가 {_window_text(self.window_sec)} 넘게 수신되지 않습니다. PC 연결은 정상입니다. "
+                    "감사 정책·에이전트 설정을 확인하세요.")
         if self.kind in ("config", "system"):
-            return f"같은 알림 {n}건을 묶어 보냅니다 — 내용은 알림 화면에서 확인하세요"
+            return f"같은 알림 {n}건을 묶어 보냅니다. 상세 내용은 알림 화면에서 확인하세요."
         if self.kind == "new_terms":
-            return f"처음 보는 값 알림 {n}건을 묶어 보냅니다 — 값 조합은 아래와 알림 화면에서 확인하세요"
+            return f"처음 보는 값 알림 {n}건을 묶어 보냅니다. 상세 내용은 알림 화면에서 확인하세요."
         if self.kind == "correlation":
-            return f"여러 전술이 이어진 개체 {n}건을 묶어 보냅니다 — 묶은 알림은 알림 화면에서 확인하세요"
+            return f"여러 전술이 탐지된 개체 {n}건을 묶어 보냅니다. 상세 내용은 알림 화면에서 확인하세요."
         basis = (f"서로 다른 {DISTINCT_LABELS.get(self.distinct_field, self.distinct_field)} {self.distinct_min:,}개 이상"
                  if self.distinct_field else f"기준 {self.threshold:,}건 이상")
-        return (f"같은 규칙의 알림 {n}건을 묶어 보냅니다 — {n}{unit}에서 최근 {_window_text(self.window_sec)} 동안 조건에 맞는 "
-                f"이벤트 ({basis}), 모두 {self.event_count:,}건")
+        return (f"같은 규칙의 알림 {n}건을 묶어 보냅니다. {n}{unit}에서 최근 {_window_text(self.window_sec)} 동안 조건에 맞는 "
+                f"이벤트 총 {self.event_count:,}건 ({basis})")
 
     def group_lines(self) -> list[str]:
         """묶음 알림의 대상 목록 — '- PC-001 · 12건 · 2026-11-02 10:01:02 · #1234', 넘치면 '… 외 n건'."""
@@ -310,7 +310,7 @@ class AlertMessage:
             count = f" · {int(g.get('event_count') or 0):,}건" if self.kind == "count" and not self.resolved else ""
             lines.append(f"- {_short(g['group_key'] or '-', 120)}{count} · {local(_dt(g.get('fired_at')))} · #{g['id']}")
         if len(self.grouped) > GROUP_LIST_MAX:
-            lines.append(f"… 외 {len(self.grouped) - GROUP_LIST_MAX:,}건 — 전체는 알림 화면에서")
+            lines.append(f"… 외 {len(self.grouped) - GROUP_LIST_MAX:,}건 (전체 목록은 알림 화면에서 확인)")
         return lines
 
     def distinct_line(self) -> str:
@@ -333,7 +333,7 @@ class AlertMessage:
                          f"{a.get('rule')} · {_short(str(a.get('group_key') or '-'), 80)}{tactic} #{a.get('id')}")
         more = int(self.correlation.get("count") or len(items)) - len(items)
         if more > 0:
-            lines.append(f"… 외 {more:,}건 — 전체는 알림 화면에서")
+            lines.append(f"… 외 {more:,}건 (전체 목록은 알림 화면에서 확인)")
         return lines
 
     def lifecycle_line(self) -> str:
@@ -341,8 +341,8 @@ class AlertMessage:
         if self.previous_id is None:
             return ""
         if self.recurred:
-            return f"해결된 알림(#{self.previous_id}) 뒤 새로 발생했습니다 — 재알림 간격과 상관없이 알립니다"
-        return f"지난 알림(#{self.previous_id}, {local(self.previous_fired_at)}) 이후 이 대상에서 {self.since_previous:,}건"
+            return f"알림 #{self.previous_id} 해결 후 다시 발생했습니다."
+        return f"이전 알림(#{self.previous_id}, {local(self.previous_fired_at)}) 이후 이벤트 {self.since_previous:,}건"
 
     def delayed_line(self) -> str:
         """발생 시각이 집계 구간보다 한참 앞선 이벤트가 섞였다 — 장애 뒤 에이전트가 밀린 로그를 한꺼번에 보내면 몇 시간에
@@ -352,18 +352,18 @@ class AlertMessage:
         window = timedelta(seconds=self.window_sec)
         if self.fired_at - self.first_event_at <= max(2 * window, window + timedelta(hours=1)):
             return ""
-        return (f"지연 수신분 포함 — 발생 시각 {local(self.first_event_at)} ~ {local(self.last_event_at)}"
-                " (밀린 로그를 한꺼번에 받았거나 PC 시계가 틀렸을 수 있습니다)")
+        return (f"지연 수신된 로그 포함: 발생 시각 {local(self.first_event_at)} ~ {local(self.last_event_at)}"
+                ". 에이전트 연결 상태와 PC 시계를 확인하세요.")
 
     def resolved_line(self) -> str:
         """해소 통지: 어느 알림이 언제부터 언제까지였나."""
         if not self.resolved:
             return ""
-        number = f"알림 #{self.alert_id} " if self.alert_id else "알림 "
+        number = f"알림 #{self.alert_id}" if self.alert_id else "알림"
         start = min(self.started_at, self.fired_at) if self.started_at else self.fired_at
         first = "처음 알림 " if start < self.fired_at else ""   # 재알림 간격마다 다시 알렸으면 그 처음부터
         lasted = _lasted(start, self.resolved_at)
-        return f"{number}— {first}{local(start)} 발생 → {local(self.resolved_at)} 해결{f' ({lasted})' if lasted else ''}"
+        return f"{number}: {first}{local(start)} 발생 → {local(self.resolved_at)} 해결{f' ({lasted})' if lasted else ''}"
 
     @property
     def detail(self) -> str:
@@ -399,10 +399,10 @@ class AlertMessage:
                 head = f"- {local(_dt(s.get('ts')))} [{LEVEL_LABELS.get(s.get('level'), s.get('level'))}] {s.get('host')}"
                 ident = " ".join(str(x) for x in (s.get("channel"), s.get("event_id")) if x)
                 message = (s.get("message") or "").split("\n", 1)[0].strip()[:200]
-                lines.append(f"{head} {ident} — {message}")
+                lines.append(f"{head} {ident}: {message}")
         if self.link:
             lines += ["", f"자세히 보기: {self.link}"]
-        lines += ["", "— Log Monitor"]
+        lines += ["", "Log Monitor"]
         return "\n".join(lines)
 
     def html(self) -> str:
@@ -434,7 +434,7 @@ class AlertMessage:
             f"{e(local(self.resolved_at) if self.resolved else self.fired_text())}</div>"
             f"<div style='font-size:17px;font-weight:600'>{e(self.title())}</div></div>"
             f"<p>{e(self.summary())}</p>{desc}{table}{link}"
-            "<p style='font-size:12px;color:#898781'>— Log Monitor</p></div>"
+            "<p style='font-size:12px;color:#898781'>Log Monitor</p></div>"
         )
 
 
