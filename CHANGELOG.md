@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-28
+
 ### 추가
 - **에이전트 지우기를 '설정 > 앱' 에서 (B-28, ADR-074):** Windows PC 에 설치하면 **설정 > 앱**(제어판 '프로그램 제거')에 `knuh 윈도우 모니터링` 으로 등록됩니다. 제거를 누르면 관리자 권한을 묻고, 지울 것(서비스·설정과 API 키·읽은 위치·못 보낸 로그·묶음이 푼 Fluent Bit)을 보여 준 뒤 지웁니다. 지우기 도구는 설치할 때 `C:\Program Files\knuh-agent` 에 복사되어 묶음 폴더를 지운 뒤에도 쓸 수 있습니다. 여러 대는 묶음의 `uninstall.cmd`·`uninstall.ps1` 두 파일만 공유 폴더에 두고 `uninstall.cmd /quiet`(GPO·SCCM) — 0.9.1 이하 묶음으로 설치한 PC 도 알아보고, 설치된 것이 없으면 0 을 돌려줍니다(PC 의 사본은 이 판 이후 설치에만 있음). 곧 다시 설치할 PC 는 `/keepdata`. Fluent Bit 은 묶음이 푼 것만 지우고, 다른 서비스가 쓰거나 Fluent Bit 설치 프로그램으로 깐 것은 남깁니다.
 - **Linux 에이전트 지우기:** `sudo /etc/wlm-agent/uninstall.sh`(묻지 않으려면 `--yes`, 읽은 위치·못 보낸 로그를 남기려면 `--keep-data` — API 키가 든 `/etc/wlm-agent` 는 늘 지움). 설치 묶음이 설치한 Fluent Bit 패키지는 다른 서비스가 쓰지 않으면 함께 지웁니다 — 쓰는지는 유닛(시스템 유닛 폴더 모두와 사용자 유닛의 공용 폴더)과 그 Fluent Bit 을 돌리는 프로세스(패키지를 그 자리에서 올려 지워진 옛 실행 파일로 도는 것, 컨테이너·chroot 에 그 폴더나 실행 파일 하나를 바인드 마운트해 돌리는 것 포함)로 봅니다. 다른 패키지가 그 Fluent Bit 에 의존하면 패키지를 남기고 그 이름을 알리며, 패키지 관리자가 지우기를 거절하면 그 메시지를 보여 주고 1 로 끝납니다(원인을 고쳐 다시 실행하면 이어서 지움). 보류(hold) 표시가 있어도 묶음이 설치한 것이면 지운다고 목록에 보여 줍니다. 서비스의 덮어쓰기 조각(`wlm-agent.service.d` — `systemctl set-property` 의 자원 제한 포함)도 지웁니다. 0.9.1 이하로 설치한 서버는 새 묶음의 `sudo bash ./uninstall.sh`.
@@ -337,6 +339,7 @@ Phase 1(수집·저장·화면)과 Phase 2(알림·인증·환경설정·로그 
 - 로그 로테이션: DB(90일) → 압축 보관 파일(SHA-256) → 삭제(365일), 복원·무결성 확인.
 - 성능: 500만 건 벤치마크(`tools/bench`), PostgreSQL 설정 튜닝.
 
+[0.9.2]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.2
 [0.9.1]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.1
 [0.9.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.0
 [0.8.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.8.0
