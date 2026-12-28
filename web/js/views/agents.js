@@ -317,8 +317,8 @@ export async function mount(root, params) {
       root.querySelector('[data-summary]').innerHTML = html`${[
         ['전체', items.length, ''], ['온라인', count('online'), statusBadge('online')],
         ['지연', count('stale'), statusBadge('stale')], ['오프라인', count('offline'), statusBadge('offline')],
-      ].map(([label, n, badge]) => html`<section class="card" style="grid-column: span 3"><div class="card-body">
-        <div class="stat"><div class="stat-meta">${badge || label}</div><div class="stat-value">${fmtNum(n)}<small>대</small></div></div>
+      ].map(([label, n, badge]) => html`<section class="card stat-card" style="grid-column: span 3"><div class="card-head"><h2 class="card-title">${badge || label}</h2></div><div class="card-body">
+        <div class="stat"><div class="stat-value">${fmtNum(n)}<small>대</small></div></div>
       </div></section>`)}`;
 
       const table = root.querySelector('[data-table]');

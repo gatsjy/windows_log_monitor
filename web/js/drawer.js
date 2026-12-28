@@ -6,7 +6,7 @@ import { eventDoc } from './catalog.js';
 import { eventXml } from './eventxml.js';
 import { icon } from './icons.js';
 import { jsonView } from './jsonview.js';
-import { categoryLabel, eventBadge, levelBadge, sourceLabel } from './levels.js';
+import { categoryLabel, eventBadge, levelBadge, levelLabel, sourceLabel } from './levels.js';
 import { accountKey, addTerm, aliasPath, formatTerm, parseTerms } from './querylang.js';
 import { runTest } from './ruletest.js';
 import { searchContext as currentSearch } from './searchctx.js';
@@ -267,11 +267,12 @@ export async function openEvent(evOrId, { nav = null } = {}) {
     <h2>${doc || ev.summary || ev.provider || ev.channel || sourceLabel(ev.source)}</h2>`;
 
   body.innerHTML = html`
+    ${doc && ev.summary ? html`<p class="summary-line">${ev.summary}</p>` : ''}
     <dl class="kv">
       ${row(ev.source === 'iis' ? 'HTTP 상태' : '이벤트 ID', mono(ev.event_id), ev.event_id != null ? { event_id: ev.event_id } : null)}
       ${row('공급자', ev.provider, ev.provider ? { provider: ev.provider } : null)}
       ${ev.username ? row('사용자', ev.username, { user: ev.username }) : row('사용자', null)}
-      ${ev.username ? row('계정', html`<code title="도메인과 대소문자를 뺀 계정 이름">${accountKey(ev.username)}</code>${entityValue('user', accountKey(ev.username), '')}`,
+      ${ev.username ? row('계정', html`<span title="도메인과 대소문자를 뺀 계정 이름">${accountKey(ev.username)}</span>${entityValue('user', accountKey(ev.username), '')}`,
         { account: accountKey(ev.username) }) : ''}
       ${row('PC', entityValue('host', ev.host, ev.host), { host: ev.host })}
       ${ev.src_ip ? row('접속 IP', entityValue('ip', ev.src_ip, mono(ev.src_ip)), { ip: ev.src_ip }) : ''}
@@ -279,7 +280,7 @@ export async function openEvent(evOrId, { nav = null } = {}) {
       ${row('분류', categoryLabel(ev.category), ev.category ? { category: ev.category } : null)}
       ${row('채널', ev.channel, ev.channel ? { channel: ev.channel } : null)}
       ${row('소스', sourceLabel(ev.source), { source: ev.source })}
-      ${row('수준', levelBadge(ev.level), { level: ev.level })}
+      ${row('수준', levelLabel(ev.level), { level: ev.level })}
       ${row('발생 시각', html`<span class="mono">${fmtTime(ev.ts)}</span> <span class="muted">${fmtRelative(ev.ts)}</span>`)}
       ${row('수집 시각', mono(fmtTime(ev.received_at)))}
     </dl>
@@ -287,8 +288,7 @@ export async function openEvent(evOrId, { nav = null } = {}) {
       <button type="button" role="tab" data-pane-tab="${k}">${label}</button>`)}</div>
 
     <div data-pane="message">
-      ${ev.summary ? html`<p class="summary-line">${ev.summary}</p>` : ''}
-      <div class="code-head"><span class="muted">메시지</span><button class="btn ghost sm" type="button" data-copy-msg>${copyLabel()}</button></div>
+      <div class="code-head"><span class="muted">원문</span><button class="btn ghost sm" type="button" data-copy-msg>${copyLabel()}</button></div>
       <pre class="message-box">${ev.message || '(메시지 없음)'}</pre>
       ${ev.decoded?.length ? html`<div class="section-title">코드 의미</div>
         <dl class="kv">${ev.decoded.map((d) => html`<dt>${d.field}</dt><dd><code>${d.value}</code> <span class="ink-2">${d.meaning}</span></dd>`)}</dl>` : ''}

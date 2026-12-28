@@ -86,7 +86,7 @@ export async function mount(root, params) {
     setStatus('off', '연결 중…');
     const mine = new EventSource(`/api/live?${qs(state)}`);
     source = mine;
-    source.onopen = () => setStatus('', paused ? '일시정지' : '수신 중');
+    source.onopen = () => setStatus('', paused ? '일시정지' : '실시간');
     source.onerror = async () => {
       if (mine.readyState !== EventSource.CLOSED) { setStatus('bad', '재연결 중…'); return; }
       // 400 등으로 끊김(EventSource 는 본문을 못 읽는다) → 해석 API 로 문장 오류 위치를 받아 보여 준다
@@ -114,7 +114,7 @@ export async function mount(root, params) {
 
   pauseBtn.addEventListener('click', () => {
     paused = !paused;
-    setStatus(paused ? 'off' : '', paused ? '일시정지' : '수신 중');
+    setStatus(paused ? 'off' : '', paused ? '일시정지' : '실시간');
     if (!paused && pending.length) { addRows(pending); pending = []; }
     paintPause();
   });

@@ -7,6 +7,7 @@ import { barList } from '../charts.js';
 import { eventDoc } from '../catalog.js';
 import { fieldValue } from '../livefilter.js';
 import { categoryLabel, levelBadge, levelColor, sourceLabel } from '../levels.js';
+import { html } from '../util.js';
 
 const COLUMNS = new Set(['host', 'channel', 'provider', 'source', 'event_id', 'level', 'category', 'user', 'account', 'ip']);
 // 서버(repository.TOP_SKIP_EMPTY)와 같이: 사용자·IP 는 값 없는 이벤트를 세지 않는다
@@ -20,7 +21,8 @@ function draw(body, cfg, ctx, st) {
     label: it.value == null ? '(없음)'
       : field === 'level' ? levelBadge(Number(it.value))
         : field === 'source' ? sourceLabel(it.value)
-          : field === 'category' ? categoryLabel(it.value) : it.value,
+          : field === 'category' ? categoryLabel(it.value)
+            : field === 'ip' || field === 'event_id' ? html`<span class="mono">${it.value}</span>` : it.value,
     sub: field === 'event_id' ? eventDoc(it.value, (cfg.query || {}).source || ((cfg.query || {}).category === 'iis' ? 'iis' : null)) : '',
     color: field === 'level' ? levelColor(Number(it.value)) : cfg.color || 'var(--data)',
   }));

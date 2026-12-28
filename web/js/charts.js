@@ -8,6 +8,30 @@ import { categoryLabel, levelColor, levelLabel, sourceLabel } from './levels.js'
 const GAP = 2;    // 막대 사이
 const SEAM = 1;   // 쌓은 조각 사이
 
+/** i 번째 칸의 막대 [x, 폭]. 칸의 경계를 정수로 맞춰 막대가 번지지 않고 틈이 어디서나 같다 */
+export function columnAt(left, band, i) {
+  if (band < 1) return [left + i * band, band];   // 1px 보다 좁은 칸은 정수로 맞추면 두 칸이 같은 자리에 겹쳐 앞 칸의 오류를 덮는다
+  const a = Math.round(left + i * band);
+  const w = Math.round(left + (i + 1) * band) - a;
+  const bar = Math.max(1, Math.min(24, w - (band > 4 ? GAP : 1)));
+  return [a + Math.floor((w - bar) / 2), bar];
+}
+
+/** 한 칸에 쌓을 조각 [{y, h, color}]. 정수 픽셀이고, 0 이 아니면 1px 이상 — 수백 건 위의 오류 한두 건도 사라지지 않는다.
+ *  틈은 맞닿은 두 조각이 모두 3px 이상일 때만 (얇은 조각이 막대에서 떨어져 떠 보였다) */
+export function stackColumn(parts, floor, scale) {
+  let base = floor, sum = 0, below = 0;
+  return parts.filter((p) => p.v > 0).map((p) => {
+    sum += p.v;
+    const y = Math.min(base - 1, Math.round(floor - sum * scale));
+    const h = base - y;
+    const seam = below >= 3 && h >= 3 ? SEAM : 0;
+    base = y;
+    below = h;
+    return { y, h: h - seam, color: p.color };
+  });
+}
+
 /** 왼쪽 눈금이 차지하는 폭 (11px 글자, 한글은 한 칸이 넓다) — 가장 긴 눈금이 카드 제목과 같은 선에서 시작하게 */
 export const axisWidth = (labels) => Math.ceil(Math.max(0, ...labels.map((t) => [...String(t)].reduce((w, c) => w + (c > '\u00ff' ? 11 : /[.,]/.test(c) ? 3.2 : 6.9), 0)))) + 8;
 
@@ -118,7 +142,6 @@ export function columnChart(el, opt) {
     const ph = height - M.top - M.bottom;
     const y = (v) => M.top + ph - (v / top) * ph;
     const band = pw / n;
-    const barW = Math.max(1, Math.min(24, band - GAP));
 
     let s = '';
     for (let v = 0; v <= top + 1e-9; v += step) {
@@ -130,19 +153,10 @@ export function columnChart(el, opt) {
     s += html`<rect class="sel-band" x="0" y="${M.top}" width="${band}" height="${ph}" visibility="hidden"/>`;
 
     buckets.forEach((_, i) => {
-      const x = M.left + i * band + (band - barW) / 2;
-      const visible = series.filter((se) => (se.values[i] || 0) > 0);
-      let base = y(0);
-      visible.forEach((se, j) => {
-        const h = (se.values[i] / top) * ph;
-        const segTop = base - h;
-        const bottom = base - (j > 0 ? SEAM : 0);
-        const segH = bottom - segTop;
-        if (segH >= 0.5) {
-          s += html`<rect class="bar" x="${x}" y="${segTop}" width="${barW}" height="${segH}" fill="${se.color}"/>`;
-        }
-        base = segTop;
-      });
+      const [x, w] = columnAt(M.left, band, i);
+      for (const r of stackColumn(series.map((se) => ({ v: se.values[i] || 0, color: se.color })), M.top + ph, ph / top)) {
+        s += html`<rect class="bar" x="${x}" y="${r.y}" width="${w}" height="${r.h}" fill="${r.color}"/>`;
+      }
     });
 
     const maxLabels = Math.max(2, Math.floor(pw / 90));
@@ -252,12 +266,18 @@ export function barList(el, rows, onClick) {
 
 // --------------------------------------------------------------- 숫자 카드의 작은 막대
 /** 구간마다 막대 하나 — 건수라서 이어진 선이 아니라 큰 차트와 같은 막대로. 0 인 구간은 바닥선만 남는다 */
-export function sparkline(values, color = 'var(--data)') {
+export function sparkline(values, color = 'var(--data)', most = values?.length) {
   if (!values?.length) return '';
-  const max = Math.max(...values, 1);
-  const step = 100 / values.length;
-  return html`<svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+  const k = Math.ceil(values.length / most);   // 좁은 자리에서는 이웃한 칸을 묶어 막대 수를 줄인다 — 1px 도 안 되는 틈은 얼룩으로 보인다
+  // 합이 아니라 칸마다의 평균: 마지막 묶음은 칸이 모자랄 수 있어, 합으로 그리면 늘 '방금 반으로 줄었다'로 보인다
+  const means = Array.from({ length: Math.ceil(values.length / k) }, (_, i) => {
+    const group = values.slice(i * k, (i + 1) * k);
+    return group.reduce((a, b) => a + b, 0) / group.length;
+  });
+  const max = Math.max(...means) || 1;
+  const step = 100 / means.length;
+  return html`<svg viewBox="0 0 100 32" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">
     <rect x="0" y="31" width="100" height="1" fill="var(--border)"/>
-    ${values.map((v, i) => (v > 0 ? html`<rect x="${(i * step).toFixed(2)}" y="${(31 - Math.max(1.5, (v / max) * 30)).toFixed(2)}"
-      width="${(step * 0.78).toFixed(2)}" height="${Math.max(1.5, (v / max) * 30).toFixed(2)}" fill="${color}"/>` : ''))}</svg>`;
+    ${means.map((v, i) => (v > 0 ? html`<rect x="${(i * step).toFixed(2)}" y="${(31 - Math.max(1.5, (v / max) * 30)).toFixed(2)}"
+      width="${(step * 0.7).toFixed(2)}" height="${Math.max(1.5, (v / max) * 30).toFixed(2)}" fill="${color}"/>` : ''))}</svg>`;
 }

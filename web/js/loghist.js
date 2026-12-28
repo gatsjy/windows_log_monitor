@@ -1,6 +1,6 @@
 // 검색 칸 바로 아래의 얇은 막대 그래프: 시간대별 심각·오류와 경고. 막대를 누르면 그 시간대로, 끌면 여러 칸으로 좁힌다.
 // PC 를 두 대 이상 고르면 PC 마다 한 줄씩 나눠 같은 눈금으로 견줄 수 있다. 조건·조회는 화면(events.js)이 맡고 여기는 그리기만.
-import { axisWidth, observeWidth, tickLabel } from './charts.js';
+import { axisWidth, columnAt, observeWidth, stackColumn, tickLabel } from './charts.js';
 import { icon } from './icons.js';
 import { levelColor, levelLabel } from './levels.js';
 import * as tooltip from './tooltip.js';
@@ -10,8 +10,8 @@ const MODE_KEY = 'wlm.events.hist';        // 'err' | 'all'
 const SPLIT_KEY = 'wlm.events.hist.split'; // PC 별로 나눠 보기
 const PLOT = 46;       // 한 줄일 때 막대 높이
 const LANE = 20;       // PC 별 한 줄
+const TOP = 4;         // 가장 큰 값의 눈금이 잘리지 않게
 const AXIS = 18;
-const MIN_H = 1.5;     // 한 건짜리 막대도 보이게
 const NOT_PICKED = '선택한 시간대 없음';   // 화면 읽기가 칸 번호만 읽지 않게
 const ERR = [{ key: 'error', label: '심각·오류', levels: [1, 2], color: 'var(--lvl-2)' }, { key: 'warn', label: '경고', levels: [3], color: 'var(--lvl-3)' }];
 export const MAX_LANES = 7;   // 서버가 이름을 나눠 주는 수 (routers/query._MAX_SERIES). 넘으면 합계만
@@ -85,7 +85,7 @@ export function logHistogram(el, { onSelect, onView, onBack }) {
       <button type="button" class="btn ghost sm" data-back hidden>${icon('back')}이전 구간</button>
       <div class="seg" role="group" aria-label="PC별 보기" data-split hidden><button type="button" data-v="0">합계</button><button type="button" data-v="1">PC별</button></div>
       <div class="seg" role="group" aria-label="표시할 수준" data-mode><button type="button" data-v="err">오류·경고</button><button type="button" data-v="all">전체</button></div></div>
-    <div class="lh-body chart-wrap" data-body><div class="skeleton" style="height:${PLOT + AXIS}px"></div></div>`;
+    <div class="lh-body chart-wrap" data-body><div class="skeleton" style="height:${TOP + PLOT + AXIS}px"></div></div>`;
   const body = el.querySelector('[data-body]');
   const q = (name) => el.querySelector(`[data-${name}]`);
   const shownMode = () => (data?.forceAll ? 'all' : mode);
@@ -94,7 +94,7 @@ export function logHistogram(el, { onSelect, onView, onBack }) {
   function paintHead() {
     const now = shownMode();
     q('title').textContent = now === 'err' ? '시간대별 오류·경고' : '시간대별 로그';
-    const keys = data && now === 'err' ? stackOf(data.levels, data.buckets.length, 'err') : [];
+    const keys = data && now === 'err' ? stackOf(data.levels, data.buckets.length, 'err').filter((s) => total(s.values)) : [];
     q('keys').innerHTML = html`${keys.map((s) => html`<span class="legend-item"><span class="sw ${s.key}"></span>${s.label}<span class="v">${fmtNum(total(s.values))}</span></span>`)}${
       data ? html`<span class="muted lh-unit">${unitLabel(data.intervalSec)}</span>` : ''}${data?.laneError && split && canSplit() && !lanesReady(data.lanes, now) ? html`<span class="lh-warn">PC별 집계를 불러오지 못했습니다.</span>` : ''}`;
     const press = (box, value) => box.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.v === value); b.setAttribute('aria-pressed', String(b.dataset.v === value)); });
@@ -121,7 +121,7 @@ export function logHistogram(el, { onSelect, onView, onBack }) {
   function draw() {
     if (!width || dragging) return;
     const focused = byKey && body.contains(document.activeElement);
-    const empty = (text, rows = 1) => { body.innerHTML = html`<div class="lh-empty muted" style="height:${rows * PLOT + AXIS}px">${text}</div>`; };
+    const empty = (text, rows = 1) => { body.innerHTML = html`<div class="lh-empty muted" style="height:${TOP + rows * PLOT + AXIS}px">${text}</div>`; };
     if (note) { empty(note); return; }
     if (!data) return;
     const { buckets, intervalSec } = data;
@@ -134,18 +134,17 @@ export function logHistogram(el, { onSelect, onView, onBack }) {
 
     const many = rows.length > 1;
     const laneH = many ? LANE : PLOT;
-    const top = many ? 0 : 4;
+    const top = many ? 0 : TOP;
     const left = many ? Math.min(150, Math.max(76, Math.round(width * 0.2))) : Math.max(24, axisWidth([fmtCompact(max)]));   // 24: 첫 시각 글자의 왼쪽 절반
     const right = many ? 48 : 0;
     const n = buckets.length;
     const band = (width - left - right) / n;
-    const barW = Math.max(1, Math.min(24, band - (band > 4 ? 2 : 1)));
     const plotH = rows.length * laneH;
     const height = top + plotH + AXIS;
     const room = laneH - (many ? 5 : 2);
     let s = '';
     if (!many) {
-      s += html`<text class="tick" x="${left - 8}" y="${top + 5}" text-anchor="end" dominant-baseline="middle">${fmtCompact(max)}</text>`;
+      s += html`<text class="tick" x="${left - 8}" y="${top + 1.5}" text-anchor="end" dominant-baseline="middle">${fmtCompact(max)}</text>`;
       s += html`<line class="grid-line" x1="${left}" x2="${width - right}" y1="${top + 1.5}" y2="${top + 1.5}"/>`;
     }
     rows.forEach((r, k) => {
@@ -157,13 +156,9 @@ export function logHistogram(el, { onSelect, onView, onBack }) {
         s += html`<text class="tick" x="${width}" y="${floor - 5}" text-anchor="end">${fmtCompact(total(totals[k]))}</text>`;
       }
       buckets.forEach((_, i) => {
-        let base = floor - 1;
-        for (const seg of r.stack) {
-          const v = seg.values[i] || 0;
-          if (!v) continue;
-          const h = Math.max(MIN_H, (v / max) * room);
-          s += html`<rect class="bar" x="${(left + i * band + (band - barW) / 2).toFixed(2)}" y="${(base - h).toFixed(2)}" width="${barW.toFixed(2)}" height="${h.toFixed(2)}" fill="${seg.color}"/>`;
-          base -= h;
+        const [x, w] = columnAt(left, band, i);
+        for (const p of stackColumn(r.stack.map((g) => ({ v: g.values[i] || 0, color: g.color })), floor - 1, room / max)) {
+          s += html`<rect class="bar" x="${x}" y="${p.y}" width="${w}" height="${p.h}" fill="${p.color}"/>`;
         }
       });
     });

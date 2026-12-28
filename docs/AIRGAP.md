@@ -1,6 +1,6 @@
 # 폐쇄망 배포 가이드
 
-> 최종 갱신: 2026-12-28 · 버전 0.9.3
+> 최종 갱신: 2026-12-29 · 버전 0.9.4
 > 인터넷이 되지 않는 사내망 서버에 Log Monitor 를 설치·업그레이드하는 절차입니다.
 > 스크립트: `deploy/airgap/make-bundle.sh`(묶음 만들기), `deploy/airgap/preflight.sh`(사전 점검), `deploy/airgap/install.sh`(설치·업그레이드, Docker 가 없으면 `--install-docker`). 리허설 기록은 §13.
 
@@ -93,8 +93,8 @@
 - 결과물 (`dist/`):
 
 ```
-log-monitor-0.9.3-amd64.tar.gz          반입 파일
-log-monitor-0.9.3-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
+log-monitor-0.9.4-amd64.tar.gz          반입 파일
+log-monitor-0.9.4-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
   └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:5.2.2 — syslog 수신기)
           images/IMAGES.txt            이미지 ID·판 번호(PostgreSQL·Fluent Bit·Python)·받은 원본의 다이제스트
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
@@ -221,7 +221,7 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 
 | 반입 일시 | 반입자 | 승인자 | 파일명 | SHA-256 | 버전 | 용도 |
 |---|---|---|---|---|---|---|
-| 2026-12-__ | | | log-monitor-0.9.3-amd64.tar.gz | (`.sha256` 내용) | 0.9.3 | 신규 설치 / 업그레이드 |
+| 2026-12-__ | | | log-monitor-0.9.4-amd64.tar.gz | (`.sha256` 내용) | 0.9.4 | 신규 설치 / 업그레이드 |
 
 - 묶음 안의 `images/PACKAGES.txt`, `images/OS-PACKAGES.txt`, `images/IMAGES.txt` 를 기록에 첨부하면 '어떤 소프트웨어가 들어갔는가' 를 증명할 수 있습니다.
 
@@ -230,8 +230,8 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 ### 7.1 묶음 풀기와 사전 점검 (`preflight.sh`)
 
 ```bash
-tar -xzf log-monitor-0.9.3-amd64.tar.gz
-cd log-monitor-0.9.3-amd64
+tar -xzf log-monitor-0.9.4-amd64.tar.gz
+cd log-monitor-0.9.4-amd64
 sudo ./deploy/airgap/preflight.sh --syslog --pgdata /appl/pgdata   # install.sh 에 줄 옵션 그대로
 ```
 
@@ -468,7 +468,7 @@ Docker 가 없는 Rocky Linux 9 서버에 모두 `/appl` 에 두는 예시입니
    ```
 2. 묶음 풀기 → 사전 점검 → 설치. 끝나면 `http://<서버 IP>:8080` 으로 뜹니다(HTTPS 로 설치하려면 두 명령에 `--public-url https://<서버 이름>:8080`, §7.5). 장비 syslog 도 받으면 두 명령 모두에 `--syslog`.
    ```bash
-   tar -xzf log-monitor-0.9.3-amd64.tar.gz && cd log-monitor-0.9.3-amd64
+   tar -xzf log-monitor-0.9.4-amd64.tar.gz && cd log-monitor-0.9.4-amd64
    sudo ./deploy/airgap/preflight.sh --target /appl/log-monitor --pgdata /appl/pgdata --docker-data-root /appl/docker
    sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata
    ```
@@ -555,7 +555,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 **업그레이드** (새 버전 묶음을 §3·§6 대로 반입한 뒤):
 
 ```bash
-tar -xzf log-monitor-0.9.3-amd64.tar.gz && cd log-monitor-0.9.3-amd64
+tar -xzf log-monitor-0.9.4-amd64.tar.gz && cd log-monitor-0.9.4-amd64
 sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --target (/opt/log-monitor 가 아니면)
 ```
 
@@ -856,6 +856,14 @@ Rocky Linux 9.9 + systemd(PID 1), Docker 없음, `--network none`, `/appl` 은 �
 - 규칙 관리(추가·SID 자동·끄기·미리보기), 사용자 그룹(DB팀 → MSSQL 로그만, 규칙 변경 403), 감사 로그 기록 — 15개 항목 모두 통과.
 - 업그레이드: DB 백업 생성, 화면에서 추가한 규칙이 남은 `alerts.yaml` 보존 + `alerts.yaml.new`, 이벤트·그룹 유지.
 - 복원: 백업으로 DB 를 다시 만들어 이벤트·사용자·그룹·마이그레이션(8개) 복원, 정상 기동.
+
+### 2026-12-29 설치·업그레이드 리허설 (0.9.4 묶음)
+
+- **새 설치:** Docker 가 이미 있고 인터넷이 끊긴 Rocky 9 systemd 컨테이너에서 `preflight.sh`(실패 0)·`install.sh` 를 `--target /appl/log-monitor --pgdata /data/pgdata` 로 실행. DB 는 `/data/pgdata`,
+  같은 네트워크의 다른 컨테이너에서 화면·`/healthz`·`admin` 임시 비밀번호 로그인·수집 포트 6976 확인.
+- **0.9.3 → 0.9.4:** 0.9.3 을 설치해 로그를 넣은 뒤 `--upgrade`. 올리기 전 DB 백업, 로그·사용자·`config/alerts.yaml` 그대로, DB 위치 그대로, 새 화면이 나옴. 기본 규칙·대시보드·플레이북의 문구가 달라져 `*.new` 가 나오며 그대로 두어도 된다.
+- 묶음의 프로그램 파일 423개가 저장소와 같고 `SHA256SUMS` 와도 맞음.
+- 실제 서버·실제 firewalld·SELinux Enforcing 에서는 아직 확인하지 않음.
 
 ### 2026-12-28 설치 리허설 (0.9.3 묶음, 주소 옵션 없이)
 

@@ -17,7 +17,8 @@ import { TIME_RANGES, errorBox, fmtNum, html, navigate, replaceParams, store } f
 const FLUSH_MS = 1000; // 실시간 이벤트를 모아서 화면에 반영하는 주기
 
 function iconFor(cfg) {
-  const level = cfg.icon_level ?? Math.min(...String(cfg.query?.level || '').split(',').filter(Boolean).map(Number));
+  // 범위의 시작 수준: '경고 이상'은 경고, '심각+오류'는 오류. 가장 센 것을 고르면 모두 심각으로 보인다
+  const level = cfg.icon_level ?? Math.max(...String(cfg.query?.level || '').split(',').filter(Boolean).map(Number));
   return Number.isFinite(level) && level <= 3 ? levelIcon(level) : '';
 }
 

@@ -133,7 +133,7 @@ export async function filterBar(el, initial, { showTime = true, rangeEl = null, 
     const values = lists[key];
     const list = current.value && current.value !== SENTENCE && !values.includes(current.value) ? [current.value, ...values] : values;
     const all = current.excluded ? `${allLabel} (제외 ${current.excluded})` : allLabel;
-    return html`<option value="" ${current.value === '' ? 'selected' : ''}>${all}</option>
+    return html`<option value="" ${current.excluded ? 'data-x' : ''} ${current.value === '' ? 'selected' : ''}>${all}</option>
       ${current.value === SENTENCE ? html`<option value="${SENTENCE}" selected>문장 조건 (${current.count}개)</option>` : ''}
       ${list.map((v) => html`<option value="${v}" ${v === current.value ? 'selected' : ''}>${label(v)}</option>`)}`;
   }
@@ -141,8 +141,8 @@ export async function filterBar(el, initial, { showTime = true, rangeEl = null, 
   // ------------------------------------------------------------ 기간 단추 (화면 위 도구 줄)
   const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
   // 1분보다 좁은 막대를 고른 구간은 초까지 — 빼면 시작과 끝이 같은 시각으로 보인다
-  const rangeText = (a, b) => {
-    const seconds = [a, b].some((t) => new Date(t).getSeconds() > 0);
+  const exact = (a, b) => [a, b].some((t) => new Date(t).getSeconds() > 0);
+  const rangeText = (a, b, seconds = exact(a, b) && new Date(b) - new Date(a) < 600_000) => {   // 긴 구간의 초는 읽을 일이 없고 좁은 도구 줄에서 끝이 잘린다
     return `${fmtTime(a, { seconds }).slice(5)} – ${fmtTime(b, { seconds }).slice(sameDay(a, b) ? 11 : 5)}`;
   };
   const isCustom = () => Boolean(state.until || (state.since && !TIME_RANGES.some(([k]) => k === state.since)));
@@ -151,7 +151,7 @@ export async function filterBar(el, initial, { showTime = true, rangeEl = null, 
     const custom = isCustom();
     rangeEl.innerHTML = html`<div class="seg" role="group" aria-label="기간">
       ${TIME_RANGES.map(([v, label]) => html`<button type="button" data-since="${v}" class="${!custom && state.since === v ? 'on' : ''}" aria-pressed="${!custom && state.since === v}" title="${label}">${RANGE_SHORT[v]}</button>`)}
-      <button type="button" data-custom class="${custom ? 'on' : ''}" aria-haspopup="dialog" aria-expanded="false">${custom && state.until
+      <button type="button" data-custom class="${custom ? 'on' : ''}" title="${custom && state.until ? rangeText(state.since, state.until, exact(state.since, state.until)) : ''}" aria-haspopup="dialog" aria-expanded="false">${custom && state.until
         ? rangeText(state.since, state.until) : '직접'}</button></div>`;
     rangeEl.querySelectorAll('[data-since]').forEach((b) => b.addEventListener('click', () => commit({ since: b.dataset.since, until: '' })));
     rangeEl.querySelector('[data-custom]').addEventListener('click', (e) => {

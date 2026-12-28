@@ -12,7 +12,7 @@ import {
 import { closeDrawer, openDrawer } from '../drawer.js';
 import { exportCsv } from '../exportcsv.js';
 import { icon } from '../icons.js';
-import { SEVERITIES, severityBadge } from '../levels.js';
+import { SEVERITIES, levelIcon, severityBadge } from '../levels.js';
 import { openRuleEditor } from '../ruleform.js';
 import { confirmModal, errorBox, fmtDuration, fmtNum, fmtRelative, fmtTime, html, replaceParams, store, toast, ts } from '../util.js';
 
@@ -86,7 +86,7 @@ export async function mount(root, params, sub) {
         <span class="status ${cls}"><span class="dot"></span>${label}</span>
         <span class="muted">평가 주기 ${config.interval_sec}초 · 마지막 평가 ${config.last_run_at ? fmtRelative(config.last_run_at) : '대기 중'}
           ${config.cycle_sec != null ? html`(소요 ${config.cycle_sec < 10 ? config.cycle_sec.toFixed(1) : Math.round(config.cycle_sec)}초)` : ''}
-          · 전송 대기 ${fmtNum(waiting)}건 · 규칙 ${active}/${config.rules.length}개 사용 중 · 알림 대상 ${config.notifiers.length}개
+          · 전송 대기 ${waiting ? html`<b class="ink-2">${fmtNum(waiting)}건</b>` : '0건'} · 규칙 ${active}/${config.rules.length}개 사용 중 · 알림 대상 ${config.notifiers.length}개
           ${config.grouping ? html`· <span title="메일·메신저는 같은 규칙의 알림을 한 건으로 묶어 보냅니다. 심각은 대기 없이 1분 간격으로 보냅니다.">${config.grouping.interval_sec
             ? `묶음 전송: ${fmtDuration(config.grouping.wait_sec)} 대기, ${fmtDuration(config.grouping.interval_sec)} 간격` : '묶음 전송 안 함'}</span>` : ''}</span>
         ${config.silences_active ? html`<a class="ast silenced" href="#/alerts/silences?since=${since}">무음 ${config.silences_active}개 적용 중</a>` : ''}
@@ -98,9 +98,8 @@ export async function mount(root, params, sub) {
   }
 
   function renderSummary() {
-    root.querySelector('[data-summary]').innerHTML = html`${Object.entries(SEVERITIES).map(([key]) => html`
-      <section class="card" style="grid-column: span 3"><div class="card-body"><div class="stat">
-        <div class="stat-meta">${severityBadge(key)}</div>
+    root.querySelector('[data-summary]').innerHTML = html`${Object.entries(SEVERITIES).map(([key, s]) => html`
+      <section class="card stat-card" style="grid-column: span 3"><div class="card-head"><h2 class="card-title">${levelIcon(s.level)}${s.label}</h2></div><div class="card-body"><div class="stat">
         <div class="stat-value">${fmtNum(config.by_severity[key] || 0)}<small>건</small></div>
       </div></div></section>`)}`;
   }
@@ -393,21 +392,21 @@ export async function mount(root, params, sub) {
     });
   }
 
-  /** 규칙별 데이터 유무 (B-37 2단계): '채널 82/120 PC' — 빠진 PC 가 있으면 경고 색, 이벤트 ID 는 드물 수 있어 숫자만 */
+  /** 규칙별 데이터 유무 (B-37 2단계): '채널 82/120 · 이벤트 40/120 PC' — 빠진 PC 가 있으면 경고 색, 이벤트 ID 는 드물 수 있어 숫자만 */
   function coverageBadge(r) {
     const c = r.coverage;
     if (!c || !c.pcs) return '';
     const parts = [];
-    if (c.channel_pcs != null) parts.push(`${c.channels.join(', ')} ${fmtNum(c.channel_pcs)}/${fmtNum(c.pcs)} PC`);
+    if (c.channel_pcs != null) parts.push(`${c.channels.join(', ')} ${fmtNum(c.channel_pcs)}/${fmtNum(c.pcs)}`);
     // 규칙이 채널을 정하지 않으면 그 이벤트 ID 가 실제로 오는 채널로 본다 (4625 → Security)
-    if (c.event_pcs != null) parts.push(`이벤트 ${fmtNum(c.event_pcs)}/${fmtNum(c.pcs)} PC`);
+    if (c.event_pcs != null) parts.push(`이벤트 ${fmtNum(c.event_pcs)}/${fmtNum(c.pcs)}`);
     const tip = [
       `대상 PC ${fmtNum(c.pcs)}대 (최근 7일 안에 같은 소스를 보낸 PC)`,
       c.channel_pcs != null ? `채널 ${c.channels.join(', ')}: 7일 안에 보낸 PC ${fmtNum(c.channel_pcs)}대${c.channels_implied ? ' (이벤트 ID 기준 채널)' : ''}` : '',
       c.event_pcs != null ? `이벤트 ${c.event_ids.join(', ')}: 30일 안에 보낸 PC ${fmtNum(c.event_pcs)}대` : '',
       c.missing_total ? `채널을 보내지 않는 PC ${fmtNum(c.missing_total)}대: ${c.missing.join(', ')}${c.missing_total > c.missing.length ? ' …' : ''}\n감사 정책과 에이전트 설정을 확인하세요.` : '',
     ].filter(Boolean).join('\n');
-    return html`<div class="rule-coverage ${c.missing_total ? 'gap' : ''}" title="${tip}">데이터 ${parts.join(' · ')}</div>`;
+    return html`<div class="rule-coverage ${c.missing_total ? 'gap' : ''}" title="${tip}">${parts.length ? `데이터 ${parts.map((p) => p.replaceAll(' ', '\u00a0')).join(' · ')}` : `대상 ${fmtNum(c.pcs)}`}\u00a0PC</div>`;   // 소스만 보는 규칙은 채널·이벤트 수가 없다
   }
 
   function criteria(r) {
@@ -523,20 +522,19 @@ export async function mount(root, params, sub) {
             ${p.steps.map((s) => `${fmtDuration(s.after_sec)} ${s.unless === 'acked' ? '미확인' : '미해결'} → ${s.notify.join(', ')}`).join(' / ')}
             ${p.ack_timeout_sec ? ` / 확인한 뒤 ${fmtDuration(p.ack_timeout_sec)} 미해결 → 다시 열기, ${p.steps[0].notify.join(', ')}` : ''}</li>`)}</ul></div>` : ''}
         ${shown.length ? html`<div class="table-wrap"><table class="table rules-table">
-          <thead><tr><th>사용</th><th>SID</th><th>규칙</th><th>조건 · 기준</th><th>받는 곳</th><th>평가</th><th class="r">발생</th></tr></thead>
+          <thead><tr><th>사용</th><th>규칙</th><th>조건 · 기준</th><th>받는 곳</th><th>평가</th><th class="r">발생</th></tr></thead>
           <tbody>${shown.sort((a, b) => (a.sid ?? 1e9) - (b.sid ?? 1e9)).map((r) => html`
             <tr class="${admin ? 'clickable' : ''} ${r.enabled ? '' : 'rule-off'}" data-rule="${r.name}">
               <td>${admin ? html`<button type="button" class="switch ${r.enabled ? 'on' : ''}" role="switch" aria-checked="${r.enabled}"
                   data-toggle="${r.name}" aria-label="${r.name} 사용"></button>`
                 : html`<span class="muted">${r.enabled ? '사용' : '꺼짐'}</span>`}</td>
-              <td class="nowrap mono muted">${r.sid ?? '–'}</td>
               <td class="rule-cell">
                 <div class="rule-title">${severityBadge(r.severity)}<b>${r.name}</b>${r.mode === 'observe'
-                  ? html` <span class="ast silenced" title="관찰 모드: 알림을 기록만 하고 보내지 않습니다.">관찰</span>` : ''}</div>
+                  ? html` <span class="ast silenced" title="관찰 모드: 알림을 기록만 하고 보내지 않습니다.">관찰</span>` : ''}${r.sid ? html`<span class="mono muted rule-sid" title="규칙 번호(SID)">${r.sid}</span>` : ''}</div>
                 ${r.description ? html`<div class="rule-desc">${r.description}</div>` : ''}
-                ${r.tags.length ? html`<div class="rule-tags">${r.tags.map((t) => html`<span class="type-tag">${t}</span>`)}</div>` : ''}
-                ${r.tactics?.length || r.unknown_tactic_tags?.length ? html`<div class="muted rule-tactics" title="태그의 MITRE 기법에 해당하는 전술. 상관 알림 집계에 사용합니다.">
-                  전술: ${r.tactics.join(' · ') || '없음'}${r.unknown_tactic_tags?.length ? html` <span class="tag-bad">· 전술을 알 수 없는 태그: ${r.unknown_tactic_tags.join(', ')}</span>` : ''}</div>` : ''}
+                ${r.tags.length ? html`<div class="rule-tags">${r.tags.map((t) => html`<span class="type-tag">${t}</span>`)}${r.tactics?.length || r.unknown_tactic_tags?.length
+                  ? html`<span class="muted rule-tactics" title="태그의 MITRE 기법에 해당하는 전술. 상관 알림 집계에 사용합니다.">${r.tactics.join(' · ') || '전술 없음'}${r.unknown_tactic_tags?.length
+                    ? html` <span class="tag-bad">· 전술을 알 수 없는 태그: ${r.unknown_tactic_tags.join(', ')}</span>` : ''}</span>` : ''}</div>` : ''}
                 <div data-run-error="${r.name}">${runError(r)}</div>
               </td>
               <td class="rule-cond"><div class="ink-2">${r.kind === 'agent_silent' ? (r.hosts.length ? r.hosts.join(', ') : '모든 PC')

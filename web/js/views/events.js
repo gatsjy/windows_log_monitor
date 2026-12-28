@@ -75,14 +75,14 @@ export async function mount(root, params) {
     <header class="ws-bar">
       <h1 class="ws-title">이벤트 검색 <span class="count num" data-count></span></h1>
       <div class="toolbar">
-        <div class="live-ctl" data-live-ctl><span class="live-state" data-live-state><span class="pulse off"></span>Live</span>
+        <div class="live-ctl" data-live-ctl><span class="live-state" data-live-state><span class="pulse off"></span>실시간</span>
           <button class="btn sm" type="button" data-live-toggle></button></div>
         <div data-range></div>
         <button class="btn sm" type="button" data-export aria-haspopup="dialog" aria-expanded="false" title="내보내기">${icon('download', 18)}<span class="lbl">내보내기</span></button>
       </div>
     </header>
     <div class="srv-bar" data-servers></div>
-    <div class="kpis" data-kpis>${[0, 1, 2, 3].map(() => html`<div class="kpi"><div class="skeleton" style="height:52px"></div></div>`)}</div>
+    <div class="kpis" data-kpis>${[0, 1, 2, 3].map(() => html`<div class="kpi"><div class="skeleton" style="height:48px"></div></div>`)}</div>
     <div data-filter></div>
     <div class="list-bar">
       <div class="seg" data-tab><button type="button" data-v="list" class="on">목록</button><button type="button" data-v="stats">통계</button><button type="button" data-v="sessions">세션</button><button type="button" data-v="fields">필드</button></div>
@@ -247,7 +247,7 @@ export async function mount(root, params) {
       b.setAttribute('aria-pressed', c.on);
       b.querySelector('[data-note]').textContent = c.note ?? '';
       b.querySelector('.kpi-value').textContent = c.values ? fmtNum(sum(c.values)) : '–';
-      b.querySelector('.kpi-spark').innerHTML = html`${c.values ? sparkline(c.values, c.color) : ''}`;
+      b.querySelector('.kpi-spark').innerHTML = html`${c.values ? sparkline(c.values, c.color, 32) : ''}`;
     }
   }
   kpiEl.addEventListener('click', (e) => {
@@ -408,14 +408,15 @@ export async function mount(root, params) {
     const fixed = Boolean(state.until);   // 끝이 정해진 구간에는 새 로그가 들어오지 않는다
     const on = liveOn && !fixed;
     root.querySelector('[data-live-state]').innerHTML = html`<span class="pulse ${!on ? 'off' : liveKind === 'ok' ? 'on' : liveKind === 'error' ? 'bad' : 'off'}"></span>${
-      fixed ? '구간 고정' : !on ? '일시정지' : liveKind === 'error' ? '재연결 중' : 'Live'}`;
+      fixed ? '구간 고정' : !on ? '일시정지' : liveKind === 'error' ? '재연결 중' : '실시간'}`;
     if (liveBtn.dataset.on !== String(liveOn)) {   // 누르는 중에 갈아 끼우면 클릭이 사라진다
       liveBtn.dataset.on = String(liveOn);
-      liveBtn.innerHTML = html`${icon(liveOn ? 'pause' : 'play', 18)}${liveOn ? '일시정지' : '재개'}`;
+      liveBtn.innerHTML = html`${icon(liveOn ? 'pause' : 'play', 18)}<span class="lbl">${liveOn ? '일시정지' : '재개'}</span>`;
     }
     liveBtn.disabled = fixed;
-    liveBtn.title = fixed ? '종료 시각이 지정된 구간은 실시간으로 갱신되지 않습니다.' : '';
+    liveBtn.title = fixed ? '종료 시각이 지정된 구간은 실시간으로 갱신되지 않습니다.' : liveOn ? '일시정지' : '재개';   // 상세가 붙으면 아이콘만 남는다
   }
+  paintLive();   // 첫 조회가 실패해도(틀린 문장의 링크) 단추가 비지 않게
   function setWaiting(n) {
     waiting = n;
     paintNew();
