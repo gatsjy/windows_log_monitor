@@ -1,5 +1,7 @@
 """알림의 조회 범위: 사용자 그룹으로 범위가 정해진 사용자에게 어떤 알림·무음이 보이는가 (ADR-025).
 
+받는 곳의 자세한 것(메일 주소·연동 계정과 주소·전송 오류 문구)은 범위와 따로 관리 권한이 있는 사람에게만 (sees_targets).
+
 알림은 이벤트가 아니라서 repository.scope_clause 를 쓸 수 없다. 규칙의 분류 조건과 대상(PC)으로 판단한다.
 알림 이력·상세·처리·사이드바 숫자·무음 목록이 모두 이 함수를 쓴다 (한 곳에서만 고치기 위해).
 """
@@ -10,8 +12,47 @@ from collections import Counter
 from typing import Any
 
 from ..auth.service import User
-from .builtin import BUILTIN_RULES
+from .builtin import ADMIN_RULE, BUILTIN_RULES, TARGET_DOWN_RULE
 from .engine import engine
+
+HIDDEN_ERROR = "자세한 내용은 알림 규칙 관리·환경설정 권한이 있는 사람에게만 보입니다"
+
+
+def sees_targets(user: User) -> bool:
+    """받는 곳의 주소·계정과 전송 오류 문구(서버 주소·거절된 메일 주소가 들어 있음)를 볼 수 있나."""
+    return user.can("settings.manage") or user.can("alerts.manage")
+
+
+def scrub_deliveries(user: User, alert: dict[str, Any]) -> dict[str, Any]:
+    """알림 한 줄에서 관리 권한이 없는 사람에게 전송 오류 문구를 가린다 — 상태(실패·재시도)는 남긴다. 건너뜀의 이유(무음·받을 수준)는
+    주소가 없는 우리 문구라 그대로. 받는 곳을 다룬 내장 알림의 내용(마지막 오류·바뀐 접속처)도 첫 줄만."""
+    if sees_targets(user):
+        return alert
+    for d in alert.get("deliveries") or []:
+        if d["last_error"] and d["status"] != "skipped":
+            d["last_error"] = HIDDEN_ERROR
+    payload = alert.get("payload") or {}
+    if alert["rule"] in (TARGET_DOWN_RULE, ADMIN_RULE) and "\n" in (payload.get("description") or ""):
+        payload["description"] = payload["description"].split("\n", 1)[0] + f"\n- {HIDDEN_ERROR}"
+    return alert
+
+
+def scrub_problems(user: User, problems: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """알림 기능 상태(health.assess)의 문제 목록 — 관리 권한이 없으면 문장에 든 오류 문구를 가린다."""
+    show = sees_targets(user)
+    return [{**{k: v for k, v in p.items() if k != "error"},
+             "text": p["text"] if show or not p.get("error") else p["text"].replace(p["error"], f"({HIDDEN_ERROR})")}
+            for p in problems]
+
+
+def public_target(user: User, target: dict[str, Any], recipients: int) -> dict[str, Any]:
+    """알림 대상 한 곳(/api/alerts/config) — 관리 권한이 없으면 주소 대신 받는 사람 수만, 오류는 문구 없이."""
+    if sees_targets(user):
+        return target
+    health = target["health"]
+    return {**target, "target": f"수신자 {recipients}명" if target["type"] == "email" else "",
+            "error": target["error"] and f"지금 보낼 수 없습니다. {HIDDEN_ERROR}",
+            "health": {**health, "last_error": health.get("last_error") and HIDDEN_ERROR}}
 
 
 def _rule_categories(rule_name: str) -> set[str]:
@@ -71,7 +112,9 @@ def entity_host_visible(user: User, rule_name: str, host: str) -> bool:
 def scrub_entities(user: User, alert: dict[str, Any]) -> dict[str, Any]:
     """알림의 개체 PC 중 이 사용자가 볼 수 없는 것을 뺀다 (B-67). 처음 보는 값 알림은 그 값을 본 PC 를 모두 개체로 두므로(관련 알림이
     이어지게) 알림의 PC 만 보는 사용자에게 범위 밖 PC 이름이 상세·목록·관련 알림으로 보였다(검토에서 재현 — 표본을 그 PC 것만 두는 것과
-    같은 이유). 저장은 그대로 두고 읽을 때 사람마다 거른다. 계정·IP 는 대상 이름·표본처럼 그대로."""
+    같은 이유). 저장은 그대로 두고 읽을 때 사람마다 거른다. 계정·IP 는 대상 이름·표본처럼 그대로. 전송 오류 문구도 여기서 가린다
+    (scrub_deliveries) — 알림을 돌려주는 API 가 모두 이 함수를 거친다."""
+    scrub_deliveries(user, alert)
     if user.scopes is None:
         return alert
     for key in ("entity_hosts", "shared_host"):

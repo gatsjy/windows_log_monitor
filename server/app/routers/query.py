@@ -12,14 +12,15 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from .. import __version__, accesslog, clock, db, fieldstats, live, repository, wincatalog
 from ..alerts.message import LEVEL_LABELS
 from ..alerts.visibility import count_by_status
 from ..auth import service as auth_service
-from ..auth.deps import client_ip, require_admin, require_user
+from ..auth.deps import client_ip, require_admin, require_user, with_access
 from ..auth.service import User
 from ..config import settings
 from ..csvexport import csv_response, export_reason
@@ -285,12 +286,15 @@ async def stats_timeseries(
         raise HTTPException(400, "구간 수가 너무 많습니다. interval 을 늘리세요")
 
     origin = datetime(2001, 1, 1, tzinfo=timezone(timedelta(minutes=tz_offset)))
-    start = origin + ((since - origin) // step) * step
     axis: list[datetime] = []
-    t = start
-    while t < until:
-        axis.append(t)
-        t += step
+    try:
+        start = origin + ((since - origin) // step) * step
+        t = start
+        while t < until:
+            axis.append(t)
+            t += step
+    except OverflowError as exc:   # interval 이나 기간이 날짜 계산 범위를 넘음
+        raise HTTPException(400, "interval 이나 기간이 너무 큽니다") from exc
     index = {bucket: i for i, bucket in enumerate(axis)}
 
     series: dict[str, list[int]] = {}
@@ -500,9 +504,14 @@ async def assets_coverage(_: User = Depends(require_admin)):
 
 
 @router.put("/api/agents/assets")
-async def save_assets(body: AssetsBody, request: Request, admin: User = Depends(require_admin)):
+async def save_assets(request: Request, admin: User = Depends(require_admin)):
     from .. import assets
 
+    # 큰 본문(main.BodyLimit 8MB)이라 관리자인지 확인한 뒤에 읽는다 — 인자로 받으면 로그인 확인 전에 읽고 해석한다
+    try:
+        body = AssetsBody.model_validate_json(await request.body())
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
     items, problems = assets.parse(body.text)
     if not items:
         raise HTTPException(400, "; ".join(problems))
@@ -629,11 +638,14 @@ async def search_parse(request: Request):
 
 # -------------------------------------------------------------------- live
 
+LIVE_RECHECK_SEC = 30
+
+
 @router.get("/api/live")
 async def live_stream(request: Request):
     """Server-Sent Events. `event: events` 로 정규화된 이벤트 배열을 보낸다 (시간 필터는 무시)."""
     f = _filter(request, default_since=None)
-    token = request.state.session_token
+    token, opened_by = request.state.session_token, request.state.user
     # 사용자·IP 가 든 이벤트가 그대로 흐른다 — 여는 것을 접속기록에 (B-38). 끊겼다 다시 붙는 것은 10분 묶음
     await accesslog.record(request, request.state.user.username, "events.live", "live", {"query": accesslog.conditions(request)})
     queue = live.broadcaster.subscribe()
@@ -643,11 +655,16 @@ async def live_stream(request: Request):
         try:
             yield "retry: 3000\n\n"
             while not await request.is_disconnected():
-                # 열려 있는 동안에도 30초마다 세션 확인 → 로그아웃·만료되면 스트림을 끊는다
-                if time.monotonic() - checked > 30:
+                # 열려 있는 동안에도 30초마다 다시 확인 → 로그아웃·만료되면 스트림을 끊는다
+                if time.monotonic() - checked > LIVE_RECHECK_SEC:
                     checked = time.monotonic()
-                    if not await auth_service.session_alive(token):
+                    user = await auth_service.resolve(token, None, touch=False)
+                    if user is None:
                         yield "event: logout\ndata: {}\n\n"
+                        break
+                    # 조회 범위·역할이 바뀌면 옛 필터로 계속 흘리지 않고 끝낸다 — 브라우저가 새 범위로 다시 붙는다
+                    await with_access(user)
+                    if (user.role, user.scopes) != (opened_by.role, opened_by.scopes):
                         break
                 try:
                     items = await asyncio.wait_for(queue.get(), timeout=15)

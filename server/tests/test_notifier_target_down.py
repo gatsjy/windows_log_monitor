@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import io
 import smtplib
+import socket
 import urllib.error
 
+import oracledb
 import pytest
 
 from app import oracle
@@ -108,3 +110,14 @@ def test_oracle(monkeypatch):
         with pytest.raises(NotifierError) as caught:
             notifier._execute({}, True)
         assert caught.value.target_down is down
+
+
+@pytest.mark.parametrize("error", [socket.gaierror(-2, "Name or service not known"), UnicodeError("label empty")])
+def test_oracle_name_errors_are_target_problems(monkeypatch, error):
+    """드라이버가 감싸지 않는 이름 찾기 오류 — 500 이 나고, DNS 가 오래 끊기면 대기 알림을 모두 포기했다(점검에서 재현)."""
+    def refuse(**_):
+        raise error
+    monkeypatch.setattr(oracledb, "connect", refuse)
+    with pytest.raises(oracle.OracleError) as e:
+        oracle.OracleConn(mode="service", user="U", password="p", host="x", service_name="S").connect()
+    assert e.value.unreachable and "접속 실패" in str(e.value)

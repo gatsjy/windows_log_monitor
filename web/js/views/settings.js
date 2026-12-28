@@ -1,6 +1,7 @@
 // 환경설정 (관리자 전용): 알림 수신자 · 수신 그룹 · 외부 연동(웹훅/Oracle) · 메일 서버.
 // 하위 주소: #/settings/contacts | groups | channels | smtp
 // 비밀값(비밀번호·웹훅 주소·헤더)은 서버가 돌려주지 않는다 → 입력란이 비어 있으면 '기존 값 유지'.
+// 단 보내는 곳(주소·계정)이 바뀌면 저장된 비밀값을 쓰지 않는다(서버가 422) → 입력하는 동안 미리 알린다 (askSecretAgain).
 import * as api from '../api.js';
 import { closeDrawer, openDrawer } from '../drawer.js';
 import { jsonView } from '../jsonview.js';
@@ -17,6 +18,25 @@ const MIN_LABEL = Object.fromEntries(MIN_SEVERITY);
 function minSeveritySelect(value = 'info') {
   return html`<label>받을 최소 알림 수준<select class="select" name="min_severity">
     ${MIN_SEVERITY.map(([k, l]) => html`<option value="${k}" ${value === k ? 'selected' : ''}>${l}</option>`)}</select></label>`;
+}
+
+/** 보내는 곳이 바뀌었으면(moved) 비밀값 칸을 꼭 채우게 하고 이유를 보인다. 칸 바로 뒤에 안내를 끼운다 */
+function askSecretAgain(form, field, moved, hint) {
+  const kept = field.placeholder;
+  const note = document.createElement('div');
+  note.className = 'error-box';
+  note.setAttribute('role', 'status');
+  note.textContent = hint;
+  note.hidden = true;
+  (field.closest('.form-row') ?? field.closest('label')).after(note);
+  const check = () => {
+    const need = moved();
+    field.required = need;
+    field.placeholder = need ? '다시 입력해야 합니다' : kept;
+    note.hidden = !need || !!field.value.trim();
+  };
+  form.addEventListener('input', check);
+  return check;   // 단추로 바뀌는 값(Oracle 접속 방식)은 input 이벤트가 없어 직접 부른다
 }
 
 function ok(text) {
@@ -262,11 +282,26 @@ async function channels(body, meta) {
       </div>
     </section>`;
 
-  body.querySelector('[data-save-tns]').addEventListener('click', (e) => run(e.target, body.querySelector('[data-tns-msg]'), async () => {
-    const res = await api.send('PUT', '/api/settings/oracle/tnsnames', { text: body.querySelector('[data-tns]').value });
-    body.querySelector('[data-tns-msg]').innerHTML = ok(`저장됨 — 별칭 ${res.aliases.join(', ') || '없음'}`);
-  }));
   const reload = () => channels(body, meta);
+  const saveTns = async (dropPasswords) => {
+    const text = body.querySelector('[data-tns]').value;
+    try {
+      const res = await api.send('PUT', '/api/settings/oracle/tnsnames', { text, drop_passwords: dropPasswords });
+      if (res.passwords_dropped.length) {
+        toast(`저장했습니다. 연동 ${res.passwords_dropped.join(', ')} 의 비밀번호를 다시 입력하세요.`, { type: 'warning' });
+        reload();   // 목록에 '비밀번호가 없음'이 보이게
+        return;
+      }
+      body.querySelector('[data-tns-msg]').innerHTML = ok(`저장됨 — 별칭 ${res.aliases.join(', ') || '없음'}`);
+    } catch (err) {
+      // 연동이 쓰는 별칭이 다른 곳을 가리키게 됨 — 저장된 비밀번호를 지우고 저장할지 묻는다
+      if (dropPasswords || err.reason !== 'drop_passwords') throw err;
+      if (!await confirmModal({ title: '접속처가 바뀌는 연동이 있습니다', message: err.message, danger: true,
+        confirmText: '비밀번호를 지우고 저장', cancelText: '그만두기' })) throw err;
+      await saveTns(true);
+    }
+  };
+  body.querySelector('[data-save-tns]').addEventListener('click', (e) => run(e.target, body.querySelector('[data-tns-msg]'), () => saveTns(false)));
   body.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () =>
     (b.dataset.add === 'oracle' ? editOracle(null, meta, tns.aliases, reload) : editWebhook(null, meta, reload))));
   body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
@@ -341,7 +376,7 @@ function editWebhook(c, meta, done) {
       <span class="muted" style="font-size:12.5px">보낼 본문을 보여 줍니다 (보내지 않음)</span></div>
     <div data-preview-box></div>
     <label>추가 헤더 (한 줄에 하나, 예: Authorization: Bearer 토큰)
-      <textarea class="input mono" name="headers" rows="3" placeholder="${c?.has_secret ? '저장된 헤더 유지 — 바꿀 때만 입력 (모두 지우려면 - 한 글자)' : ''}"></textarea></label>
+      <textarea class="input mono" name="headers" rows="3" placeholder="${c?.has_headers ? '저장된 헤더 유지 — 바꿀 때만 입력 (모두 지우려면 - 한 글자)' : ''}"></textarea></label>
     <label>시간 제한(초)<input class="input" name="timeout" type="number" min="1" max="60" value="${c?.config.timeout_sec ?? 10}"></label>
     <div data-error></div>
     <div class="toolbar"><button class="btn primary" type="submit">저장</button>
@@ -370,6 +405,12 @@ function editWebhook(c, meta, done) {
     warnBox.textContent = warning?.text ?? '';
     warnBox.hidden = !warning;
   };
+  // 서버(호스트·포트)가 바뀌면 저장된 추가 헤더(인증 토큰)는 새 서버로 가지 않는다
+  const origin = (url) => { try { return new URL(url).origin; } catch { return null; } };
+  if (c?.has_headers) {
+    askSecretAgain(form, form.headers, () => !!form.url.value.trim() && origin(form.url.value.trim()) !== origin(c.target),
+      '웹훅 주소의 서버가 바뀌어 저장된 추가 헤더(인증 토큰 등)를 쓰지 않습니다. 추가 헤더를 다시 입력하세요 — 필요 없으면 - 한 글자를 넣습니다.');
+  }
   // 저장된 연동은 주소를 돌려받지 않지만 호스트(target)로 종료된 주소(Office 365 커넥터 등)는 알 수 있다
   if (c?.target) showUrlWarning(c.target);
   form.url.addEventListener('input', () => {
@@ -473,7 +514,8 @@ function editOracle(c, meta, aliases, done) {
     form.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
     form.querySelectorAll('[data-mode-fields]').forEach((el) => { el.hidden = !el.dataset.modeFields.split(' ').includes(mode); });
   };
-  form.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; showMode(); }));
+  let checkSecret = () => {};
+  form.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; showMode(); checkSecret(); }));
   showMode();
 
   const config = () => ({
@@ -482,6 +524,13 @@ function editOracle(c, meta, aliases, done) {
     heartbeat_sql: form.heartbeat_sql.value,
   });
   const out = form.querySelector('[data-error]');
+  // 접속처·계정이 저장된 것과 달라지면 저장된 비밀번호를 쓰지 않는다 (서버 oracle.OracleConn.destination 과 같은 칸)
+  const destination = (x) => JSON.stringify([x.mode, x.user, ...{ tns: ['tns_alias'], sid: ['host', 'port', 'sid'],
+    service: ['host', 'port', 'service_name'], dsn: ['dsn'] }[x.mode].map((k) => x[k])].map((v) => String(v ?? '').trim()));
+  if (c?.has_secret) {
+    checkSecret = askSecretAgain(form, form.password, () => destination(config()) !== destination(cfg),
+      '접속 정보(접속 방식·주소·계정)가 바뀌어 저장된 비밀번호를 쓰지 않습니다. 비밀번호를 다시 입력하세요.');
+  }
 
   form.querySelector('[data-probe]').addEventListener('click', (e) => {
     const probeOut = form.querySelector('[data-probe-out]');
@@ -586,7 +635,7 @@ async function smtp(body) {
     <section class="card"><div class="card-body">
       <div class="hint-box" style="margin-bottom:14px">현재 적용 중: <b>${s.source === 'db' ? '이 화면의 설정' : '서버 .env (WLM_SMTP_*)'}</b>
         — ${s.effective.host ? `${s.effective.host}:${s.effective.port} (${s.effective.security})` : '메일 서버 없음'}
-        ${s.source === 'env' ? html`<br><span class="muted">아래에 호스트를 입력해 저장하면 화면 설정이 우선합니다. 호스트를 비우고 저장하면 다시 .env 를 씁니다.</span>` : ''}</div>
+        <br><span class="muted">${s.source === 'env' ? '아래에 호스트를 입력해 저장하면 화면 설정이 우선합니다.' : '호스트를 비우고 저장하면 다시 서버 .env 를 씁니다.'}</span></div>
       <form class="auth-form" style="max-width:560px">
         <div class="form-row">
           <label style="flex:2">SMTP 호스트<input class="input" name="host" value="${v.host ?? ''}" placeholder="${s.env.host || 'smtp.corp.local'}"></label>
@@ -611,6 +660,13 @@ async function smtp(body) {
       <div data-test-out style="margin-top:8px"></div>
     </div></section>`;
   const form = body.querySelector('form');
+  if (s.has_password) {
+    // 서버 targets._smtp_moved 와 같은 판단. 호스트를 비우거나(.env 로) 계정을 비우면(인증 없음) 비밀번호가 나가지 않아 묻지 않는다
+    askSecretAgain(form, form.password, () => !form.clear.checked && !!form.host.value.trim() && !!form.user.value.trim() && (
+      form.host.value.trim() !== (v.host ?? '') || (Number(form.port.value) || 587) !== (v.port ?? 587) || form.user.value.trim() !== (v.user ?? '')
+      || (form.security.value === 'none' && v.security !== 'none')),
+    '메일 서버의 주소·포트·계정이 바뀌었거나 보안 연결을 꺼서 저장된 비밀번호를 쓰지 않습니다. 비밀번호를 다시 입력하세요.');
+  }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {

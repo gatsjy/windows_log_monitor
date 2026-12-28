@@ -294,8 +294,10 @@ _CLOCK_CARRY = f"CASE WHEN a.clock_window_at >= now() - interval '{2 * CLOCK_WIN
 # 수신이 heartbeat_stale_sec 넘게 끊겼다가 다시 오면 '다시 켜진 시각'을 새로 (B-37 2단계, silent_streams 가 쓴다).
 # SET 의 오른쪽은 고치기 전 값을 본다 — last_seen 을 같은 문장에서 now() 로 바꿔도 이전 수신과 비교된다
 # 비어 있으면(올리기 전부터 있던 PC) 끊긴 적을 보기 전까지 비워 둔다 — 올린 직후 모든 PC 의 판단이 미뤄지지 않게
-_UP_SINCE = (f"up_since = CASE WHEN a.last_seen < now() - interval '{int(settings.heartbeat_stale_sec)} seconds'"
+_UP_SINCE = (f"CASE WHEN a.last_seen < now() - interval '{int(settings.heartbeat_stale_sec)} seconds'"
              " THEN now() ELSE a.up_since END")
+# 이 묶음에 그 PC 의 로그가 syslog 뿐인데 에이전트(하트비트)가 있는 PC — 생존 상태를 바꾸지 않는다
+_SYSLOG_ONLY = "%(syslog)s AND a.last_heartbeat_at IS NOT NULL"
 
 
 def _event_keys(events: list[Event]) -> tuple[list[str], list[str], list[str], list[int]]:
@@ -321,13 +323,18 @@ async def _write(conn, events: list[Event], heartbeats: list[Heartbeat], client_
             # syslog 수신기를 거친 경우 실제 장비 IP 는 raw.source_ip 에 있다
             host_ip = {e.host: str(e.raw.get("source_ip") or client_ip or "").replace("\x00", "")[:64] or None
                        for e in events}
+            # syslog 는 인증이 없고 PC 이름이 본문에 있다 — 하트비트를 보내는 PC 는 syslog 만으로 '살아 있음'이 되지 않는다.
+            # 아무나 이름만 적은 syslog 한 줄로 '서버 응답 없음' 알림을 막거나 닫을 수 있었다(재현)
+            agent_hosts = {e.host for e in events if e.source != "syslog"}
             await cur.executemany(
                 "INSERT INTO agents AS a (host, last_seen, last_event_at, last_ip, events_total, up_since)"
-                " VALUES (%s, now(), now(), %s, %s, now())"
-                f" ON CONFLICT (host) DO UPDATE SET {_UP_SINCE}, last_seen = now(), last_event_at = now(),"
-                " last_ip = COALESCE(EXCLUDED.last_ip, a.last_ip),"
+                " VALUES (%(host)s, now(), now(), %(ip)s, %(n)s, now())"
+                f" ON CONFLICT (host) DO UPDATE SET up_since = CASE WHEN {_SYSLOG_ONLY} THEN a.up_since ELSE {_UP_SINCE} END,"
+                f" last_seen = CASE WHEN {_SYSLOG_ONLY} THEN a.last_seen ELSE now() END, last_event_at = now(),"
+                f" last_ip = CASE WHEN {_SYSLOG_ONLY} THEN a.last_ip ELSE COALESCE(EXCLUDED.last_ip, a.last_ip) END,"
                 " events_total = a.events_total + EXCLUDED.events_total",
-                [(host, host_ip[host], n) for host, n in sorted(per_host.items())],
+                [{"host": host, "ip": host_ip[host], "n": n, "syslog": host not in agent_hosts}
+                 for host, n in sorted(per_host.items())],
             )
             # 필드 카탈로그(field_stats)는 여기서 쓰지 않는다 — 모든 요청이 같은 줄을 고쳐 커밋까지 줄을 섰다.
             # 저장한 뒤 fieldstats 가 메모리에 모았다가 10초마다 한 번에 (ADR-068)
@@ -374,7 +381,7 @@ async def _write(conn, events: list[Event], heartbeats: list[Heartbeat], client_
                 " SELECT h, now(), now(), ip, m::jsonb, tr, now(), lag, lag, CASE WHEN lag IS NULL THEN NULL ELSE now() END"
                 "   FROM (SELECT %s AS h, %s AS ip, %s AS m, %s AS tr,"
                 "                (EXTRACT(EPOCH FROM now() - %s::timestamptz) * 1000)::bigint AS lag) t"
-                f" ON CONFLICT (host) DO UPDATE SET {_UP_SINCE}, last_seen = now(), last_heartbeat_at = now(),"
+                f" ON CONFLICT (host) DO UPDATE SET up_since = {_UP_SINCE}, last_seen = now(), last_heartbeat_at = now(),"
                 " last_ip = COALESCE(EXCLUDED.last_ip, a.last_ip), meta = EXCLUDED.meta,"
                 " last_transport = COALESCE(EXCLUDED.last_transport, a.last_transport),"
                 f" clock_prev_ms = CASE WHEN EXCLUDED.hb_lag_ms IS NULL THEN a.clock_prev_ms WHEN {_CLOCK_NEW_WINDOW}"
@@ -2591,7 +2598,9 @@ async def inspection_access_stats(start: datetime, end: datetime, tz: str, work_
         " min(at) AS first_at, max(at) AS last_at FROM audit_log WHERE action = 'auth.login' AND at >= %s AND at < %s"
         " GROUP BY actor ORDER BY n DESC", (tz, tz, work_start, tz, work_end, start, end))
     failures = await db.fetch_one(
-        "SELECT count(*) FILTER (WHERE action IN ('auth.login_failed', 'auth.mfa.failed')) AS failed,"
+        # 차단된 뒤의 반복 실패는 1분에 한 줄 {reason, count} 로 묶여 있다(auth/service.py) — 줄 수가 아니라 그 수를 더한다
+        "SELECT COALESCE(sum(CASE WHEN jsonb_typeof(detail->'count') = 'number' THEN (detail->>'count')::numeric ELSE 1 END)"
+        "         FILTER (WHERE action IN ('auth.login_failed', 'auth.mfa.failed')), 0)::bigint AS failed,"
         " count(*) FILTER (WHERE action = 'auth.account_locked') AS locked,"
         " count(DISTINCT actor_ip) FILTER (WHERE action IN ('auth.login_failed', 'auth.mfa.failed')) AS failed_ips"
         " FROM audit_log WHERE action IN ('auth.login_failed', 'auth.mfa.failed', 'auth.account_locked') AND at >= %s AND at < %s",

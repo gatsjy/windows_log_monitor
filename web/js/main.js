@@ -122,6 +122,11 @@ function renderUser(me) {
   document.querySelector('#user-box [data-logout]').addEventListener('click', () => auth.logout());
   document.querySelectorAll('[data-admin]').forEach((el) => { el.hidden = !auth.isAdmin(); });
   document.querySelectorAll('[data-perm]').forEach((el) => { el.hidden = !auth.can(el.dataset.perm); });
+  // 버전·API 문서는 로그인한 뒤에만 안다(로그인 화면에는 버전을 내보내지 않는다). 옛 서버의 답에는 server 가 없다
+  document.getElementById('api-docs-link').hidden = me.server?.api_docs !== true;
+  const version = document.getElementById('app-version');
+  version.hidden = !me.server?.version;
+  version.textContent = `v${me.server?.version ?? ''}`;
   const section = document.querySelector('[data-nav-section]');
   section.hidden = ![...document.querySelectorAll('.nav [data-admin], .nav [data-perm]')].some((el) => !el.hidden);
 }

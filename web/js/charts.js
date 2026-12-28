@@ -1,6 +1,7 @@
 // 의존성 없는 SVG 차트. 규칙: 얇은 막대(최대 24px), 위쪽만 둥근 4px 끝, 막대 사이 2px 여백,
 // 흐린 1px 격자선, 마우스를 올리면 툴팁. 색은 CSS 변수(var(--...))로만 받는다.
-import { esc, fmtCompact, fmtNum, html, fmtTime, raw } from './util.js';
+// 색·높이는 대시보드 JSON 에서 그대로 온다(누가 언제 저장했는지 모르는 옛 파일도) — 그래서 SVG 조각도 모두 html`` 로 만든다.
+import { fmtCompact, fmtNum, html, fmtTime, raw } from './util.js';
 import * as tooltip from './tooltip.js';
 import { categoryLabel, levelColor, levelLabel, sourceLabel } from './levels.js';
 
@@ -77,7 +78,7 @@ function niceScale(max, ticks = 4) {
 
 function roundTopPath(x, y, w, h, r) {
   r = Math.max(0, Math.min(r, w / 2, h));
-  return `<path d="M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z"`;
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }
 
 function tickLabel(date, intervalSec, spanSec) {
@@ -97,7 +98,8 @@ function tickLabel(date, intervalSec, spanSec) {
  *   series 순서 = 아래에서 위로 쌓는 순서
  */
 export function columnChart(el, opt) {
-  const { buckets, intervalSec, series, height = 200, onSelect } = opt;
+  const { buckets, intervalSec, series, onSelect } = opt;
+  const height = Number(opt.height) || 200;   // 옛 대시보드 JSON 의 글자 높이도 숫자로 — 글자 그대로면 svg height="…" 에서 태그로 새어 나왔다(재현)
   if (!buckets.length || !series.some((s) => s.values.some((v) => v > 0))) {
     el._ro?.disconnect();
     el.innerHTML = '<div class="empty">이 기간에 데이터가 없습니다</div>';
@@ -120,11 +122,11 @@ export function columnChart(el, opt) {
     let s = '';
     for (let v = 0; v <= top + 1e-9; v += step) {
       const yy = Math.round(y(v)) + 0.5;
-      s += `<line class="${v === 0 ? 'base-line' : 'grid-line'}" x1="${M.left}" x2="${width - M.right}" y1="${yy}" y2="${yy}"/>`;
-      s += `<text class="tick" x="${M.left - 8}" y="${yy}" text-anchor="end" dominant-baseline="middle">${fmtCompact(v)}</text>`;
+      s += html`<line class="${v === 0 ? 'base-line' : 'grid-line'}" x1="${M.left}" x2="${width - M.right}" y1="${yy}" y2="${yy}"/>`;
+      s += html`<text class="tick" x="${M.left - 8}" y="${yy}" text-anchor="end" dominant-baseline="middle">${fmtCompact(v)}</text>`;
     }
-    s += `<rect class="hover-band" x="0" y="${M.top}" width="${band}" height="${ph}" visibility="hidden"/>`;
-    s += `<rect class="sel-band" x="0" y="${M.top}" width="${band}" height="${ph}" visibility="hidden"/>`;
+    s += html`<rect class="hover-band" x="0" y="${M.top}" width="${band}" height="${ph}" visibility="hidden"/>`;
+    s += html`<rect class="sel-band" x="0" y="${M.top}" width="${band}" height="${ph}" visibility="hidden"/>`;
 
     buckets.forEach((_, i) => {
       const x = M.left + i * band + (band - barW) / 2;
@@ -137,8 +139,8 @@ export function columnChart(el, opt) {
         const segH = bottom - segTop;
         if (segH >= 0.5) {
           s += j === visible.length - 1
-            ? `${roundTopPath(x, segTop, barW, segH, 4)} fill="${se.color}"/>`
-            : `<rect x="${x}" y="${segTop}" width="${barW}" height="${segH}" fill="${se.color}"/>`;
+            ? html`<path d="${roundTopPath(x, segTop, barW, segH, 4)}" fill="${se.color}"/>`
+            : html`<rect x="${x}" y="${segTop}" width="${barW}" height="${segH}" fill="${se.color}"/>`;
         }
         base = segTop;
       });
@@ -147,13 +149,13 @@ export function columnChart(el, opt) {
     const maxLabels = Math.max(2, Math.floor(pw / 90));
     const every = Math.ceil(n / maxLabels);
     for (let i = 0; i < n; i += every) {
-      s += `<text class="tick" x="${M.left + i * band + band / 2}" y="${height - 6}" text-anchor="middle">${esc(tickLabel(buckets[i], intervalSec, spanSec))}</text>`;
+      s += html`<text class="tick" x="${M.left + i * band + band / 2}" y="${height - 6}" text-anchor="middle">${tickLabel(buckets[i], intervalSec, spanSec)}</text>`;
     }
     buckets.forEach((_, i) => {
-      s += `<rect class="hit" data-i="${i}" x="${M.left + i * band}" y="${M.top}" width="${band}" height="${ph}"/>`;
+      s += html`<rect class="hit" data-i="${i}" x="${M.left + i * band}" y="${M.top}" width="${band}" height="${ph}"/>`;
     });
 
-    el.innerHTML = `<svg class="chart${onSelect ? ' selectable' : ''}" width="${width}" height="${height}" role="img">${s}</svg>`;
+    el.innerHTML = html`<svg class="chart${onSelect ? ' selectable' : ''}" width="${width}" height="${height}" role="img">${raw(s)}</svg>`;   // s 는 위의 html`` 조각뿐
     const svg = el.firstElementChild;
     const hoverBand = svg.querySelector('.hover-band');
 
@@ -237,9 +239,11 @@ export function barList(el, rows, onClick) {
   el.innerHTML = html`<div class="barlist">${rows.map((r, i) => html`
     <button class="bl-row" data-i="${i}" title="${r.title ?? ''}">
       <span class="bl-label">${r.label}${r.sub ? html`<span class="sub">${r.sub}</span>` : ''}</span>
-      <span class="bl-track"><span class="bl-bar" style="width:${(r.value / max) * 100}%;background:${r.color || 'var(--s1)'}"></span></span>
+      <span class="bl-track"><span class="bl-bar" style="width:${(r.value / max) * 100}%"></span></span>
       <span class="bl-value">${fmtNum(r.value)}</span>
     </button>`)}</div>`;
+  // 색은 style 글에 넣지 않는다 — '; position:fixed' 를 덧붙인 색이 화면을 통째로 덮었다(재현). 이 길은 색 하나만 받는다
+  el.querySelectorAll('.bl-bar').forEach((bar, i) => { if (rows[i].color) bar.style.backgroundColor = rows[i].color; });
   if (onClick) {
     el.querySelectorAll('.bl-row').forEach((btn) => {
       btn.addEventListener('click', () => onClick(rows[Number(btn.dataset.i)], Number(btn.dataset.i)));
@@ -255,8 +259,8 @@ export function sparkline(values, color = 'var(--s1)') {
   const pts = values.map((v, i) => [n === 1 ? 50 : (i / (n - 1)) * 100, 30 - (v / max) * 27 - 1.5]);
   const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`).join('');
   const area = `${line}L100,30L0,30Z`;
-  return raw(`<svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+  return html`<svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
     <path d="${area}" fill="${color}" opacity="0.10"/>
     <path d="${line}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-  </svg>`);
+  </svg>`;
 }

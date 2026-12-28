@@ -74,7 +74,7 @@ def test_heartbeat_failing_for_five_minutes_is_reported():
     long = {"사내DB": {"failing_since": NOW - timedelta(minutes=7), "error": "ORA-12541: TNS:no listener"}}
     [problem] = _assess(heartbeats=long)["problems"]
     assert problem["code"] == "heartbeat_failing" and "ORA-12541" in problem["text"]
-    assert "heartbeat_failing" in health.public_view(_assess(heartbeats=long), "0")["problems"]
+    assert "heartbeat_failing" in health.public_view(_assess(heartbeats=long))["problems"]
 
 
 # ------------------------------------------------------------------ Oracle 생존 신호 SQL

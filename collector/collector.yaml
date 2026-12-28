@@ -10,6 +10,11 @@ service:
   flush: 1
   log_level: info
   http_server: off
+  # 아직 보내지 못한 로그는 디스크(compose 의 collector-buffer 볼륨)에 — 메모리에만 두면 api 가 멈춘 동안(업그레이드·장애) 끝없이 늘고
+  # 수신기가 다시 뜨면 사라진다. 메모리에는 조각을 32개까지만 올린다 (디스크 상한은 아래 storage.total_limit_size)
+  storage.path: /buffer
+  storage.max_chunks_up: 32
+  storage.backlog.mem_limit: 16M
 
 parsers:
   - name: wlm-syslog-rfc3164
@@ -27,6 +32,7 @@ pipeline:
       mode: udp
       listen: 0.0.0.0
       port: 5140
+      storage.type: filesystem
       parser: wlm-syslog-rfc3164
       source_address_key: source_ip
       raw_message_key: raw_message
@@ -36,6 +42,12 @@ pipeline:
       mode: tcp
       listen: 0.0.0.0
       port: 5140
+      storage.type: filesystem
+      # 동시에 열어 두는 연결 수(기본 64) — 넘는 장비는 기록 없이 끊겨 로그가 빠진다. 절반(512)을 넘으면 1분 넘게 조용한 연결부터
+      # 끊으므로 TCP 로 보내는 장비 수의 두 배로 둔다. 0(제한 없음)은 쓰지 않는다 — 누구나 열 수 있는 포트다
+      net.max_connections: 1024
+      # 하루 동안 조용한 연결만 끊는다(초) — 기본값 10분이면 가끔 보내는 장비의 로그가 빠진다
+      net.io_timeout: 86400
       parser: wlm-syslog-rfc3164
       source_address_key: source_ip
       raw_message_key: raw_message
@@ -45,6 +57,9 @@ pipeline:
       mode: tcp
       listen: 0.0.0.0
       port: 5141
+      storage.type: filesystem
+      net.max_connections: 1024
+      net.io_timeout: 86400
       parser: wlm-syslog-rfc5424
       source_address_key: source_ip
       raw_message_key: raw_message

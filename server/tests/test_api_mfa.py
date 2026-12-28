@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -107,6 +108,38 @@ def test_code_is_single_use_and_the_session_token_changes(ctx):
     assert c.cookies.get("wlm_session") != pending and c.get("/api/alerts", headers=CSRF).status_code == 200
     assert sql("SELECT count(*) FROM sessions WHERE NOT mfa_ok")[0][0] == 0
     assert sql("SELECT failed_count FROM users WHERE username = 'admin'") == [(0,)]
+
+
+def test_finished_logins_do_not_use_up_the_address_limit(ctx):
+    """비밀번호·코드까지 맞은 로그인은 IP 시도로 남지 않는다 — 한 주소(NAT) 뒤의 여러 관리자가 정상 로그인만으로 막히지 않게."""
+    from app.auth import service
+
+    c = ctx["c"]
+    service._ip_failures.clear()
+    for _ in range(3):
+        _full_login(c, ctx["state"]["secret"])
+    assert "testclient" not in service._ip_failures
+    _login(c)
+    assert c.post("/api/auth/mfa/verify", json={"code": "123456"}, headers=CSRF).status_code == 400   # 틀린 코드는 남는다
+    assert len(service._ip_failures["testclient"]) == 1
+    sql("UPDATE users SET failed_count = 0 WHERE username = 'admin'")
+
+
+def test_blocked_address_is_recorded_once_a_minute(ctx):
+    from app.auth import service
+
+    c = ctx["c"]
+    _login(c)
+    service._ip_failures["testclient"].extend([time.monotonic()] * service.IP_MAX_FAILURES)
+    for _ in range(5):
+        r = c.post("/api/auth/mfa/verify", json={"code": "123456"}, headers=CSRF)
+        assert r.status_code == 429 and r.headers["X-WLM-Reason"] == "rate_limited"
+    c.portal.call(lambda: service.flush_limited(closing=True))
+    rows = sql("SELECT target, detail->>'count' FROM audit_log WHERE action = 'auth.mfa.failed' AND detail->>'reason' = 'ip_rate_limited' ORDER BY id")
+    assert rows == [("admin", "1"), ("admin", "4")]
+    service._ip_failures.clear()
+    service._limited.clear()
+    sql("UPDATE users SET failed_count = 0 WHERE username = 'admin'")
 
 
 def test_recovery_code_works_once(ctx):

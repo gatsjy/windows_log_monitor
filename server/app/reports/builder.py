@@ -291,8 +291,10 @@ async def _admin(start: datetime, end: datetime) -> dict[str, Any]:
 async def _alerting() -> dict[str, Any]:
     state = await health.current(fresh=True)
     # 전송기를 끈 것(WLM_ALERT_DISPATCHER=off)은 시험용 설정이라 보고서에 싣지 않는다 — 화면·/healthz/alerts 에는 나온다
-    problems = [{"level": p["level"], "code": p["code"], "text": p["text"]} for p in state["problems"]
-                if p["code"] != "dispatcher_off"]
+    # 오류 원문은 싣지 않는다 — 서버·메일 주소가 들어 있고, 보고서는 관리 권한이 없는 사람도 보고 메일로도 나간다
+    problems = [{"level": p["level"], "code": p["code"],
+                 "text": p["text"].replace(p["error"], "(오류 내용은 알림 화면에서)") if p.get("error") else p["text"]}
+                for p in state["problems"] if p["code"] != "dispatcher_off"]
     return {"problems": problems}
 
 

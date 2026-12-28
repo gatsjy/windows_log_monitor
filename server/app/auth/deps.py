@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import math
+
 from fastapi import Depends, HTTPException, Request
 
 from . import groups, service
@@ -43,6 +45,8 @@ async def session_user(request: Request) -> User:
     try:
         idle_sec = float(idle) if idle is not None else None
     except ValueError:
+        idle_sec = None
+    if idle_sec is not None and not math.isfinite(idle_sec):   # nan·inf 는 시간 계산에서 500 이 됐다
         idle_sec = None
     # 실시간 스트림 재연결은 사용자 조작이 아니므로 세션을 연장하지 않는다
     user = await service.resolve(token, idle_sec, touch=request.url.path != "/api/live")

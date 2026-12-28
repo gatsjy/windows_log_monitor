@@ -1,6 +1,7 @@
 """환경설정 API (관리자 전용): 알림 수신자·그룹, 외부 연동(웹훅·Oracle), Oracle tnsnames.ora·쿼리, 메일 서버.
 
 비밀값(비밀번호, 웹훅 주소·헤더)은 응답에 절대 포함하지 않는다 — 설정 여부(has_secret)만 돌려준다.
+보내는 곳(주소·계정)을 바꾸면 저장된 비밀값을 다시 쓰지 않는다 — 다시 입력하지 않으면 422 (alerts/targets.py).
 모든 변경과 Oracle 쿼리 실행은 audit_log 에 남는다.
 """
 
@@ -158,8 +159,12 @@ class SmtpTestBody(BaseModel):
 
 @router.post("/api/settings/smtp/test")
 async def test_smtp(body: SmtpTestBody, request: Request, admin: User = Depends(require_permission("settings.manage"))):
+    try:
+        to = targets.check_email(body.to)
+    except targets.TargetError as exc:
+        raise _fail(exc) from exc
     smtp, source = await targets.smtp_config()
-    notifier = EmailNotifier("메일 서버 테스트", [body.to.strip()], smtp)
+    notifier = EmailNotifier("메일 서버 테스트", [to], smtp)
     try:
         await asyncio.wait_for(notifier.send(_sample_message("메일 서버")), timeout=30)
         ok, error = True, None
@@ -381,16 +386,20 @@ async def test_channel(channel_id: int, request: Request, admin: User = Depends(
 class OracleProbeBody(BaseModel):
     config: dict[str, Any]
     password: str | None = Field(default=None, max_length=512)
-    channel_id: int | None = None  # 비밀번호를 비워 두면 이 연동에 저장된 비밀번호 사용
+    channel_id: int | None = None  # 비밀번호를 비워 두면 이 연동에 저장된 비밀번호 사용 (접속처·계정이 저장된 것과 같을 때만)
 
 
 @router.post("/api/settings/oracle/test-connection")
 async def oracle_probe(body: OracleProbeBody, request: Request, admin: User = Depends(require_permission("settings.manage"))):
     """저장하기 전에 입력한 값으로 연결 시험."""
     try:
-        secret_enc = (await _channel(body.channel_id))["secret_enc"] if body.channel_id and not body.password else None
-        conn = targets.oracle_conn(body.config, secret_enc, body.password)
+        if body.channel_id and not body.password:
+            conn = targets.probe_conn(await _channel(body.channel_id), body.config)
+        else:
+            conn = oracle.OracleConn.from_config(body.config, body.password or "")
         result = await asyncio.to_thread(oracle.test_connection, conn)
+    except targets.TargetError as exc:
+        raise _fail(exc) from exc
     except (oracle.OracleError, secrets.SecretError) as exc:
         await db.audit(admin.username, "settings.oracle.test", oracle_describe(body.config), {"ok": False, "error": str(exc)},
                        actor_ip=client_ip(request))
@@ -584,6 +593,7 @@ async def retention_verify(request: Request, admin: User = Depends(require_permi
 
 class TnsBody(BaseModel):
     text: str = Field(max_length=200_000)
+    drop_passwords: bool = False   # 다른 곳을 가리키게 되는 별칭을 쓰는 연동의 저장된 비밀번호를 지우고 저장
 
 
 @router.get("/api/settings/oracle/tnsnames")
@@ -599,15 +609,27 @@ async def put_tnsnames(body: TnsBody, request: Request, admin: User = Depends(re
     if body.text.strip() and not aliases:
         raise HTTPException(422, "별칭을 하나도 찾지 못했습니다. 'ALIAS = (DESCRIPTION = ...)' 형식인지 확인하세요")
     path = oracle.tns_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(body.text if body.text.endswith("\n") else body.text + "\n")
-        os.replace(tmp, path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # 드라이버가 폴더에서 tnsnames.ora 를 찾으므로 임시 폴더에 같은 이름으로 써서 별칭이 가리키는 곳을 먼저 비교한다
+        with tempfile.TemporaryDirectory(dir=path.parent, prefix=".tns-") as tmp:
+            new = Path(tmp) / path.name
+            new.touch(mode=0o600)
+            new.write_text(body.text if body.text.endswith("\n") else body.text + "\n", encoding="utf-8")
+            moved = await targets.moved_by_tnsnames(path.parent, new.parent)
+            names = [r["name"] for r in moved]
+            if moved and not body.drop_passwords:
+                raise HTTPException(422, f"별칭 {', '.join(sorted({r['config']['tns_alias'] for r in moved}))} 이(가) 다른 곳을 가리키게 됩니다"
+                                         f" — 연동 {', '.join(names)} 에 저장된 비밀번호를 새 주소로 보내지 않게 지우고 저장합니다."
+                                         " 저장한 뒤 외부 연동에서 비밀번호를 다시 입력하세요 (그때까지 그 연동으로는 알림이 가지 않습니다)",
+                                    headers={"X-WLM-Reason": "drop_passwords"})
+            what = f"tnsnames.ora 저장 — 연동 {', '.join(names)} 의 별칭이 다른 곳을 가리킴" if moved else "tnsnames.ora 저장"
+            async with adminwatch.watch_targets(admin.username, what):   # 받는 곳이 약해지면 알림 (B-36)
+                if moved:   # 파일을 바꾸기 전에 지운다 — 그 사이 저장된 비밀번호로 새 주소에 접속하지 않게
+                    await targets.drop_passwords([r["id"] for r in moved], admin.username)
+                os.replace(new, path)
     except OSError as exc:
-        Path(tmp).unlink(missing_ok=True)
         raise HTTPException(500, f"저장 실패: {exc}") from exc
-    await db.audit(admin.username, "settings.oracle.tnsnames.save", path.name, {"aliases": aliases},
-                   actor_ip=client_ip(request))
-    return {"path": str(path), "aliases": aliases}
+    await db.audit(admin.username, "settings.oracle.tnsnames.save", path.name,
+                   {"aliases": aliases, **({"passwords_dropped": names} if moved else {})}, actor_ip=client_ip(request))
+    return {"path": str(path), "aliases": aliases, "passwords_dropped": names}

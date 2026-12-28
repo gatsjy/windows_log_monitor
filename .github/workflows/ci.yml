@@ -6,12 +6,14 @@ name: CI
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "0 0 * * 1"   # 매주 월요일 09:00(한국) — 코드가 그대로인 동안 새로 나온 취약점을 본다. 이미지 점검만 돈다
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}   # 매주 점검이 main 의 push 실행을 끊지 않게
   cancel-in-progress: true
 
 env:
@@ -20,6 +22,7 @@ env:
 jobs:
   server:
     name: 서버 테스트·린트 (개발 이미지)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -44,6 +47,7 @@ jobs:
 
   backup:
     name: 백업 스크립트 자체 시험
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -63,9 +67,13 @@ jobs:
           -e PGHOST=127.0.0.1 -e PGUSER=wlm -e PGPASSWORD=wlm -e PGDATABASE=wlm
           -v "$PWD/deploy/backup/backup.sh:/usr/local/bin/backup.sh:ro" -v /tmp/pgdata:/pgdata:ro
           --entrypoint /bin/sh postgres:17-alpine /usr/local/bin/backup.sh selftest
+      # install.sh 가 기동 전에 돌리는 역할 나누기·접속 규칙 — 자기 컨테이너 하나 안에서 실제 DB 로 (위 services 의 DB 는 쓰지 않는다)
+      - name: DB 권한 나누기(deploy/db/harden.sh) 시험
+        run: sh tools/ci/test_db_harden.sh
 
   web:
     name: 화면 모듈 시험 (node — npm 없음)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -81,24 +89,29 @@ jobs:
 
   agents-linux:
     name: 에이전트·수집기 설정 (Fluent Bit --dry-run, 리눅스)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # TLS 정적 검사도 여기서 한다 (--dry-run 은 없는 tls.ca_file·키 오타·verify_hostname 누락을 통과시킨다)
       - name: 설정 틀 채우기 + TLS 정적 검사 (설치 스크립트와 같은 규칙)
         run: python3 tools/ci/render_agent_configs.py /tmp/agent-render
       # 렌더 스크립트는 재구현이라 install.sh 자체를 돌려 같은 결과인지 본다 (openssl 있는 Rocky, 없는 Debian)
+      # uninstall.sh 의 '실행 중인 Fluent Bit' 경우 일부(가둔 서비스·컨테이너·바인드 마운트)는 마운트 네임스페이스를 만든다 —
+      # 러너 docker 의 기본 AppArmor 가 mount 를 막아 unconfined 로, 그래도 못 만들면 건너뛰지 않고 실패(REQUIRE_NS=1)
       - name: install.sh 실행 시험 (Rocky 9 · Debian 13)
         run: |
           for img in rockylinux/rockylinux:9 debian:13-slim; do
-            docker run --rm --network none -v "$PWD:/repo:ro" -v /tmp/agent-render:/render:ro "$img" bash /repo/tools/ci/test_install_sh.sh
+            docker run --rm --network none --cap-add SYS_ADMIN --security-opt apparmor=unconfined -e REQUIRE_NS=1 \
+              -v "$PWD:/repo:ro" -v /tmp/agent-render:/render:ro "$img" bash /repo/tools/ci/test_install_sh.sh
           done
       # 서버 설치 스크립트의 --pgdata(DB 데이터를 다른 디스크에) 판단 — docker 를 흉내 내 경우마다, 안 되는 경우 파일을 쓰기 전에 멈추는지.
       # 볼륨에 실제로 쓰는지·down -v 뒤 다시 잇기는 Docker-in-Docker 리허설로 (docs/AIRGAP.md §13)
       - name: 서버 설치 --pgdata 판단 시험
         run: bash tools/ci/test_airgap_pgdata.sh
       # 묶음의 Docker 설치(--install-docker): 버전 비교·파일 고르기·해시·임시 루트에 배치, 거절할 경우와 install.sh 가 일찍 멈추는지, 사전 점검이 오류 없이 도는지.
+      # install.sh 를 docker 흉내로 끝까지(DB 먼저·권한 나누기 실패·수신기·예시 비밀값·config 의 링크), make-bundle.sh 가 넣는 파일과 IMAGES.txt.
       # systemd 로 실제 dockerd 를 띄우고 재부팅 뒤 다시 뜨는지는 Rocky 9 systemd 컨테이너 리허설로 (docs/AIRGAP.md §13)
       - name: 서버 설치 Docker 오프라인 설치·사전 점검 시험
         run: bash tools/ci/test_airgap_docker.sh
@@ -113,15 +126,18 @@ jobs:
         run: |
           docker run --rm -v /tmp/agent-render:/cfg:ro "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /cfg/linux.yaml --dry-run
           docker run --rm -v /tmp/agent-render:/cfg:ro "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /cfg/linux-tls.yaml --dry-run
-          docker run --rm -e WLM_INGEST_API_KEY=ci -v "$PWD/collector:/cfg:ro" "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /cfg/collector.yaml --dry-run
           docker run --rm -e SERVER_HOST=logmon.ci.internal -e SERVER_PORT=6977 -e TLS_SERVER_NAME=logmon.ci.internal -e API_KEY=ci -e PROBE_HOST=tls-probe-ci \
             -v "$PWD/tools/ci/tls-probe.yaml:/probe.yaml:ro" -v "$PWD/tools/ci/fixtures/ci-ca.crt:/tls/ca.crt:ro" \
             "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /probe.yaml --dry-run
+      # --dry-run 은 모르는 net.* 키를 통과시키고 실제로는 뜨지 않는다 → compose 정의 그대로 띄워 보낸 줄이 한 번씩 오는지까지 (ADR-078)
+      - name: syslog 수신기 실행 시험
+        run: bash tools/ci/test_collector.sh
 
   agents-windows:
     name: 윈도 에이전트 설정 (Fluent Bit --dry-run, 윈도 빌드)
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
-    timeout-minutes: 35   # agent memory test runs Fluent Bit twice for about 4 minutes each
+    timeout-minutes: 35   # agent memory test runs Fluent Bit twice for about 4 minutes each (install / uninstall: agents-windows-lifecycle)
     env:
       PYTHONUTF8: "1"   # 러너의 파이프 출력은 cp1252 라 한글 print 가 UnicodeEncodeError 로 멈춘다
     steps:
@@ -209,7 +225,8 @@ jobs:
           python -c "import json,sys; rd=lambda f:[json.loads(l)['log'] for l in open(f,encoding='utf-8') if l.strip()]; got,want=rd(sys.argv[1]),rd(sys.argv[2]); print(len(got),'records'); assert got==want,(got,want)" "$w\out\records.jsonl" server\tests\fixtures\mssql\fb-ml.jsonl
           if ($LASTEXITCODE -ne 0) { throw "Windows multiline output differs from fb-ml.jsonl" }
       # 러너는 관리자라 실제 설치를 돌 수 있다: 서비스 등록·폴더 권한·CA 정리·서비스 기동을 확인하고 지운다 (B-28 실기의 일부).
-      # 일반 사용자가 폴더를 미리 만들어 둔 경우를 흉내 낸다(다른 SID 의 명시 ACE) — 설치가 소유자·권한을 다시 잡아야 한다.
+      # 데이터 폴더는 미리 만들지 않는다 — 다른 계정이 바꿀 수 있는 폴더가 미리 있으면 설치가 거부한다(ADR-074, 그 경우는
+      # 다음 단계 test_agent_lifecycle.ps1 의 H1·H4·H5). 여기서는 설치가 처음부터 잠가 만든 폴더의 소유자·권한을 본다.
       # CA 는 UTF-16 으로 저장한 것 (PS 5.1 '>' 의 기본) — 설치된 ca.crt 는 OpenSSL 이 읽는 ASCII PEM 이어야 한다.
       # MSSQL ERRORLOG 묶음도 켠다: multiline 파서 이름·정의가 틀리면 dry-run 은 통과하고 서비스가 뜨지 않는다 (B-08).
       - name: 실제 설치·권한·서비스 (Windows PowerShell 5.1)
@@ -217,8 +234,6 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $data = "C:\ProgramData\wlm-agent"
-          New-Item -ItemType Directory -Force -Path $data | Out-Null
-          & icacls $data /grant "*S-1-1-0:(OI)(CI)F" | Out-Null
           $exe = (Get-ChildItem fb -Recurse -Filter fluent-bit.exe | Select-Object -First 1).FullName
           $ca16 = Join-Path $env:RUNNER_TEMP "ca-utf16.crt"
           Get-Content tools\ci\fixtures\ci-ca.crt | Out-File -Encoding Unicode $ca16
@@ -231,10 +246,16 @@ jobs:
             $acl = Get-Acl $data
             "owner: $($acl.Owner)"
             $acl.Access | Format-Table IdentityReference, FileSystemRights, IsInherited -AutoSize | Out-String
-            $sids = $acl.Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } | Select-Object -Unique
-            $owner = (New-Object System.Security.Principal.NTAccount($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value
-            if ($owner -ne "S-1-5-32-544") { throw "owner must be Administrators, got $($acl.Owner)" }
-            if (@($sids | Where-Object { $_ -notin @("S-1-5-18", "S-1-5-32-544") }).Count) { throw "only SYSTEM and Administrators may have access: $($sids -join ', ')" }
+            # As install.ps1 makes it (ADR-074): owner Administrators, nothing inherited, SYSTEM and Administrators, and OWNER
+            # RIGHTS with read-permissions only (under the "Object creator" owner policy the owner could change the access)
+            $sid = [System.Security.Principal.SecurityIdentifier]
+            $rules = @($acl.GetAccessRules($true, $true, $sid))
+            $sids = @($rules | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+            if ($acl.GetOwner($sid).Value -ne "S-1-5-32-544") { throw "owner must be Administrators, got $($acl.Owner)" }
+            if (-not $acl.AreAccessRulesProtected) { throw "the data folder must not inherit access" }
+            if (($sids -join ",") -ne "S-1-3-4,S-1-5-18,S-1-5-32-544") { throw "only SYSTEM, Administrators and OWNER RIGHTS may have access: $($sids -join ', ')" }
+            $more = @($rules | Where-Object { $_.IdentityReference.Value -eq "S-1-3-4" -and ([int]$_.FileSystemRights -band (-bnot 0x120000)) })
+            if ($more.Count) { throw "OWNER RIGHTS may do more than read the permissions" }
             $bytes = [System.IO.File]::ReadAllBytes("$data\ca.crt")
             if ($bytes -contains 0) { throw "installed CA is not ASCII" }
             & "C:\Program Files\Git\usr\bin\openssl.exe" x509 -in "$data\ca.crt" -noout -subject
@@ -246,31 +267,135 @@ jobs:
             if (-not (Select-String -Path "$data\fluent-bit.yaml" -SimpleMatch "multiline.parser: mssql_errorlog" -Quiet)) { throw "MSSQL block not enabled" }
             $bad = Select-String -Path "$data\fluent-bit.log" -Pattern "not registered|initialization failed" -ErrorAction SilentlyContinue
             if ($bad) { $bad; throw "Fluent Bit reported an input/parser error" }
+            $entry = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\knuh-agent"
+            if ($entry.UninstallString -ne '"C:\Program Files\knuh-agent\uninstall.cmd"') { throw "Settings > Apps entry: $($entry.UninstallString)" }
           } finally {
-            & powershell -NoProfile -ExecutionPolicy Bypass -File agent\windows\uninstall.ps1 -RemoveData
+            # The copy that Settings > Apps runs: it removes itself too
+            $uninstall = "C:\Program Files\knuh-agent\uninstall.cmd"
+            if (-not (Test-Path $uninstall)) { $uninstall = (Resolve-Path agent\windows\uninstall.cmd).ProviderPath }
+            $p = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /s /c `"`"$uninstall`" /quiet`"" -Wait -NoNewWindow -PassThru
+            $code = $p.ExitCode
           }
+          if ($code -ne 0) { throw "uninstall failed: $code" }
+          foreach ($left in "C:\Program Files\knuh-agent", $data, "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\knuh-agent") {
+            if (Test-Path $left) { throw "left after uninstall: $left" }
+          }
+          if (Get-Service knuh-agent -ErrorAction SilentlyContinue) { throw "service left after uninstall" }
+          # Fluent Bit that the package did not unpack (here: the runner's copy) stays
+          if (-not (Test-Path $exe)) { throw "uninstall removed a Fluent Bit it did not install: $exe" }
 
-  image:
-    name: 운영 이미지 취약점 점검 (Trivy)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  # 설치 묶음 그대로 설치·제거 (B-28): 이 PC 를 바꿨다가 지우는 시험이 수십 번 설치·제거해 오래 걸린다 — 따로 두어 위 작업의
+  # 시간 제한을 넘기지 않고, 실패해도 설정 시험 결과는 남는다
+  agents-windows-lifecycle:
+    name: 윈도 에이전트 설치·제거 (설치 묶음, 설정 > 앱)
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: 45   # the lifecycle test installs and removes the agent a few dozen times
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: 운영 이미지 빌드
-        run: docker build --target runtime -f server/Dockerfile -t wlm-ci:runtime .
-      # 고칠 수 있는 '심각(CRITICAL)'은 실패, '높음(HIGH)'은 기록만 (기반 이미지 갱신 주기와 맞추기 위해)
+      # 폐쇄망 묶음과 같은 zip 을 받아 저장소의 SHA-256 으로 확인한다
+      - name: Fluent Bit 받기 (해시 확인)
+        shell: pwsh
+        run: |
+          $zip = "fluent-bit-$env:FLUENTBIT_VERSION-win64.zip"
+          Invoke-WebRequest "https://packages.fluentbit.io/windows/$zip" -OutFile $zip
+          $pin = "deploy/airgap/agent-installers/$zip.sha256"
+          if (-not (Test-Path $pin)) { throw "$pin is missing: commit the SHA-256 of the new Fluent Bit version (FLUENTBIT_VERSION)" }
+          $want = (Get-Content $pin).Split(" ")[0].ToLower()
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($want -ne $got) { throw "SHA-256 mismatch: $got (expected $want)" }
+      # install.cmd / uninstall.cmd with stand-in scripts (nothing installed): missing script, exit codes passed through,
+      # 64-bit PowerShell from %SystemRoot%, /quiet, /keepdata, a script PowerShell cannot run (message and pause),
+      # the installed copy deleting its own folder. The stand-in's started-file line is compared with the real scripts.
+      - name: Agent .cmd flow (install.cmd, uninstall.cmd)
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci\test_agent_cmd.ps1
+          if ($LASTEXITCODE -ne 0) { throw "agent .cmd tests failed" }
+      # The package as an administrator uses it (B-28): install.cmd /quiet, the Settings > Apps entry and its uninstaller,
+      # /keepdata, a PC installed from an older package (no marker), Fluent Bit used by another service or installed by its
+      # own setup program (kept; a stand-in of it is built in the test). The zip is the one checked above (same as the
+      # offline bundle).
+      - name: Agent install / uninstall lifecycle (package, Settings > Apps)
+        shell: powershell
+        run: |
+          # Scenario O: a PC installed by the previous release, with its own install.cmd / install.ps1 (raw bytes of the tag)
+          git fetch --no-tags --depth=1 origin +refs/tags/v0.9.1:refs/tags/v0.9.1
+          if ($LASTEXITCODE -ne 0) { throw "could not fetch tag v0.9.1" }
+          $old = Join-Path $env:RUNNER_TEMP "agent-0.9.1"
+          New-Item -ItemType Directory -Force -Path $old | Out-Null
+          foreach ($f in "install.cmd", "install.ps1") {
+            cmd /c "git cat-file blob v0.9.1:agent/windows/$f > `"$old\$f`""
+            if ($LASTEXITCODE -ne 0) { throw "could not read agent/windows/$f of v0.9.1" }
+          }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci\test_agent_lifecycle.ps1 -Zip "fluent-bit-$env:FLUENTBIT_VERSION-win64.zip" -OldPackage $old -Work (Join-Path $env:RUNNER_TEMP "wlm-lifecycle")
+          if ($LASTEXITCODE -ne 0) { throw "agent lifecycle tests failed" }
+
+  # 반입 묶음에 들어가는 이미지 전부를 점검한다. 목록은 make-bundle.sh 처럼 compose 파일에서 — 이미지를 바꾸면 따라온다.
+  # (예전에는 api 만 봐서, 지원이 끝난 수신기 이미지가 묶음에 들어가도 알리지 않았다. Trivy 는 '지원 종료' 자체는 알려 주지 않는다)
+  images:
+    name: 점검할 이미지 목록
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - id: list
+        shell: bash   # pipefail — compose 파일을 읽지 못하면 여기서 실패
+        run: |
+          list=$({ echo wlm-ci:runtime; docker compose -f docker-compose.yml --profile syslog config --images | grep -v '^log-monitor-api'; } | sort -u | jq -Rnc '[inputs]')
+          echo "$list"
+          jq -e 'length >= 3' <<<"$list" > /dev/null
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  image:
+    name: 이미지 취약점 점검 (Trivy)
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.images.outputs.list) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: 운영 이미지 빌드 (make-bundle.sh 처럼 새 기반·캐시 없이)
+        if: matrix.image == 'wlm-ci:runtime'
+        run: docker build --pull --no-cache --target runtime -f server/Dockerfile -t wlm-ci:runtime .
+      # 고칠 수 있는 '심각(CRITICAL)'은 실패, '높음(HIGH)'은 작업 요약에 기록만.
+      # TODO(B-84): '높음'도 exit-code "1" 로 — 쓰지 않는 기능의 것은 .trivyignore 에 CVE 번호·이유·만료일을 적어 뺀 다음에
+      # (그냥 켜면 늘 실패해 아무도 보지 않게 된다)
+      # gosu: postgres 이미지가 기동할 때 root → postgres 로 바꾸는 데만 쓴다. 걸리는 것은 그 안의 Go 표준 라이브러리(TLS·HTTP 등, 쓰지 않음)
       - name: 심각 취약점 (실패)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
-          image-ref: wlm-ci:runtime
+          image-ref: ${{ matrix.image }}
           severity: CRITICAL
           ignore-unfixed: true
+          skip-files: /usr/local/bin/gosu
           exit-code: "1"
       - name: 높음 취약점 (기록)
         if: always()
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
-          image-ref: wlm-ci:runtime
+          image-ref: ${{ matrix.image }}
           severity: HIGH
           ignore-unfixed: true
+          skip-files: /usr/local/bin/gosu
+          format: table
+          output: trivy-high.txt
           exit-code: "0"
+      - name: 높음 취약점 → 작업 요약
+        if: always()
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          {
+            echo "### $IMAGE — 고칠 수 있는 높음(HIGH)"
+            echo '```'
+            cat trivy-high.txt 2>/dev/null || echo "(점검 결과 없음 — 위 단계를 보세요)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

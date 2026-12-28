@@ -1,6 +1,6 @@
 # 폐쇄망 배포 가이드
 
-> 최종 갱신: 2026-12-08 · 버전 0.9.1
+> 최종 갱신: 2026-12-28 · 버전 0.9.2
 > 인터넷이 되지 않는 사내망 서버에 Log Monitor 를 설치·업그레이드하는 절차입니다.
 > 스크립트: `deploy/airgap/make-bundle.sh`(묶음 만들기), `deploy/airgap/preflight.sh`(사전 점검), `deploy/airgap/install.sh`(설치·업그레이드, Docker 가 없으면 `--install-docker`). 리허설 기록은 §13.
 
@@ -55,7 +55,7 @@
 | OS | Linux x86_64: RHEL·Rocky·AlmaLinux 8/9, Ubuntu 22.04/24.04 (커널 4.x 이상, systemd) |
 | CPU 종류 | **묶음과 같아야 합니다.** 일반 서버는 `amd64`(x86_64). `uname -m` 으로 확인 |
 | 사양 | PC 50대 기준 4코어 · 메모리 8GB · 디스크 100GB(SSD). 200대 이상은 8코어 · 16~32GB · 500GB+ ([PERFORMANCE.md](PERFORMANCE.md) §5) |
-| 디스크 배치 | Docker 데이터(`/var/lib/docker`, DB 포함)와 `/opt/log-monitor/archive`(보관 파일)를 넉넉한 볼륨에. DB 만 별도 파티션(예: `/appl`)에 두려면 `install.sh --pgdata /appl/pgdata` (§7.6), 프로그램·보관 파일·백업까지면 `--target /appl/log-monitor`, Docker 이미지·컨테이너까지면(묶음의 Docker 로 새로 설치할 때) `--docker-data-root /appl/docker` (§4 방법 0) |
+| 디스크 배치 | Docker 데이터(`/var/lib/docker`, DB 포함)와 `/opt/log-monitor/archive`(보관 파일)를 넉넉한 볼륨에. DB 만 별도 파티션(예: `/appl`)에 두려면 `install.sh --pgdata /appl/pgdata` (§7.6), 프로그램·보관 파일·백업까지면 `--target /appl/log-monitor`, Docker 이미지·컨테이너까지면(묶음의 Docker 로 새로 설치할 때) `--docker-data-root /appl/docker` (§4 방법 0). syslog 수신기를 쓰면 서버가 멈춘 동안의 로그가 Docker 볼륨 `collector-buffer` 에 쌓이므로 1GB 여유 |
 | 메모리 설정 | 기본값은 4GB 서버 기준. 8GB 이상이면 `.env` 의 `WLM_PG_*`·`WLM_*_MEM_LIMIT` 를 올림 (docs/PERFORMANCE.md §4). 기존 서버의 `.env` 는 업그레이드해도 그대로이니 직접 고칠 것 |
 
 **포트 (방화벽):**
@@ -83,7 +83,7 @@
 
 - **주의 (Apple Silicon Mac):** 그냥 `docker build` 하면 arm64 이미지가 되어 x86 서버에서 뜨지 않습니다. 스크립트는 기본으로 `linux/amd64` 로 빌드·다운로드합니다.
 - 에이전트 설치 파일을 함께 넣으려면, 실행 전에 `deploy/airgap/agent-installers/` 에 넣어 둡니다(§5).
-- Fluent Bit Windows 설치 파일(서버 수신기와 같은 4.0.14, `FLUENTBIT_VERSION` 로 변경)을 자동으로 받아 해시를 확인하고 묶음에 넣습니다.
+- 에이전트용 Fluent Bit Windows 설치 파일(4.0.14, `FLUENTBIT_VERSION` 로 변경)을 자동으로 받아 해시를 확인하고 묶음에 넣습니다.
   - 해시는 저장소에 고정한 `deploy/airgap/agent-installers/<zip>.sha256` 으로 확인합니다. 버전을 올리면 새 `.sha256` 을 확인해 커밋합니다(CI 윈도 작업도 같은 파일을 씁니다).
   - 이 파일이 서버 화면의 '에이전트 설치 묶음' zip 에 그대로 들어가므로, 폐쇄망 PC 에 따로 반입할 것이 없습니다.
   - 인터넷이 안 되는 빌드 PC 라면 `--no-agent-download` 로 끄고 `deploy/airgap/agent-installers/` 에 직접 넣습니다.
@@ -93,11 +93,12 @@
 - 결과물 (`dist/`):
 
 ```
-log-monitor-0.9.1-amd64.tar.gz          반입 파일
-log-monitor-0.9.1-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
-  └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:4.0)
-          images/IMAGES.txt            이미지 ID
+log-monitor-0.9.2-amd64.tar.gz          반입 파일
+log-monitor-0.9.2-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
+  └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:5.2.2 — syslog 수신기)
+          images/IMAGES.txt            이미지 ID·판 번호(PostgreSQL·Fluent Bit·Python)·받은 원본의 다이제스트
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
+          images/OS-PACKAGES.txt       API 이미지 안의 Debian 패키지 버전 (보안 수정 증적)
           docker-compose.yml, .env.example, config/, collector/, agent/, docs/, server/(소스), deploy/
           agent-installers/            Fluent Bit Windows 설치 파일 (+ .sha256)
           docker-installers/           Docker Engine 정적 묶음·Compose 플러그인 (+ .sha256, install.sh --install-docker 가 씀)
@@ -105,6 +106,7 @@ log-monitor-0.9.1-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해�
 ```
 
 - 넣지 않는 것: `.env`(비밀값), 개발용 `docker-compose.override.yml`, `archive/`, 캐시.
+- API 이미지는 만들 때마다 새 기반 이미지로 캐시 없이 빌드하고 그날까지의 Debian 보안 수정을 적용합니다. 그래서 묶음을 만드는 데 몇 분 더 걸리고, 인터넷에서 Debian 저장소(deb.debian.org)에 닿아야 합니다 — 닿지 않으면 빌드가 멈춥니다.
 
 ## 4. [인터넷 PC] Docker 오프라인 설치 파일
 
@@ -205,7 +207,10 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 | Windows PC·서버 | **할 일 없음.** `make-bundle.sh` 가 Fluent Bit Windows zip(4.0.14)을 받아 해시를 확인하고 묶음에 넣습니다 |
 | Linux 서버 | 배포판별 `fluent-bit` 패키지(`.rpm`/`.deb`)를 packages.fluentbit.io 에서 받아 `deploy/airgap/agent-installers/` 에 넣고 `make-bundle.sh` 실행 |
 
-- 서버 수신기와 같은 **4.0 계열**을 씁니다(개발·검증 기준 4.0.14).
+- 에이전트는 **4.0 계열**을 씁니다(개발·검증 기준 4.0.14). 서버의 syslog 수신기는 5.2 로 따로 갑니다(ADR-078).
+- Linux 패키지는 운영하는 배포판·아키텍처마다 하나씩 넣습니다. 설치 스크립트가 서버의 패키지 관리자(rpm·deb)와 아키텍처(`*.x86_64.rpm`·`*_amd64.deb`)로 고릅니다.
+  받은 파일 이름에 배포판이 없으면(배포판마다 같은 이름일 수 있음) 같은 종류·아키텍처를 여럿 넣을 때 이름에 배포판 표시를 넣습니다 —
+  `fluent-bit-4.0.14-1.el9.x86_64.rpm`, `fluent-bit_4.0.14_bookworm_amd64.deb`. 표시가 없으면 설치가 하나로 가르지 못하고 멈춥니다.
 - 묶음의 `agent-installers/` 는 서버에서 `/opt/log-monitor/agent-installers` 가 되고, 화면의 '에이전트 설치 묶음' zip 에 자동으로 들어갑니다.
 
 ## 6. 반입 절차 (망연계·USB)
@@ -216,17 +221,17 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 
 | 반입 일시 | 반입자 | 승인자 | 파일명 | SHA-256 | 버전 | 용도 |
 |---|---|---|---|---|---|---|
-| 2026-12-__ | | | log-monitor-0.9.1-amd64.tar.gz | (`.sha256` 내용) | 0.9.1 | 신규 설치 / 업그레이드 |
+| 2026-12-__ | | | log-monitor-0.9.2-amd64.tar.gz | (`.sha256` 내용) | 0.9.2 | 신규 설치 / 업그레이드 |
 
-- 묶음 안의 `images/PACKAGES.txt`, `images/IMAGES.txt` 를 기록에 첨부하면 '어떤 소프트웨어가 들어갔는가' 를 증명할 수 있습니다.
+- 묶음 안의 `images/PACKAGES.txt`, `images/OS-PACKAGES.txt`, `images/IMAGES.txt` 를 기록에 첨부하면 '어떤 소프트웨어가 들어갔는가' 를 증명할 수 있습니다.
 
 ## 7. [폐쇄망 서버] 설치
 
 ### 7.1 묶음 풀기와 사전 점검 (`preflight.sh`)
 
 ```bash
-tar -xzf log-monitor-0.9.1-amd64.tar.gz
-cd log-monitor-0.9.1-amd64
+tar -xzf log-monitor-0.9.2-amd64.tar.gz
+cd log-monitor-0.9.2-amd64
 sudo ./deploy/airgap/preflight.sh --public-url https://logmon.corp.local:8080 --syslog --pgdata /appl/pgdata   # install.sh 에 줄 옵션 그대로
 ```
 
@@ -238,10 +243,10 @@ Rocky Linux 9·RHEL 9 서버는 §7.7 의 순서를 함께 봅니다. 사전 점
 | Docker | Engine 20.10·Compose 2.24 이상. 없으면 묶음의 Docker 로 설치할 수 있는지(§4 방법 0 — 해시·`daemon.json`·예전 `docker.service`·데이터 위치의 파일 시스템(NFS 면 실패)·`iptables`), 있으면 저장 드라이버(vfs 면 확인), `docker` 명령이 podman 인지 |
 | 디스크 | Docker 데이터·`--pgdata`·설치 폴더의 남은 공간(최소·권장), DB 와 Docker 데이터가 같은 파일 시스템인지, `--pgdata` 로 그 폴더를 쓸 수 있는지(install.sh 와 같은 판단), xfs ftype=0(overlay2 불가), DB 를 네트워크 파일 시스템에 두는지 |
 | 포트 | 8080·6977(평문 설치면 6976)·syslog 포트를 다른 프로그램이 쓰는지 (이 설치가 쓰는 것은 통과) |
-| 보안 | SELinux, fapolicyd(묶음의 Docker 를 막음), firewalld 에 열리지 않은 포트(열 명령을 함께 보여 줌), ufw |
-| 설치 상태 | 새 설치인지 업그레이드(`--upgrade`)인지 |
+| 보안 | SELinux, fapolicyd(묶음의 Docker 를 막음), firewalld 에 열리지 않은 포트(열 명령을 함께 보여 줌), firewalld·ufw 가 켜져 있으면 'Docker 가 게시한 포트는 막지 못한다'는 안내(§7.4) |
+| 설치 상태 | 새 설치인지 업그레이드(`--upgrade`)인지, `config/` 에 심볼릭 링크가 있는지(있으면 실패 — install.sh 도 멈춤) |
 
-- 같은 함수(`pgdata.sh`·`docker-offline.sh`)를 install.sh 와 함께 써서 판단이 갈리지 않습니다. 결과를 반입·설치 기록에 붙여 두면 좋습니다.
+- 같은 함수(`pgdata.sh`·`docker-offline.sh`·`files.sh`)를 install.sh 와 함께 써서 판단이 갈리지 않습니다. 결과를 반입·설치 기록에 붙여 두면 좋습니다.
 - root 가 아니면 일부(포트를 쓰는 프로그램, Docker)를 정확히 보지 못합니다 — `sudo` 로.
 
 ### 7.2 설치
@@ -261,7 +266,7 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 | `--tls-cert F --tls-key F --tls-ca F` | 사내 PKI 의 서버 인증서(리프+중간)·개인키·루트 CA 를 그대로 씀 |
 | `--port N` | 웹 화면 포트 (기본 8080). 서버에 이미 쓰는 포트가 있을 때 |
 | `--ingest-port N` | 에이전트 수집 포트 (기본 6976) |
-| `--syslog` | syslog 수신기(514, 1514)도 기동. 업그레이드 때도 똑같이 붙입니다 |
+| `--syslog` | syslog 수신기(514, 1514)도 기동. 업그레이드 때는 떠 있는 수신기를 알아보고 함께 올리므로 빠뜨려도 됩니다(멈춰 둔 수신기는 켜지 않음) |
 | `--target DIR` | 설치 위치 (기본 `/opt/log-monitor`) |
 | `--pgdata DIR` | DB 데이터를 이 **빈 폴더**에 둡니다(예: `/appl/pgdata`). 다른 디스크·파티션에 둘 때. 없으면 지금처럼 Docker 기본 위치(`/var/lib/docker`) (§7.6) |
 | `--install-docker` | 서버에 Docker 가 없으면 묶음의 Docker Engine·Compose 를 먼저 설치(systemd 서비스, §4 방법 0). 있으면 건너뜀 — 업그레이드에 붙여도 됨 |
@@ -271,18 +276,19 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 0. (`--install-docker`, Docker 가 없을 때) 묶음의 Docker 설치 파일 해시 확인(저장소에 고정한 값 — 할 일 없음) → 설치 → systemd 서비스 `docker` 시작 (§4 방법 0)
 1. 사전 점검: Docker·**Compose 2.24 이상** 확인, **서버 CPU 와 묶음 CPU 일치** 확인, 중복 설치 방지
 2. 이미지 불러오기 (`docker load`)
-3. 프로그램 파일을 `/opt/log-monitor` 로 복사 — root 소유·모두 읽기로 맞춥니다(일반 계정이 umask 027·077 로 묶음을 풀었어도 컨테이너가 코드를 읽게, ADR-073)
-4. `.env` 생성: DB 비밀번호·수집 API 키·암호화 키(`WLM_SECRET_KEY`)를 **무작위로** 만들고 권한 600. API 문서(`/docs`)는 숨김
+3. 프로그램 파일을 `/opt/log-monitor` 로 복사 — root 소유·모두 읽기로 맞춥니다(일반 계정이 umask 027·077 로 묶음을 풀었어도 컨테이너가 코드를 읽게, ADR-073). 설치 폴더 자체도 root 소유 755 (0.9.2 부터)
+4. `.env` 생성: 만들 때부터 소유자만 읽게(600) 하고 DB 비밀번호·수집 API 키·암호화 키(`WLM_SECRET_KEY`)를 **무작위로** 넣습니다. API 문서(`/docs`)는 숨김. 업그레이드 때는 이 값들이 비었거나 공개된 예시 값이면 이름만 알립니다(§12 '예시 비밀값 바꾸기')
 5. (TLS) 인증서 준비: 자체 CA 로 만들거나(이미 있으면 갱신) 사내 인증서를 `tls/` 로 복사, api 계정으로 읽히는지 확인. 새 설치면 `WLM_TLS=on`·`WLM_INGEST_PLAIN=off`. 업그레이드면 인증서만 준비하고 켜지 않음 (§7.5)
 6. (`--pgdata`) DB 데이터 폴더를 만들고 그 폴더에 DB 볼륨을 잇습니다 — 안 되는 경우(폴더가 비어 있지 않음·같은 이름의 볼륨이 다른 곳을 가리킴)는 1단계에서 아무것도 바꾸기 전에 멈춤 (§7.6)
-7. `config/`, `archive/` 소유자를 컨테이너 사용자(uid 10001)로, SELinux Enforcing 이면 레이블 지정
-8. 인터넷 없이 기동 (`--no-build --pull never`), 상태 확인 (`python -m app.healthcheck` — TLS 면 https)
+7. api·backup 을 멈추고(수신기는 두어 그동안의 syslog 를 모음) 새 기본 설정을 `config/` 에 복사합니다 — 이미 있는데 내용이 다르면 `*.new` 로. `config/`·`archive/` 소유자를 컨테이너 사용자(uid 10001)로, `archive/`·`backups/`·`replica/` 는 소유자만(700), SELinux Enforcing 이면 레이블 지정
+8. 인터넷 없이 기동(`--no-build --pull never`): DB 를 먼저 띄워 준비될 때까지 기다리고(10분까지) → 앱 계정에서 DB 관리자 권한을 떼고 비밀번호 없는 접속을 막은 뒤(`deploy/db/harden.sh`, 실패하면 알리고 계속 — §12 'DB 계정 권한') → api·backup → 상태 확인(`python -m app.healthcheck` — TLS 면 https) → 마지막에 syslog 수신기
 9. 첫 관리자(`admin`) 임시 비밀번호를 한 번 보여 줍니다. TLS 면 인증서 이름·만료일(D-n)·CA 지문과 CA 배포 안내
 
 ### 7.3 첫 로그인과 환경설정
 
 1. `https://<서버>:8080` (평문 설치면 http) → `admin` + 임시 비밀번호 → 비밀번호 변경 → **2단계 인증 등록**(인증 앱에 키 입력 → 6자리 코드, B-74).
    자체 CA 면 먼저 `tls/ca.crt` 를 브라우저 신뢰에 넣습니다(§7.5)
+   - **설치한 날 바로 로그인해 바꿉니다.** 임시 비밀번호는 서버 로그(`docker compose logs api`)에 남습니다 — 바꾸면 그 값으로는 더 이상 로그인할 수 없습니다.
    - 임시 비밀번호를 놓쳤으면: `cd /opt/log-monitor && sudo docker compose -f docker-compose.yml exec api python -m app.cli reset-password admin`
    - **복구 코드 10개는 이때 한 번만 보입니다** — 인쇄해 금고에(비상용 `admin` 것은 특히). 담당자 휴대폰 시계가 맞는지 확인합니다(30초 넘게 어긋나면 코드가 맞지 않음).
 2. **사용자** 화면: 담당자별 개인 계정을 만들고, 공용 `admin` 은 비상용으로만 씁니다(ISMS 2.5.x).
@@ -297,14 +303,76 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 # firewalld (RHEL 계열)
 sudo firewall-cmd --permanent --add-port=6977/tcp                       # 에이전트 로그 수집 TLS (모든 PC)
 sudo firewall-cmd --permanent --add-port=6976/tcp                       # 평문 수집 — 평문 운영·전환 기간에만 (§7.5)
-sudo firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=10.0.10.0/24 port port=8080 protocol=tcp accept'  # 화면은 관리 대역만 (예시)
+sudo firewall-cmd --permanent --add-port=8080/tcp                       # 화면 — 관리 대역만 받게 하는 것은 아래 DOCKER-USER 규칙으로
 sudo firewall-cmd --permanent --add-port=514/udp --add-port=514/tcp --add-port=1514/tcp   # --syslog 일 때
 sudo firewall-cmd --reload
 # ufw (Ubuntu)
-sudo ufw allow 6977/tcp && sudo ufw allow from 10.0.10.0/24 to any port 8080 proto tcp && sudo ufw allow 514 && sudo ufw allow 1514/tcp
+sudo ufw allow 6977/tcp && sudo ufw allow 8080/tcp && sudo ufw allow 514 && sudo ufw allow 1514/tcp
 ```
 
-- Docker 가 게시한 포트는 iptables 규칙을 직접 넣기 때문에, 호스트 방화벽과 별도로 **네트워크 방화벽**에서도 출발지 대역을 제한합니다.
+**firewalld·ufw 규칙은 Docker 가 게시한 포트를 막지 못합니다.** Docker 는 들어온 연결을 방화벽의 입력(INPUT) 규칙보다 먼저 컨테이너로 돌립니다. 'firewalld 에 관리 대역만 적었으니 막혔다'고 보면 안 됩니다.
+출발지 대역은 네트워크 방화벽이나, 서버 안에서는 아래처럼 Docker 가 비워 두는 DOCKER-USER 체인에 적습니다.
+syslog 포트(514·1514)는 계정 없이 누구나 보낼 수 있으니 장비 대역만 받게 합니다. TCP 로 보내는 장비가 포트마다 500대를 넘으면 `collector/collector.yaml` 의 `net.max_connections` 를 장비 수의 두 배로, `docker-compose.yml` 의 수신기 `nofile` 도 그보다 크게 올립니다(업그레이드하면 두 파일은 묶음의 것으로 바뀝니다).
+
+`/usr/local/sbin/wlm-docker-user.sh` 를 만들고(맨 위 네 값은 그 서버에 맞게) `sudo chmod 755 /usr/local/sbin/wlm-docker-user.sh`:
+
+```sh
+#!/bin/sh
+# 로그 서버가 게시한 포트를 허용한 대역에서만 받는다 (DOCKER-USER). 여러 번 돌려도 된다.
+set -eu
+NIC=ens192                      # 사용자·PC·장비가 들어오는 네트워크 카드 (ip -br addr 로 확인)
+WEB="10.0.10.0/24"              # 화면(8080)을 쓰는 관리 대역 — 여럿이면 띄어쓰기로
+AGENTS="10.0.0.0/8"             # 에이전트가 있는 대역 (6976·6977)
+DEVICES="10.0.20.0/24"          # syslog 를 보내는 장비 대역 (514·1514)
+
+iptables -N WLM-PORTS 2>/dev/null || iptables -F WLM-PORTS
+only() {   # 프로토콜 포트 허용대역... — 서버에 게시한 포트 번호(컨테이너 안 번호가 아님)로 본다
+  proto=$1; port=$2; shift 2
+  for net in "$@"; do
+    iptables -A WLM-PORTS -p "$proto" -m conntrack --ctdir ORIGINAL --ctorigdstport "$port" -s "$net" -j RETURN
+  done
+  iptables -A WLM-PORTS -p "$proto" -m conntrack --ctdir ORIGINAL --ctorigdstport "$port" -j DROP
+}
+only tcp 8080 $WEB
+only tcp 6976 $AGENTS
+only tcp 6977 $AGENTS
+only udp 514 $DEVICES
+only tcp 514 $DEVICES
+only tcp 1514 $DEVICES
+# -i: 들어오는 연결만 — 없으면 컨테이너가 밖의 8080(사내 웹훅·프록시)으로 나가는 연결까지 막는다
+iptables -C DOCKER-USER -i "$NIC" -j WLM-PORTS 2>/dev/null || iptables -I DOCKER-USER -i "$NIC" -j WLM-PORTS
+```
+
+재부팅·Docker 재시작 뒤에도 남게 `/etc/systemd/system/wlm-docker-user.service` :
+```ini
+[Unit]
+Description=log-monitor: limit published ports (DOCKER-USER)
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/wlm-docker-user.sh
+
+[Install]
+WantedBy=multi-user.target
+```
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now wlm-docker-user
+sudo iptables -S WLM-PORTS && sudo iptables -S DOCKER-USER      # 확인. 그다음 허용한 PC 와 허용하지 않은 PC 에서 화면을 열어 본다
+# 되돌리기 (ens192 는 위에서 적은 카드)
+sudo systemctl disable --now wlm-docker-user
+sudo iptables -D DOCKER-USER -i ens192 -j WLM-PORTS; sudo iptables -F WLM-PORTS; sudo iptables -X WLM-PORTS
+```
+
+- 포트를 바꿔 설치했으면(`--port`·`--ingest-port`) 스크립트의 8080·6976 도 그 번호로 바꿉니다. 대역을 틀리게 적으면 모든 PC 의 수집이 끊기므로, 수집 PC 화면에서 마지막 수신 시각이 계속 바뀌는지 봅니다(에이전트는 그동안의 로그를 디스크에 모았다가 다시 보냅니다).
+- `firewall-cmd --reload` 뒤에는 규칙이 지워질 수 있으니 `sudo systemctl restart wlm-docker-user` 를 합니다.
+- IPv6 로 들어오는 연결은 이 규칙(IPv4)이 보지 않습니다. IPv6 를 쓰는 망이면 네트워크 방화벽에서 막습니다.
+- 이 규칙은 개발 PC 의 네트워크 흉내에서만 확인했습니다 — 실서버에 넣을 때는 콘솔 접속이 되는 상태에서 하고 위 확인을 꼭 합니다.
+- syslog 는 인증이 없어 PC 이름을 속일 수 있습니다. 514·1514 는 장비 대역에서만 닿게 좁히세요. 에이전트가 있는 PC 는 syslog 만으로 '살아 있음'이 되지 않습니다.
+- 머리글을 끝까지 보내지 않는 연결은 서버가 오래 열어 둡니다. 화면 포트(8080)는 사용자망에서만 열고, 가능하면 네트워크 방화벽에서 IP 하나의 동시 연결 수를 제한하세요.
 - SELinux Enforcing 에서 화면 저장이 안 되면: `sudo chcon -R -t container_file_t /opt/log-monitor/config /opt/log-monitor/archive /opt/log-monitor/collector` (install.sh 가 root 로 실행되면 자동).
   - 묶음의 Docker(§4 방법 0)는 `container-selinux` 정책이 없어 이 레이블이 없습니다 — install.sh 는 '[참고]' 한 줄로 알리고 계속하며, 그 Docker 는 컨테이너에 SELinux 격리를 걸지 않아 레이블 없이도 저장됩니다.
 - `preflight.sh`(§7.1)가 firewalld 에 열리지 않은 포트와 열 명령을 보여 줍니다.
@@ -370,6 +438,7 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 - **업그레이드:** `install.sh --upgrade` 는 기록한 폴더를 그대로 씁니다(`--pgdata` 를 다시 줄 필요 없음). 볼륨이 다른 곳을 가리키면 멈춥니다.
 - **`docker compose down -v` 를 했으면:** 볼륨 정보만 지워지고 **데이터는 `/appl/pgdata` 에 그대로** 있습니다. 올리기 전에 `sudo ./deploy/airgap/install.sh --upgrade` 를 다시 돌리면 그 데이터에 다시 잇습니다. 그냥 `docker compose up` 하면 Docker 기본 위치에 **빈 DB** 가 새로 생깁니다(§12).
 - **용량 감시:** 디스크 용량은 이 폴더 기준으로 봅니다. 백업 서비스의 남은 공간 확인도 이 폴더의 디스크를 봅니다(주간 복구 시험·복원은 DB 크기만큼 잠깐 더 씀). 컨테이너 이미지(약 1GB)는 여전히 `/var/lib/docker` 에 있습니다 — 그것까지 옮기려면 묶음의 Docker 로 새로 설치할 때 `--install-docker --docker-data-root /appl/docker`(§4 방법 0), 이미 있는 Docker 는 설치 직후 `/etc/docker/daemon.json` 의 `"data-root"` 를 바꿉니다.
+- **소유자:** 데이터가 든 폴더는 소유자가 `70:70` 이어야 합니다. db 컨테이너가 root 로 뜨지 않아 스스로 고치지 못하고, 다르면 뜨지 않습니다(`sudo chown -R 70:70 /appl/pgdata`). 새로 설치할 때의 빈 폴더는 그대로 두면 됩니다. 아래 `cp -a` 는 소유자를 그대로 옮깁니다.
 - **이미 설치한 서버의 DB 옮기기**(자동으로 하지 않음 — `--upgrade --pgdata` 는 이 경우 멈춥니다):
 
 ```bash
@@ -397,13 +466,13 @@ Docker 가 없는 Rocky Linux 9 서버에 모두 `/appl` 에 두는 예시입니
    ```
 2. 묶음 풀기 → 사전 점검 → 설치. `<서버 이름>` 은 사용자가 접속할 이름입니다(DNS 에 없어도 됨, §7.5). 장비 syslog 도 받으면 두 명령 모두에 `--syslog`.
    ```bash
-   tar -xzf log-monitor-0.9.1-amd64.tar.gz && cd log-monitor-0.9.1-amd64
+   tar -xzf log-monitor-0.9.2-amd64.tar.gz && cd log-monitor-0.9.2-amd64
    sudo ./deploy/airgap/preflight.sh --target /appl/log-monitor --pgdata /appl/pgdata --docker-data-root /appl/docker --public-url https://<서버 이름>:8080
    sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata --public-url https://<서버 이름>:8080
    ```
-3. firewalld 포트 — 사전 점검이 열 명령을 보여 줍니다(§7.4): `6977/tcp`(에이전트), `8080/tcp`(화면), `--syslog` 면 `514/udp`·`514/tcp`·`1514/tcp`.
+3. firewalld 포트 — 사전 점검이 열 명령을 보여 줍니다(§7.4): `6977/tcp`(에이전트), `8080/tcp`(화면), `--syslog` 면 `514/udp`·`514/tcp`·`1514/tcp`. firewalld 는 Docker 가 게시한 포트의 출발지를 제한하지 못합니다 — 화면을 관리 대역에서만 열려면 §7.4 의 DOCKER-USER 규칙을 씁니다.
 4. 확인: `curl --cacert /appl/log-monitor/tls/ca.crt https://<서버 이름>:8080/healthz` 가 `{"status":"ok",…}` (이름이 DNS 에 없으면 `--resolve <서버 이름>:8080:127.0.0.1` 을 붙임). 그다음 §7.3 첫 로그인.
-5. 나중에 새 버전으로 올릴 때: 새 묶음을 같은 방법으로 풀고 그 폴더에서 아래 명령 — 처음 설치와 같은 `--target`(·`--syslog`).
+5. 나중에 새 버전으로 올릴 때: 새 묶음을 같은 방법으로 풀고 그 폴더에서 아래 명령 — 처음 설치와 같은 `--target`.
    `--pgdata`·`--docker-data-root`·`--public-url` 은 다시 주지 않아도 됩니다(설치 때 값이 남아 있음, §7.6).
    ```bash
    sudo ./deploy/airgap/install.sh --upgrade --target /appl/log-monitor
@@ -429,8 +498,9 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 
 | 파일 | 내용 |
 |---|---|
-| `install.cmd` | 관리자 권한으로 실행. 여러 대는 `install.cmd /quiet` 를 GPO 시작 스크립트·SCCM 으로 |
-| `install.ps1`, `fluent-bit.yaml` | 에이전트 설치 스크립트·설정 틀 |
+| `install.cmd` | 두 번 누르면 관리자 권한을 물은 뒤 설치. 여러 대는 `install.cmd /quiet` 를 GPO 시작 스크립트·SCCM 으로 |
+| `uninstall.cmd` | 지우기. 설치할 때 `C:\Program Files\knuh-agent` 에 복사되고 **설정 > 앱** 에 `knuh 윈도우 모니터링` 으로 등록됨 |
+| `install.ps1`, `uninstall.ps1`, `fluent-bit.yaml` | 에이전트 설치·제거 스크립트·설정 틀 |
 | `settings.json` | 서버 주소·수집 포트·**수집 API 키**·IIS/MSSQL 선택. TLS 면 `CaFile`·`TlsServerName`(인증서 이름)·`CaSha256`(CA 지문 — 설치 스크립트가 대조) |
 | `ca.crt` | TLS 면: 서버 인증서를 확인할 루트 CA (공개값). 설치 스크립트가 지문(`CaSha256`, Linux 는 `TLS_CA_SHA256`)을 대조하고 인증서만 `C:\ProgramData\wlm-agent\ca.crt`(Linux `/etc/wlm-agent/ca.crt`)에 둡니다 |
 | `fluent-bit/fluent-bit-4.0.14-win64.zip` | Fluent Bit (PC 에 없으면 자동 설치 — `C:\Program Files\fluent-bit`) |
@@ -438,10 +508,23 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 
 4. 사내 파일 서버·배포 도구로 PC 에 복사 → `install.cmd` 실행 → 30초 안에 '수집 PC' 에 나타남
 
+**PC 에서 지우기 (B-28, ADR-074):**
+- 한 대: **설정 > 앱 > 설치된 앱**(제어판 '프로그램 제거')에서 `knuh 윈도우 모니터링` > 제거 — 관리자 권한을 묻고 지울 것을 보여 준 뒤 지웁니다.
+- 여러 대: 묶음의 `uninstall.cmd`·`uninstall.ps1` 두 파일만 공유 폴더에 두고(`settings.json` 은 API 키가 있어 빼기) `uninstall.cmd /quiet` 를 GPO·SCCM 으로.
+  서비스·`C:\ProgramData\wlm-agent`(API 키)·묶음이 푼 Fluent Bit·등록을 지웁니다. 0.9.1 이하 묶음으로 설치한 PC 도 알아보고, 설치된 것이 없으면 0, 남은 것이 있으면 1.
+  - PC 의 사본 `"C:\Program Files\knuh-agent\uninstall.cmd" /quiet` 은 이 판 이후 묶음으로 설치한 PC 에만 있습니다(지우면 사라짐 — 없는 PC 는 '경로를 찾을 수 없음'·1).
+  - `/keepdata` 는 `C:\ProgramData\wlm-agent`(읽은 위치·못 보낸 로그, 수집 API 키가 든 설정)를 남깁니다 — 곧 다시 설치할 때만. 다시 설치하지 않으면 `/keepdata` 없이 한 번 더 지웁니다.
+  - Linux 는 `sudo /etc/wlm-agent/uninstall.sh [--yes]` — 0.9.1 이하로 설치한 서버는 새 묶음의 `sudo bash ./uninstall.sh --yes`.
+    `--keep-data` 는 읽은 위치·못 보낸 로그(`/var/lib/wlm-agent`)만 남깁니다(API 키가 든 `/etc/wlm-agent` 는 지움).
+- 지운 PC 는 **수집 PC** 화면에서도 삭제합니다(그대로 두면 끊긴 PC 로 남음).
+- 0.9.1 이하 묶음으로 설치한 PC: 새 묶음의 `install.cmd` 로 다시 설치하면 등록되고, 그냥 지우려면 새 묶음의 `uninstall.cmd` 를 실행합니다(옛 설치도 알아봄).
+
 - **보안:** zip 에 수집 API 키가 들어 있습니다. 내려받기는 관리자(또는 '에이전트 배포' 권한 그룹)만 할 수 있고 감사 로그에 남습니다. 배포가 끝나면 복사본을 지웁니다.
-  - PC 에 설치된 설정 파일(`C:\ProgramData\wlm-agent`)은 SYSTEM·Administrators 만 읽을 수 있습니다. 설치 스크립트가 파일을 쓰기 전에 폴더의 소유자·권한을 다시 잡습니다(미리 만들어 둔 폴더 대비).
+  - PC 에 설치된 설정 파일(`C:\ProgramData\wlm-agent`)은 SYSTEM·Administrators 만 읽을 수 있습니다. 설치가 그 폴더를 처음부터 잠가 만들고, 같은 이름의 폴더가 이미 있는데
+    링크·다른 계정 소유·다른 계정이 고칠 수 있는 폴더면 넘겨받지 않고 멈춥니다(§12, ADR-074 — 0.9.1 까지는 넘겨받았음).
+  - 묶음은 PC 의 자기 폴더에 풀어 실행합니다. `C:\Temp` 처럼 다른 사용자도 고칠 수 있는 곳에 풀면 관리자 권한으로 실행할 스크립트를 바꿔칠 수 있습니다.
 - 웹 서버·DB 서버·일반 PC 용 zip 을 따로 받아 두면 배포 그룹별로 나눠 쓸 수 있습니다.
-- **Linux:** 같은 화면에서 Linux 를 고르면 `install-configured.sh` 가 들어 있습니다. `packages/` 에 Fluent Bit 패키지가 있으면 먼저 설치합니다.
+- **Linux:** 같은 화면에서 Linux 를 고르면 `install-configured.sh` 가 들어 있습니다 — 서버에 복사한 폴더에서 `sudo bash ./install-configured.sh`. Fluent Bit 이 없으면 `packages/` 에서 이 서버에 맞는 `fluent-bit` 패키지(rpm·deb, 아키텍처, 여럿이면 이름의 배포판 표시)를 골라 설치합니다(의존 패키지는 설치하지 않음).
 - **네트워크 장비:** syslog 대상을 `서버:514`(UDP/TCP)로 지정합니다(`--syslog` 로 설치한 경우).
 - 수동 설치: `install.ps1 -ServerHost <서버> -ApiKey <키> -CaFile ca.crt -TlsServerName <인증서 이름>` (TLS 면 포트 기본 6977, 평문 6976) — [agent/windows/README.md](../agent/windows/README.md)
 
@@ -470,11 +553,18 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 **업그레이드** (새 버전 묶음을 §3·§6 대로 반입한 뒤):
 
 ```bash
-tar -xzf log-monitor-0.9.1-amd64.tar.gz && cd log-monitor-0.9.1-amd64
-sudo ./deploy/airgap/install.sh --upgrade --syslog        # 처음 설치와 같은 --syslog / --target
+tar -xzf log-monitor-0.9.2-amd64.tar.gz && cd log-monitor-0.9.2-amd64
+sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --target (/opt/log-monitor 가 아니면)
 ```
 
-- 업그레이드 전에 DB 를 `/opt/log-monitor/backups/before-<버전>-<시각>.dump` 로 자동 백업합니다(실패하면 중단).
+- 업그레이드 전에 DB 를 `/opt/log-monitor/backups/before-<버전>-<시각>.dump` 로 자동 백업합니다(실패하면 중단). 이 파일은 자동으로 지우지 않습니다 — 새 버전이 며칠 문제없이 돌면 손으로 지웁니다(DB 전체가 든 파일이라 오래 두지 않음).
+- ssh 가 끊겨도 멈추지 않게 tmux·screen 안에서 실행하면 좋습니다. 중간에 끊기거나 Ctrl+C 로 멈추면 api·backup 을 다시 띄워 두고 끝나므로, 같은 명령으로 다시 실행합니다.
+- 업그레이드하는 동안 api 가 이전 버전보다 조금 일찍 멈춥니다(새 설정 복사·DB 권한 정리 동안). 에이전트 로그는 PC 에 모였다가 다시 옵니다. syslog 수신기는 계속 받다가 api 가 다시 뜬 뒤에 새 버전으로 바뀝니다. 다만 0.9.1 의 수신기는 못 보낸 syslog 를 메모리에만 두므로, 이번 업그레이드에 한해 api 가 멈춘 동안의 syslog 일부가 빠질 수 있습니다.
+- **DB 관리 계정이 바뀝니다(0.9.1 이전에서 올릴 때 한 번):** 앱이 쓰는 `wlm` 은 일반 계정이 되고 관리 작업은 `wlm_dba` 로 합니다(§12 'DB 계정 권한'). `.env` 는 그대로이고, 이전 버전으로 되돌려도 접속됩니다.
+- 컨테이너의 루트가 읽기 전용이 되어 `docker cp` 로 컨테이너 안에 파일을 넣을 수 없습니다. 급히 고칠 때는 서버의 `server/app`·`web` 폴더에서 파일을 고치고 api 를 다시 띄웁니다(예전과 같음).
+- `archive/` 는 이 버전부터 소유자(uid 10001)만 읽습니다(700). root 가 아닌 계정으로 이 폴더를 읽던 백업 프로그램이 있으면 root 로 돌게 바꾸거나 외부 저장소 복제(`WLM_REPLICA=on`, §11)를 씁니다.
+- `config/` 아래에 심볼릭 링크가 있으면 업그레이드가 아무것도 바꾸기 전에 멈춥니다(§12). `config` 폴더 자체가 다른 디스크로 가는 링크인 것은 됩니다.
+- **에이전트에서 syslog 로 바꾼 서버:** 예전에 에이전트를 쓰다 지우고 syslog 만 보내는 서버는 업그레이드 뒤 '끊김'으로 보입니다. 수집 PC 화면에서 그 행을 지우면 다음 syslog 부터 장비처럼 셉니다.
 - `.env`, `archive/`, **화면에서 고친 `config/`(대시보드·알림 규칙)** 는 그대로 둡니다.
   - 새 버전의 기본 설정이 다르면 `config/<파일>.new` 로 옆에 둡니다. 비교해서 필요한 부분만 반영하고 `.new` 를 지웁니다.
 - DB 구조 변경(마이그레이션)은 기동할 때 자동 적용됩니다.
@@ -503,16 +593,20 @@ sudo ./deploy/airgap/install.sh --upgrade --syslog        # 처음 설치와 같
 **되돌리기:**
 
 ```bash
-cd /opt/log-monitor
-# 1) 이전 이미지로 (이전 버전 이미지는 docker 에 남아 있음: docker images log-monitor-api)
-sudo sed -i 's|^WLM_API_IMAGE=.*|WLM_API_IMAGE=log-monitor-api:0.5.0|' .env
+# 1) 이전 버전 묶음을 푼 폴더에서 업그레이드 명령을 그대로 (프로그램 파일·이미지가 함께 이전 버전으로)
+cd ~/log-monitor-<이전 버전>-amd64
+sudo ./deploy/airgap/install.sh --upgrade        # syslog 수신기를 쓰면 --syslog 도 (0.9.1 이전 묶음은 스스로 알아보지 못함)
 # 2) DB 도 업그레이드 전으로 되돌려야 할 때만 (업그레이드 이후 수집된 로그는 사라짐)
+cd /opt/log-monitor
 sudo docker compose -f docker-compose.yml stop api collector
-sudo docker compose -f docker-compose.yml run --rm backup restore before-0.9.1-<시각>.dump --yes   # 해시 확인 후 복원
+sudo docker compose -f docker-compose.yml run --rm backup restore before-<새 버전>-<시각>.dump --yes   # 해시 확인 후 복원
 # 3) 기동
 sudo docker compose -f docker-compose.yml --profile syslog up -d --no-build --pull never
 ```
 
+- 2)에는 업그레이드할 때 **맨 처음** 만든 `before-<새 버전>-<시각>.dump` 를 씁니다(파일 이름의 버전은 그때 실행한 묶음의 버전). 1)이 방금 만든 `before-<이전 버전>-…` 과, 업그레이드를 다시 돌려 생긴 나중 것은 이미 업그레이드한 뒤의 DB 입니다.
+- `.env` 의 `WLM_API_IMAGE` 만 이전 이미지로 바꾸면 되돌아가지 않습니다 — api 는 설치 폴더의 `server/app`·`web` 을 쓰므로 프로그램 파일도 이전 버전이어야 합니다. 그래서 **이전 버전 묶음은 새 버전이 자리 잡을 때까지 지우지 않습니다.**
+- DB 계정 권한(ADR-075)은 되돌리지 않아도 됩니다 — 0.9.1 은 나눈 권한에서 그대로 동작합니다(2026-12-22 예행연습).
 - 마이그레이션은 '추가만' 하므로(컬럼·테이블 추가) 대부분은 1)만으로 이전 버전이 동작합니다. 2)는 새 버전에서 데이터 문제가 생겼을 때만 합니다.
 - **019(해소 통지, B-35 2단계) 이전으로 1)만 되돌릴 때:** 옛 전송기는 해소 행을 알림으로 보낸다 — 되돌리기 **전에** 대기 중인 해소 행을 건너뜀으로 둡니다.
   `sudo docker compose -f docker-compose.yml exec db psql -U wlm -d wlm -c "UPDATE alert_deliveries SET status='skipped', last_error='되돌리기' WHERE action='resolve' AND status IN ('pending','failed')"`
@@ -589,7 +683,10 @@ sudo docker compose -f docker-compose.yml start api
 | `--pgdata` 설치가 1단계에서 멈춤 | 폴더가 비어 있지 않음, 마운트 지점 자체(`lost+found`)를 줌, 같은 이름의 볼륨이 다른 곳을 가리킴 | 메시지대로 — 비어 있는 하위 폴더(예: `/appl/pgdata`)를 주거나, 필요 없는 옛 볼륨을 확인한 뒤 지우고 다시 (§7.6) |
 | `--pgdata` 설치인데 로그·사용자가 사라진 것처럼 빈 화면 | `docker compose down -v` 뒤 그냥 `up` → Docker 기본 위치에 **빈 볼륨**이 새로 생김. 데이터는 `/appl/pgdata` 에 그대로 | `docker compose down` → (그사이 받은 로그가 필요하면 먼저 `exec -T backup backup.sh backup`) → `docker volume rm log-monitor_pgdata` → `install.sh --upgrade` 로 다시 잇기 (§7.6) |
 | `--upgrade` 가 'DB 볼륨이 …가 아니라 …를 가리킵니다'로 멈춤 | 위와 같음(빈 볼륨이 새로 생김) 또는 볼륨을 손으로 바꿈 | 위와 같음. 덮어서 잃지 않게 일부러 멈춥니다 |
-| 화면에서 대시보드·규칙 저장 실패 | `config/` 권한 또는 SELinux | §7.4, `sudo chown -R 10001:10001 config archive` |
+| `config/ 에 심볼릭 링크 등 일반 파일이 아닌 것이 있습니다` 로 중단 | 설치가 root 로 링크를 따라가면 서버의 다른 파일을 덮어쓸 수 있어 멈춤 | 화면에 나온 항목이 직접 만든 것이면 실제 파일로 바꾸고, 모르는 것이면 `ls -l` 결과를 남긴 뒤 지우고 정보보호 담당자에게 알립니다(api 컨테이너만 그 폴더에 씁니다). 그다음 같은 명령으로 다시 |
+| `[확인 필요] DB 계정 권한을 나누지 못했습니다` | 아래 'DB 계정 권한' | 화면에 나온 'DB 권한 나누기 실패: …' 의 이유를 고치고 `install.sh --upgrade` 로 다시. DB 는 예전 권한 그대로 동작합니다 |
+| `DB 가 준비되지 않았습니다` 로 중단 | DB 가 복구 중이거나 뜨지 못함(디스크 부족, 데이터 폴더 소유자가 70:70 이 아님 등) | `sudo docker compose -f docker-compose.yml logs db` 로 확인. 복구 중(recovery)이면 끝나기를 기다렸다가, 오류면 고친 뒤 `install.sh --upgrade`. 그동안 api 는 멈춰 있습니다 |
+| 화면에서 대시보드·규칙 저장 실패 | `config/` 권한 또는 SELinux | §7.4, `sudo chown -R 10001:10001 config/ archive/` |
 | 첫 관리자 비밀번호를 모름 | 로그를 놓침 | §7.3 의 `reset-password admin` |
 | 인증 앱을 잃음 (2단계 인증) | 휴대폰 교체·분실 | 복구 코드로 로그인 → 메뉴 '2단계 인증 > 휴대폰 바꾸기'(남은 복구 코드 하나로) → 새 휴대폰에 등록. 복구 코드도 없으면 다른 관리자가 사용자 화면 '2단계 초기화', 관리자 모두면 `sudo docker compose -f docker-compose.yml exec api python -m app.cli reset-mfa admin --reason "휴대폰 분실"` |
 | 2단계 인증 사용자가 모두 로그인 못 함 (503) | `WLM_SECRET_KEY` 가 없거나 바뀜 | 예전 키로 되돌리고 `up -d`. 되돌릴 수 없으면 사람마다 `reset-mfa` 후 다시 등록 |
@@ -598,6 +695,11 @@ sudo docker compose -f docker-compose.yml start api
 | api 가 뜨지 않고 로그에 `기동 중단:` | TLS 설정 오류(인증서·키 없음·짝 안 맞음·암호 걸린 키, `WLM_TLS` 오타, `WLM_TRUSTED_PROXIES` 에 `*`·호스트 비트가 있는 대역 `10.0.0.5/24`) | 로그의 안내대로 고친 뒤 `up -d api`. 키는 암호 없이, 소유자 uid 10001·0600 |
 | 수집 PC '연결' 이 '평문(화면 포트)' | 0.4 이전 설치 묶음이 8080 으로 보냄 | TLS 를 켜기 전에 새 묶음으로 다시 설치 (§7.5 0단계) |
 | TLS 에이전트가 보내지 못함 (`C:\ProgramData\wlm-agent\fluent-bit.log`, Linux `journalctl -u wlm-agent`) | `X509 code: 62` 이름 불일치 · `19`/`20`/`21` 다른 CA(또는 server.crt 에 중간 CA 누락) · `2` ca.crt 에 중간 CA 를 루트로 둠 · `26` 서버 인증 용도(EKU) 아님 · `79` 중간 인증서가 CA 아님 · `47` CA 이름 제한 밖 · `10` 인증서(서버·CA) 만료 · `9` 아직 유효하지 않음(시계) · `unexpected EOF` 평문 포트(6976)에 TLS 로 | 서버에서 `tls-status` 가 같은 번호로 알려 줍니다(같은 OpenSSL 확인). 62: 묶음의 인증서 이름이 서버 인증서에 있는지. 19~21·2: `tls/ca.crt` 가 루트 CA 인지, 묶음의 `ca.crt` 와 같은지. 26·79·47: 인증서를 다시 발급. 10: `tls-renew`. 9: NTP. 포트: 6977 로 |
+| 에이전트 설치가 `Not using C:\ProgramData\wlm-agent: …` 로 멈춤 | 설치가 만들지 않은 같은 이름의 폴더(링크·다른 계정 소유·다른 계정이 고칠 수 있음)가 있음 — 서비스(SYSTEM)가 읽는 설정이라 넘겨받지 않음 (ADR-074) | 누가 만들었는지 확인하고 지운 뒤 다시 설치 (링크면 `rmdir C:\ProgramData\wlm-agent` — 링크만 지워짐) |
+| 에이전트 설치가 `Not unpacking`·`Not installing Fluent Bit to …` 로 멈춤 | 풀 곳에 이 판의 묶음이 만들지 않은 폴더가 있음(`without the marker file` — 0.9.1 이하가 풀었는데 `fluent-bit.exe` 가 없어진 폴더 포함), 풀다 끊긴 폴더에 다른 계정 소유 파일이 있음(`An earlier unpack or install into it broke off`), `-FluentBitExe` 에 `bin\` 이 없어 풀 곳이 드라이브 맨 위·Windows 폴더(`a drive root or a folder of Windows itself` — `<폴더>\bin\fluent-bit.exe` 로), 또는 `-FluentBitExe` 로 바꾼 위치나 그 위 폴더를 다른 계정이 고칠 수 있음 | 메시지 끝의 안내대로: 그 폴더가 무엇인지 확인하고 지운 뒤 다시(기본 위치의 위 `C:\Program Files` 가 문제면 그 권한을 Windows 기본으로), `-FluentBitExe` 로 바꾼 위치면 기본 위치(`C:\Program Files\fluent-bit`)·관리자만 고칠 수 있는 폴더 아래의 새 폴더로 |
+| 에이전트 제거가 `Service '…' was not removed` 로 1 | 보안 프로그램 등이 서비스 삭제를 막거나 붙잡음(서비스·설정 폴더·설정 > 앱 항목은 남김) | PC 를 다시 시작한 뒤 제거를 다시 실행 |
+| Linux 설치가 `맞는 Fluent Bit 패키지가 없습니다`·`여럿입니다` 로 멈춤 | 묶음의 `packages/` 에 이 서버(rpm·deb, 아키텍처)용이 없거나, 같은 종류가 여럿인데 이름에 배포판 표시가 없음 | 맞는 패키지를 넣은 묶음을 다시 받음. 여러 배포판용은 이름에 `el9`·`bookworm` 처럼 표시 (§5) |
+| 여러 대 제거가 '경로를 찾을 수 없음'·종료 코드 1 | PC 의 `C:\Program Files\knuh-agent\uninstall.cmd` 는 이 판 이후 묶음으로 설치한 PC 에만 있음 | 공유 폴더에 둔 묶음의 `uninstall.cmd`·`uninstall.ps1` 로 (§8) — 옛 설치도 알아보고, 없으면 0 |
 | Fluent Bit 서비스가 계속 다시 시작 | `tls.ca_file` 파일 없음 (설정 검사는 통과하지만 실행 때 종료) | 설치 스크립트로 다시 설치(CA 를 `C:\ProgramData\wlm-agent\ca.crt` 로 복사) |
 | http 북마크로 화면이 빈 응답 | TLS 를 켠 뒤 화면은 https 만 받음 | `https://<인증서 이름>:8080` 으로 |
 | 로그인했는데 바로 로그인 화면 / 'HTTPS 주소로 접속하세요' | `WLM_COOKIE_SECURE=true` 인데 http 로 접속 | https 로 접속 (https 요청은 자동으로 Secure 쿠키라 보통 이 값은 false 로 둠) |
@@ -606,7 +708,64 @@ sudo docker compose -f docker-compose.yml start api
 | '감사로그 위·변조 검증 실패' (로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대 DB 접속(서버 계정·`docker compose exec db` 사용 기록)을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
 | 알림 메일이 안 옴 | 릴레이 주소·포트·인증 | 환경설정 > 메일 서버 > 테스트의 오류 문구 확인 |
 
+### DB 계정 권한 (ADR-075)
+
+앱과 백업이 쓰는 DB 계정(`.env` 의 `POSTGRES_USER`, 기본 `wlm`)은 일반 계정입니다. 관리 작업은 `<이름>_dba`(기본 `wlm_dba`)로 하고, 이 계정은 비밀번호가 없어 DB 컨테이너 안에서만 쓸 수 있습니다:
+`sudo docker compose -f docker-compose.yml exec db psql -U wlm_dba -d wlm`
+
+install.sh 가 설치·업그레이드 때마다 `deploy/db/harden.sh` 로 맞춥니다. 손으로 다시 하려면(설치 폴더에서):
+
+```bash
+sudo docker compose -f docker-compose.yml stop api backup
+sudo docker compose -f docker-compose.yml exec -T db sh -s < deploy/db/harden.sh
+sudo docker compose -f docker-compose.yml up -d        # syslog 수신기를 쓰면 --profile syslog 도
+```
+
+### 예시 비밀값 바꾸기
+
+설치 화면에 '비었거나 저장소에 공개된 예시 값입니다', 운영 준비도에 '저장소에 공개된 예시 값을 그대로 씁니다' 가 나오면 이름이 나온 것만 아래대로 바꿉니다. 새 값은 `openssl rand -hex 24` 로 만듭니다(영문·숫자만). `.env` 를 먼저 다른 곳에 한 벌 복사해 둡니다. DB 비밀번호를 정기로 바꿀 때도 같은 순서입니다.
+
+- **`POSTGRES_PASSWORD`:** DB 안의 비밀번호와 `.env` 를 같이 바꿉니다.
+  1. `sudo docker compose -f docker-compose.yml exec db psql -U wlm_dba -d wlm`
+  2. `SET log_statement='none';` (비밀번호 해시가 로그에 남지 않게)
+  3. `\password wlm` 뒤 새 값을 두 번, `\q`
+  4. `.env` 의 `POSTGRES_PASSWORD` 를 같은 값으로
+  5. `sudo docker compose -f docker-compose.yml up -d` — 3과 5 사이에는 새 DB 연결이 실패하므로 이어서 합니다.
+- **`WLM_INGEST_API_KEYS`·`WLM_COLLECTOR_API_KEY`:**
+  1. `.env` 의 `WLM_INGEST_API_KEYS` 를 `<새키>,<예전키>` 로(쉼표로 둘 다) 두고 `WLM_COLLECTOR_API_KEY` 는 `<새키>` 로
+  2. `sudo docker compose -f docker-compose.yml up -d` (syslog 수신기를 쓰면 `--profile syslog up -d`)
+  3. 새 설치 묶음을 받아 모든 PC·서버의 에이전트를 다시 설치
+  4. 수집 PC 화면에서 모두 들어오는지 본 뒤 `WLM_INGEST_API_KEYS` 에서 예전 키를 빼고 다시 `up -d`
+- **`WLM_SECRET_KEY`:** 화면에서 넣은 비밀값(메일 서버 비밀번호·웹훅 주소·Oracle 비밀번호)과 2단계 인증 등록이 이 키로 암호화되어 있습니다. 바꾸면 예전 값을 풀 수 없습니다. 바꾸는 동안 알림이 나가지 않습니다.
+  1. 비밀값 원본을 준비하고 `.env` 를 바꾼 뒤 `up -d`
+  2. 2단계 인증을 쓰던 사용자마다 `sudo docker compose -f docker-compose.yml exec api python -m app.cli reset-mfa <아이디>` 로 초기화하고(관리자부터) 다시 등록
+  3. 환경설정에서 비밀값을 다시 입력하고 시험 전송 (웹훅은 주소와 추가 헤더를 함께 — 주소만 넣으면 예전 인증 헤더 없이 저장됩니다)
+
 ## 13. 검증 기록 (2026-10-04, 개발 PC 리허설)
+
+### 2026-12-28 실제 0.9.2 묶음으로 0.9.1 업그레이드 (Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
+
+실제 0.9.1 묶음을 `--install-docker --target /appl/log-monitor --pgdata /appl/pgdata --syslog`(평문 HTTP)로 설치하고 로그 8,578건을 넣은 서버에, `make-bundle.sh --no-docker` 로 만든 0.9.2 묶음을 올림. DB 마이그레이션은 0.9.1 과 같음(048 까지).
+- **묶음:** `SHA256SUMS` 414개 모두 맞음, `.env`·개발용 파일 없음, 수신기 이미지 5.2.2.
+- **업그레이드(`--upgrade --target /appl/log-monitor`, `--syslog` 는 일부러 빠뜨림):** 129초, 로그 그대로, 수신기를 알아보고 함께 5.2.2 로. 네 컨테이너 모두 읽기 전용 루트·특권 없음, `wlm` 은 일반 역할, `archive/` 700, `*.new` 0개.
+  - 올리는 동안 0.1초마다 보낸 syslog 1,134건 가운데 1,081건 저장(겹친 것 없음) — 0.9.1 수신기는 못 보낸 것을 메모리에만 두어 바꿀 때 빠짐(이번 한 번).
+- **화면:** 로그인·2단계 인증 등록·로그·수집 PC·알림·감사로그·운영 준비도, 에이전트 설치 묶음(Windows 35MB — 수집 6976, `uninstall.cmd` 포함 / Linux), 감사로그 체인 검증 정상.
+- **되돌리기**(0.9.1 묶음의 `--upgrade --syslog`): 68초, 로그 그대로. **다시 0.9.2 로:** 42초.
+- **발견해 고친 것:** 일반 계정(권한 700)이 푼 묶음으로 올리면 설치 폴더 자체가 그 계정 소유 700 이 됨(파일은 root 소유여도 `docker-compose.yml` 을 바꿔 끼울 수 있음) — 폴더도 root 755 로. 사전 점검 `--upgrade` 가 평문 서버에서 6976 대신 6977 을 봄 — `.env` 의 포트로.
+- **아직:** 실서버(SELinux Enforcing, 실제 firewalld).
+
+### 2026-12-22 서버 보안 점검 뒤 0.9.1 업그레이드 (ADR-075·076·077 — Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
+
+실제 0.9.1 반입 묶음을 `install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata --syslog`(평문 HTTP)로 설치하고 로그 17,108건을 넣은 서버에서. 새 묶음은 이 변경의 프로그램 파일 + 0.9.1 의 이미지(새 이미지는 인터넷 PC 에서 만들 때 받음).
+- **업그레이드(`--upgrade --target …`, `--syslog` 는 일부러 빠뜨림):** 54초, 로그·사용자·알림 그대로. 앱 역할이 일반 역할로, trust 접속 없음, `archive/` 700, 네 컨테이너 모두 읽기 전용 루트·특권 제거. 떠 있던 수신기를 알아보고 함께 올림.
+  - 올리는 동안 0.1초마다 보낸 syslog 556건 가운데 548건 저장 — 0.9.1 수신기를 바꾸는 순간의 8건만 빠짐.
+- **나눈 역할로:** 백업·복구 시험, 감사로그 체인 검증, `REINDEX TABLE CONCURRENTLY`·`VACUUM FREEZE` 정상. `COPY … TO PROGRAM`·비밀번호 없는 접속·api 가 자기 코드를 고치는 것은 거부. 서버 시험 전체를 나눈 역할의 DB 에서 돌리면 시험이 직접 관리자 권한을 쓰는 22개만 실패.
+- **두 번째 `--upgrade`:** 24초. **0.9.1 묶음으로 되돌리기**(그 묶음의 `install.sh --upgrade --syslog`): 23초, 나눈 역할 그대로 수집·백업 정상. **새로 설치:** 36초.
+- **발견해 고친 것:** 윈도 PC 에서 만든 묶음(CRLF)이면 고치지 않은 설정 15개가 모두 `*.new` 로 남음(줄 끝은 보지 않게). 이 문서의 되돌리기 1)이 `.env` 의 이미지 이름만 바꾸게 되어 있어 프로그램 파일이 새 버전으로 남음(§10 을 고침).
+- **도중에 끊기:** 단말을 닫거나(ssh 끊김) 백업·api 멈추는 중·DB 기동·준비 대기의 여섯 시점에 Ctrl+C — 모두 api·backup 이 7초 안에 다시 떠 정상, 쓰다 만 덤프 없음, 같은 명령으로 이어서 rc 0.
+  예행연습이 없었으면 모를 것 둘: Ctrl+C 를 받은 docker 는 신호로 죽지 않고 '실패'로 끝나 스크립트가 다음 줄로 갔다(INT 트랩). 멈추는 도중이면 Docker 가 뒤에서 마저 멈추므로 바로 `start` 하면 '이미 떠 있음' 뒤에 꺼졌다(멈춤을 끝내고 시작).
+- **`WLM_SECRET_KEY` 바꾸기(§12):** 메일 비밀번호를 화면에서 저장해 둔 서버에서 키를 바꿔도 화면·다른 알림은 그대로, 메일만 '다시 입력 필요' → 다시 넣어 저장됨.
+- **아직:** SELinux Enforcing, 실제 firewalld 와 §7.4 의 DOCKER-USER 규칙, 새로 만든 이미지는 실서버·실제 묶음에서(B-25).
 
 ### 2026-12-04 Rocky Linux 9 실서버 조건 (ADR-073 — 일반 계정·umask 027·sudo 의 PATH·diffutils 없음, Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
 

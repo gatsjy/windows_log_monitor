@@ -56,18 +56,45 @@ def test_windows_package(client):
     z = unzip(client.get("/api/agents/package", params={"server": "logmon.corp.local", "iis": "true"}, headers=CSRF))
     names = set(z.namelist())
     prefix = "log-monitor-agent-windows/"
-    assert {f"{prefix}install.cmd", f"{prefix}install.ps1", f"{prefix}fluent-bit.yaml", f"{prefix}settings.json",
+    assert {f"{prefix}install.cmd", f"{prefix}install.ps1", f"{prefix}uninstall.cmd", f"{prefix}uninstall.ps1",
+            f"{prefix}fluent-bit.yaml", f"{prefix}settings.json",
             f"{prefix}fluent-bit/fluent-bit-4.0.14-win64.zip", f"{prefix}설치방법.txt"} <= names
     assert f"{prefix}fluent-bit/fluent-bit-4.0.1-win64.zip" not in names
     conf = json.loads(z.read(f"{prefix}settings.json"))
     assert conf == {"ServerHost": "logmon.corp.local", "ServerPort": 6976, "ApiKey": "test-key", "Iis": True, "MssqlErrorlog": False}
+    guide = z.read(f"{prefix}설치방법.txt").decode("utf-8-sig")
+    assert "설정 > 앱" in guide and "uninstall.cmd" in guide and "knuh-agent\\uninstall.cmd\" /quiet" in guide
+    # 여러 대: PC 에 설치된 사본은 이 버전 이후 설치에만 있으므로 공유 폴더의 묶음 사본(키 없이)으로 안내한다
+    assert "공유 폴더에 둔 uninstall.cmd /quiet" in guide and "uninstall.cmd·uninstall.ps1 두 파일만" in guide
+    # cmd 는 줄끝이 CRLF 가 아니면 레이블·goto 를 잘못 찾고, 비 ASCII 는 OEM 코드 페이지로 읽는다 (.gitattributes)
+    for name in ("install.cmd", "uninstall.cmd"):
+        data = z.read(f"{prefix}{name}")
+        assert data.isascii() and b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b""), name
 
 
 def test_linux_package_quotes_values(client):
-    z = unzip(client.get("/api/agents/package", params={"os": "linux", "server": "10.0.0.10", "port": 7000}, headers=CSRF))
+    get = lambda: client.get("/api/agents/package", params={"os": "linux", "server": "10.0.0.10", "port": 7000}, headers=CSRF)
+    z = unzip(get())
     script = z.read("log-monitor-agent-linux/install-configured.sh").decode()
-    assert "exec ./install.sh 10.0.0.10 7000 test-key" in script
+    assert "exec bash ./install.sh 10.0.0.10 7000 test-key" in script   # bash: 윈도에서 풀어 옮겨 실행 권한이 빠져도
     assert z.getinfo("log-monitor-agent-linux/install-configured.sh").external_attr >> 16 == 0o755
+    assert "FLUENT_BIT_PACKAGES" not in script   # 묶음에 패키지가 없으면 install.sh 가 '없음'을 알린다
+    for name in ("install.sh", "uninstall.sh"):
+        assert (z.getinfo(f"log-monitor-agent-linux/{name}").external_attr >> 16) & 0o777 == 0o755, name
+    guide = z.read("log-monitor-agent-linux/설치방법.txt").decode("utf-8-sig")
+    assert "sudo /etc/wlm-agent/uninstall.sh" in guide and "sudo bash ./uninstall.sh" in guide
+    assert "sudo bash ./install-configured.sh" in guide
+    # 패키지가 있으면 install.sh 가 그 폴더에서 이 서버에 맞는 것을 골라 설치하고 '묶음이 설치함' 표시를 남긴다
+    # (고르기·표시는 tools/ci/test_install_sh.sh 가 Rocky·Debian 에서 실제로 시험)
+    rpm = INSTALLERS / "fluent-bit-4.0.14-1.x86_64.rpm"
+    rpm.write_bytes(b"rpm")
+    try:
+        z = unzip(get())
+    finally:
+        rpm.unlink()
+    script = z.read("log-monitor-agent-linux/install-configured.sh").decode()
+    assert 'FLUENT_BIT_PACKAGES="$PWD/packages" exec bash ./install.sh 10.0.0.10 7000 test-key' in script
+    assert "log-monitor-agent-linux/packages/fluent-bit-4.0.14-1.x86_64.rpm" in z.namelist()
 
 
 def test_rejects_bad_server_and_records_audit(client):
@@ -203,7 +230,7 @@ def test_tls_names_and_linux(client, tls_on):
     script = z.read("log-monitor-agent-linux/install-configured.sh").decode()
     sha = json.loads(client.get("/api/agents/package/info", headers=CSRF).text)["tls"]["ca_sha256"]
     assert (f'TLS_CA_FILE="$PWD/ca.crt" TLS_SERVER_NAME=logmon.corp.local TLS_CA_SHA256={sha} '
-            'exec ./install.sh logmon.corp.local 6977 test-key') in script
+            'exec bash ./install.sh logmon.corp.local 6977 test-key') in script
     assert "log-monitor-agent-linux/ca.crt" in z.namelist()
 
 

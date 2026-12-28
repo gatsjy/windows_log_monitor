@@ -43,7 +43,13 @@ def decrypt(token: str | None) -> dict[str, Any]:
 
 def merge(old_token: str | None, updates: dict[str, Any]) -> str | None:
     """화면에서 비워 둔 비밀 항목은 기존 값을 유지한다. None 을 보내면 삭제."""
-    current = decrypt(old_token) if old_token else {}
+    try:
+        current = decrypt(old_token) if old_token else {}
+    except SecretError:
+        # 키가 바뀌어 풀 수 없는 값은 새로 넣은 값으로 갈아 끼운다. 비워 둔 칸(그대로 두기)이 있으면 지킬 값이 없으니 알린다
+        if not updates or "" in updates.values():
+            raise
+        current = {}
     for key, value in updates.items():
         if value is None:
             current.pop(key, None)

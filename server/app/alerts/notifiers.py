@@ -93,6 +93,13 @@ class SmtpConfig:
     user: str = ""
     password: str = ""
     sender: str = "log-monitor@localhost"
+    error: str = ""   # 저장된 비밀번호를 풀 수 없는 까닭 — 있으면 보내지 않는다 (빈 비밀번호로 로그인을 되풀이하면 메일 계정이 잠긴다)
+
+
+def _subject(text: str) -> str:
+    """메일 제목. 로그에서 온 대상 이름(PC·사용자·f.* 값)에 줄바꿈이 있으면 메일 라이브러리가 만들기를 거절해 그 알림이 한 번도 나가지
+    않았다 — 제목에서만 공백으로 바꾼다(본문·저장된 값은 그대로). str.split 이 줄바꿈으로 치는 글자(U+0085·2028 등)를 모두 본다."""
+    return " ".join(text.split())[:200]
 
 
 class EmailNotifier(Notifier):
@@ -112,7 +119,7 @@ class EmailNotifier(Notifier):
 
     def build(self, message: AlertMessage) -> EmailMessage:
         mail = EmailMessage()
-        mail["Subject"] = f"{self.subject_prefix} {message.title()}".strip()
+        mail["Subject"] = _subject(f"{self.subject_prefix} {message.title()}")
         mail["From"] = self.smtp.sender
         mail["To"] = ", ".join(self.to)
         mail["Date"] = formatdate(localtime=False)
@@ -127,6 +134,8 @@ class EmailNotifier(Notifier):
                                 target_down=True)
         if not self.smtp.host:
             raise NotifierError("메일 서버가 설정되지 않았습니다 (환경설정 > 메일 서버)", target_down=True)
+        if self.smtp.error:
+            raise NotifierError(self.smtp.error, target_down=True)
         security = self.smtp.security.lower()
         smtp_cls = smtplib.SMTP_SSL if security == "ssl" else smtplib.SMTP
         try:
@@ -150,7 +159,7 @@ class EmailNotifier(Notifier):
 
     def build_notice(self, notice: Notice) -> EmailMessage:
         mail = EmailMessage()
-        mail["Subject"] = f"{self.subject_prefix} {notice.title}".strip()
+        mail["Subject"] = _subject(f"{self.subject_prefix} {notice.title}")
         mail["From"] = self.smtp.sender
         mail["To"] = ", ".join(self.to)
         mail["Date"] = formatdate(localtime=False)
@@ -174,6 +183,7 @@ _LOOPBACK = ("127.0.0.1", "localhost", "::1")
 # 클라우드 메신저 호스트는 고른 형식(json·text 포함)과 상관없이 https 만 — 주소 자체에 토큰이 있다
 _HTTPS_HOSTS = tuple(h for f in FORMATS.values() if f.https_only for h in f.hosts)
 _BAD_URL_CHARS = re.compile(r"[\s\x00-\x1f\x7f]")
+_HEADER_NAME = re.compile(r"[^:\s][^:\r\n]*")   # http.client 가 받는 이름과 같다
 
 
 PER_MESSAGE = frozenset({400, 413, 422})   # 웹훅 응답 중 그 알림 본문 때문인 것 — 나머지는 받는 곳 자체의 문제
@@ -208,12 +218,21 @@ class WebhookNotifier(Notifier):
         spec = FORMATS[self.format]
         # 클라우드 메신저는 http 로도 받아 버려서(리다이렉트 없음) 주소의 토큰이 평문으로 나간다. 같은 서버 안 중계만 예외.
         # 형식을 json·text 로 바꿔 우회하지 못하게 메신저 호스트면 형식과 상관없이 막는다
-        host = (urlsplit(url).hostname or "").lower()
+        try:
+            parts = urlsplit(url)
+            host, _ = (parts.hostname or "").lower(), parts.port   # 포트가 숫자가 아니면 여기서 — 저장된 뒤 target() 이 늘 실패했다
+        except ValueError:
+            host = ""
+        if not host:
+            raise NotifierError("웹훅 주소 형식이 올바르지 않습니다 (예: https://호스트:포트/경로)")
         known_host = any(host == h or host.endswith(f".{h}") for h in _HTTPS_HOSTS)
         if url.startswith("http://") and host not in _LOOPBACK and (spec.https_only or known_host):
             what = f"'{spec.label.split(' —')[0]}' 형식" if spec.https_only else "메신저 웹훅 주소"
             raise NotifierError(f"{what}은 https:// 주소만 씁니다 (주소에 든 토큰이 평문으로 나가지 않게)")
         self.headers = {str(k): str(v) for k, v in (headers or {}).items()}
+        # 줄바꿈이 섞인 값은 http.client 가 거절하면서 값(토큰)을 오류 문구에 그대로 넣는다 → 보내기 전에 값 없이 알린다
+        if any(not _HEADER_NAME.fullmatch(k) or "\r" in v or "\n" in v for k, v in self.headers.items()):
+            raise NotifierError("웹훅 헤더의 이름이나 값에 쓸 수 없는 글자(줄바꿈 등)가 있습니다. 헤더를 다시 입력하세요")
         self.timeout = float(timeout_sec)
 
     def target(self) -> str:
@@ -233,11 +252,13 @@ class WebhookNotifier(Notifier):
                 **FORMATS[self.format].headers, **self.headers}
 
     def redact(self, text: str) -> str:
-        """주소의 경로·쿼리(토큰)를 가린다. 두레이처럼 오류 본문에 요청 경로를 그대로 돌려주는 서비스가 있어서,
+        """주소의 경로·쿼리(토큰)와 추가 헤더의 값을 가린다. 두레이처럼 오류 본문에 요청 경로를 그대로 돌려주는 서비스가 있어서,
         그대로 두면 전송 이력·화면·감사로그에 토큰이 남는다 (AGENTS.md 절대 규칙 6)."""
         parts = urlsplit(self.url)
         userinfo = parts.netloc.rpartition("@")[0]  # https://사용자:비밀번호@호스트 형식의 인증 정보
-        secret = [parts.path, parts.query, userinfo, parts.password or "",
+        # 받은 요청을 그대로 돌려주는 서버(시험용 중계 등)는 인증 헤더도 돌려준다 — 값 전체와 'Bearer 토큰'의 토큰
+        tokens = {t for v in self.headers.values() for t in (v, *v.split()) if len(t) >= 8}
+        secret = [parts.path, parts.query, userinfo, parts.password or "", *tokens,
                   *(seg for seg in parts.path.split("/") if len(seg) >= 8),
                   *(v for _, v in parse_qsl(parts.query) if len(v) >= 8)]
         for piece in sorted({p for p in secret if p and p != "/"}, key=len, reverse=True):

@@ -381,6 +381,14 @@ do_list() {
 # 서머타임으로 그 시각이 없는 날 하루를 건너뛴다. 마지막으로 돈 날짜는 파일에 남겨 컨테이너가 다시 떠도 같은 날 두 번 돌지 않는다
 is_due() { [ "$1" -ge "$(echo "$AT" | tr -d :)" ] && [ "$2" != "$3" ]; }
 
+# 백업할 스키마가 다 있는가 — 처음 설치한 날이나 업그레이드로 api 가 마이그레이션을 적용하는 동안(server/app/db.py 의 잠금 727001) 차례가 오면
+# 빈 DB·반쯤 바뀐 DB 를 백업하다 실패하고 그날은 다시 하지 않았다. DB 가 꺼져 있어도 거짓 → 돌아올 때까지 백업·복제가 함께 미뤄진다
+schema_ready() {
+  [ "$(psql_q -d "$PGDATABASE" -c "SELECT to_regclass('schema_migrations') IS NOT NULL AND to_regclass('audit_log') IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = 727001 AND objsubid = 1 AND granted
+                                                AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))" 2>/dev/null)" = t ]
+}
+
 daemon() {
   check_settings || exit 2
   state="$BACKUP_DIR/.last-run"
@@ -392,7 +400,7 @@ daemon() {
   log "백업 대기: 매일 $AT 이후 한 번 (마지막 ${last:-없음}), 최근 ${KEEP}개 보관, 복구 시험 요일 $VERIFY_DAY (1=월 … 7=일, 0=안 함), 폴더 $BACKUP_DIR, 외부 복제 $REPLICA"
   while true; do
     today=$(date +%Y-%m-%d)
-    if is_due "$(date +%H%M)" "$today" "$last"; then
+    if is_due "$(date +%H%M)" "$today" "$last" && schema_ready; then   # 차례가 됐을 때만 DB 에 묻는다 (물을 때마다 접속 로그가 남는다)
       dow=$(date +%u)   # 백업이 자정을 넘겨도 시작한 날의 요일로 복구 시험 여부를 정한다
       last=$today
       echo "$today" > "$state" || log "경고: $state 에 기록하지 못했습니다 (컨테이너가 다시 뜨면 오늘 백업을 한 번 더 할 수 있음)"
@@ -541,6 +549,15 @@ SQL
   (AT=02:30; is_due 0300 2026-03-29 2026-03-28); check "$?" 0 "시각을 넘겨 확인해도 그날 한 번 (서머타임으로 02:30 이 없는 날)"
   (AT=02:30; is_due 0229 2026-03-29 2026-03-28); check "$?" 1 "시각 전에는 하지 않음"
   (AT=02:30; is_due 2359 2026-03-29 2026-03-29); check "$?" 1 "같은 날 두 번 하지 않음"
+  schema_ready; check "$?" 0 "스키마가 있으면 백업할 수 있음"
+  (PGDATABASE=$MAINT_DB; schema_ready); check "$?" 1 "아직 빈 DB 면 백업을 미룸 (처음 설치한 날)"
+  (PGDATABASE=no_such_db; schema_ready); check "$?" 1 "DB 에 붙지 못하면 백업을 미룸"
+  sql "SELECT pg_advisory_lock(727001), pg_sleep(3)" >/dev/null &
+  migrating=$!
+  sleep 1
+  schema_ready; check "$?" 1 "마이그레이션을 적용하는 동안은 백업을 미룸"
+  wait "$migrating"
+  schema_ready; check "$?" 0 "끝나면 백업할 수 있음"
 
   log "시험 1: 백업 → 복구 시험 (행 수는 덤프와 같은 스냅숏)"
   do_backup; check "$?" 0 "백업"

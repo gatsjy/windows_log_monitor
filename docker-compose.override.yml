@@ -10,6 +10,9 @@ services:
     image: log-monitor-api:dev   # 운영 이미지 태그(log-monitor-api:<버전>)와 섞이지 않게
     build:
       target: dev
+    # 운영의 읽기 전용 루트·작은 /tmp 는 개발에서 푼다 — 시험(pytest)이 이미지 안에 임시 파일을 만든다
+    read_only: false
+    tmpfs: !reset []
     environment:
       # 개발: 메일은 실제로 나가지 않고 Mailpit 에 쌓인다 → http://localhost:8025
       WLM_SMTP_HOST: mailpit
