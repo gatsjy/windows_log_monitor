@@ -25,3 +25,14 @@ def test_wrong_key_is_reported(monkeypatch):
     monkeypatch.setattr(secrets, "settings", dataclasses.replace(secrets.settings, secret_key="another-key"))
     with pytest.raises(secrets.SecretError, match="복호화"):
         secrets.decrypt(token)
+
+
+def test_new_values_replace_what_the_old_key_locked(monkeypatch):
+    """키를 바꾼 뒤에는 '다시 입력'이 유일한 길인데, 저장이 옛 값을 먼저 풀려다 실패해 메일 설정을 화면에서 고칠 수 없었다."""
+    token = secrets.encrypt({"password": "a"})
+    monkeypatch.setattr(secrets, "settings", dataclasses.replace(secrets.settings, secret_key="another-key"))
+    assert secrets.decrypt(secrets.merge(token, {"password": "b"})) == {"password": "b"}
+    assert secrets.merge(token, {"password": None}) is None
+    for keep in ({"password": ""}, {}):   # 그대로 두기 — 지킬 값을 풀 수 없으니 알린다
+        with pytest.raises(secrets.SecretError, match="다시 입력"):
+            secrets.merge(token, keep)

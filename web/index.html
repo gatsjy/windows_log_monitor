@@ -9,10 +9,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/app.css">
-  <script>
-    // 저장된 테마를 먼저 적용 (깜빡임 방지)
-    try { const t = JSON.parse(localStorage.getItem('wlm.theme')); if (t) document.documentElement.dataset.theme = t; } catch {}
-  </script>
+  <script src="/js/theme-init.js"></script>
   <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -51,7 +48,9 @@
         <div id="user-box" class="user-box"></div>
         <div class="foot-links">
           <button id="theme-toggle" class="btn ghost sm" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span>다크 모드</span></button>
-          <a class="btn ghost sm" href="/docs" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 14l-2 2 2 2M15 14l2 2-2 2"/></svg><span>API 문서</span></a>
+          <!-- 서버가 API 문서를 켰을 때만(WLM_API_DOCS) main.js 가 보인다 — 꺼진 서버에서 404 로 가던 링크 -->
+          <a id="api-docs-link" class="btn ghost sm" href="/docs" target="_blank" rel="noopener" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 14l-2 2 2 2M15 14l2 2-2 2"/></svg><span>API 문서</span></a>
+          <span id="app-version" class="app-version" hidden></span>
         </div>
       </div>
     </aside>

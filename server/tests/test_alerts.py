@@ -5,7 +5,7 @@ import pytest
 
 from app.alerts.engine import _in_cooldown, _link_params, _with_group
 from app.alerts.message import AlertMessage
-from app.alerts.notifiers import EmailNotifier, NotifierError, SmtpConfig, WebhookNotifier, oracle_binds
+from app.alerts.notifiers import EmailNotifier, Notice, NotifierError, SmtpConfig, WebhookNotifier, oracle_binds
 from app.alerts.rules import ConfigError, parse, parse_text
 from app.filters import EventFilter
 from app.oracle import OracleConn, OracleError, tns_aliases
@@ -149,6 +149,17 @@ def test_email_build_has_korean_subject_and_html():
     assert mail["From"] == "logmon@example.com"
     assert "로그온 실패 급증" in str(mail["Subject"])
     assert {p.get_content_type() for p in mail.iter_parts()} == {"text/plain", "text/html"}
+
+
+@pytest.mark.parametrize("name", ["PC-1\r\nBcc: x@evil.example.com", "PC-1\nBcc: x@evil.example.com", "PC-1\u2028둘째 줄", "PC-1\x85x",
+                                  "PC-1\x00x", "P" * 3000])
+def test_log_values_cannot_break_the_mail_subject(name):
+    """대상 이름은 로그에서 온다(PC·사용자·f.* 값). 줄바꿈이 있으면 메일을 만들지 못해 그 알림이 한 번도 가지 않았다(점검에서 재현)."""
+    notifier = EmailNotifier("운영팀", ["a@x.com"], SMTP)
+    for mail in (notifier.build(message(group_key=name)), notifier.build_notice(Notice(f"보고서 {name}", ["x"]))):
+        raw = mail.as_bytes()   # 실제로 보내는 모양까지
+        assert not any(line.lower().startswith(b"bcc:") for line in raw.split(b"\n\n", 1)[0].splitlines())
+        assert mail["Bcc"] is None and "P" in str(mail["Subject"]) and len(str(mail["Subject"])) <= 200
 
 
 def test_email_without_recipients_fails_clearly():

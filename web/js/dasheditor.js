@@ -14,7 +14,7 @@ import { TIME_RANGES, confirmModal, errorBox, html, navigate, promptModal, toast
 const REFERENCE = html`
   <div class="section-title">위젯 종류 (type)</div>
   <ul class="ref-list">
-    <li><code>stat</code> 숫자 카드 — <code>metric</code>: count | agents | rate, <code>up_is_good</code>, <code>color</code></li>
+    <li><code>stat</code> 숫자 카드 — <code>metric</code>: count | agents | rate, <code>up_is_good</code>, <code>color</code>(var(--이름) 또는 #16진수)</li>
     <li><code>timeseries</code> 시간대별 막대 — <code>group</code>: level | channel | host | source | event_id | f.경로, <code>buckets</code>(4~400), <code>height</code></li>
     <li><code>top</code> 상위 값 — <code>field</code>: host | user | account | ip | event_id | provider | channel | category | source | level | f.경로, <code>limit</code></li>
     <li><code>events</code> 최근 이벤트 표 — <code>limit</code></li>

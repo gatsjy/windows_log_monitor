@@ -5,6 +5,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
+# 기반 이미지가 다시 게시되기 전에 나온 Debian 보안 수정까지 (들어간 버전은 make-bundle.sh 가 images/OS-PACKAGES.txt 에 적는다).
+# --error-on=any: 목록을 받지 못해도 apt-get update 는 0 으로 끝나 고치지 않은 이미지가 조용히 만들어진다
+RUN apt-get update --error-on=any \
+  && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # root 가 아닌 전용 계정으로 실행 (ISMS: 최소 권한)
 RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin wlm

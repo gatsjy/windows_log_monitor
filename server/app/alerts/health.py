@@ -62,14 +62,16 @@ def assess(engine: dict[str, Any], dispatcher: dict[str, Any], queue: list[dict[
     heartbeats = Oracle 생존 신호 상태(watchdog). 돌려주는 값 = {status, problems, rules}."""
     problems: list[dict[str, Any]] = []
 
-    def add(level: str, code: str, text: str, n: int = 1) -> None:
-        problems.append({"level": level, "code": code, "text": text, "n": n})
+    def add(level: str, code: str, text: str, n: int = 1, error: str = "") -> None:
+        # error = text 에 든 오류 문구 — 서버 주소·메일 주소가 들어 있을 수 있어 관리 권한이 없는 사람에게는 빼고 보인다(visibility.scrub_problems)
+        problems.append({"level": level, "code": code, "text": text, "n": n, **({"error": error} if error else {})})
 
     interval, timeout = engine["interval_sec"], engine["rule_timeout_sec"]
     # 주기를 줄인 직후에는 옛 주기만큼 쉬는 중일 수 있다 — 더 긴 쪽으로 판단 (거짓 '멈춤' 방지)
     interval = max(interval, engine.get("sleep_interval_sec") or 0)
     if engine.get("last_error"):   # 주기 전체가 실패한다 (설정 파일을 못 읽음·DB 연결 거부 등) — 규칙이 하나도 평가되지 않는다
-        add("bad", "evaluator_error", f"알림 평가가 실패하고 있습니다: {str(engine['last_error'])[:200]}")
+        error = str(engine["last_error"])[:200]
+        add("bad", "evaluator_error", f"알림 평가가 실패하고 있습니다: {error}", error=error)
     elif not engine.get("standby"):
         progress = engine.get("progress_at")
         if not engine.get("running") or progress is None or now - progress > engine_stall(interval, timeout):
@@ -96,9 +98,10 @@ def assess(engine: dict[str, Any], dispatcher: dict[str, Any], queue: list[dict[
     failing = {name: t for name, t in (dispatcher.get("targets") or {}).items() if t.get("failing_since")}
     waiting = {q["notifier"]: q["queued"] for q in queue}
     for name, t in sorted(failing.items()):
+        error = (t.get("last_error") or "")[:120]
         add("warn", "target_failing",
-            f"'{name}'(으)로 {_ago(now, t['failing_since'])}째 보내지 못하고 있습니다: {(t.get('last_error') or '')[:120]}"
-            f" — 대기 {waiting.get(name, 0):,}건. 고친 뒤 '테스트 발송'을 누르면 바로 다시 보냅니다")
+            f"'{name}'(으)로 {_ago(now, t['failing_since'])}째 보내지 못하고 있습니다: {error}"
+            f" — 대기 {waiting.get(name, 0):,}건. 고친 뒤 '테스트 발송'을 누르면 바로 다시 보냅니다", error=error)
     used_down = [n for n in used_targets if n in failing and now - failing[n]["failing_since"] >= TARGET_DOWN]
     if used_targets and len(used_down) == len(used_targets):
         add("bad", "targets_all_down", "규칙이 쓰는 모든 알림 대상으로 15분 넘게 보내지 못하고 있습니다 — 알림이 아무에게도 가지 않습니다")
@@ -108,12 +111,14 @@ def assess(engine: dict[str, Any], dispatcher: dict[str, Any], queue: list[dict[
     for name, t in sorted((tests or {}).items()):
         ok_after = (known.get(name) or {}).get("last_ok_at")
         if not t["ok"] and name not in failing and not (ok_after and ok_after > t["at"]):
+            error = (t.get("error") or "")[:120]
             add("warn", "test_failed", f"'{name}'(으)로 {'정기 ' if t.get('scheduled') else ''}시험 전송이 실패했습니다"
-                                       f" ({_ago(now, t['at'])} 전): {(t.get('error') or '')[:120]} — 고친 뒤 '테스트 발송'을 누르세요")
+                                       f" ({_ago(now, t['at'])} 전): {error} — 고친 뒤 '테스트 발송'을 누르세요", error=error)
     for name, hb in sorted((heartbeats or {}).items()):
         if hb.get("failing_since") and now - hb["failing_since"] >= HEARTBEAT_DOWN:
+            error = (hb.get("error") or "")[:120]
             add("warn", "heartbeat_failing", f"Oracle '{name}' 에 생존 신호를 {_ago(now, hb['failing_since'])}째 쓰지 못하고"
-                                             f" 있습니다: {(hb.get('error') or '')[:120]} — 병원 DB 감시가 이 서버를 멈춘 것으로 봅니다")
+                                             f" 있습니다: {error} — 병원 DB 감시가 이 서버를 멈춘 것으로 봅니다", error=error)
     if fallback is not None and not fallback:
         add("warn", "no_fallback", "알림 기능 문제(엔진 멈춤·전송 실패)를 받을 곳이 없습니다 — 환경설정 > 점검 보고서의 받는 곳을 정하거나"
                                    " alerts.yaml 의 settings.fallback_notify 를 쓰세요")
@@ -141,9 +146,9 @@ def assess(engine: dict[str, Any], dispatcher: dict[str, Any], queue: list[dict[
     return {"status": status, "problems": sorted(problems, key=lambda p: p["level"] != "bad"), "checked_at": now}
 
 
-def public_view(health: dict[str, Any], version: str) -> dict[str, Any]:
+def public_view(health: dict[str, Any]) -> dict[str, Any]:
     """로그인 없는 /healthz/alerts 용 — 수와 코드만 (규칙·받는 곳·PC 이름, 오류 문구 없음)."""
-    return {"status": health["status"], "checked_at": health["checked_at"], "version": version,
+    return {"status": health["status"], "checked_at": health["checked_at"],
             "problems": sorted({p["code"] for p in health["problems"]}),
             "counts": {p["code"]: p["n"] for p in health["problems"]}}
 

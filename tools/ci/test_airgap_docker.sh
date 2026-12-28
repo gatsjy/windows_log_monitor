@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# 서버 설치의 Docker 오프라인 설치(deploy/airgap/docker-offline.sh, install.sh --install-docker)와 사전 점검(preflight.sh) 시험.
+# 서버 설치의 Docker 오프라인 설치(deploy/airgap/docker-offline.sh, install.sh --install-docker)와 사전 점검(preflight.sh) 시험,
+# install.sh 를 끝까지(기동 순서·실패했을 때·비밀값·수신기·config 의 링크), make-bundle.sh 가 넣는 파일.
 #   bash tools/ci/test_airgap_docker.sh
-# 실제 Docker 를 쓰지 않는다: 설치는 임시 루트(ROOT 접두)에 파일을 놓는 데까지, install.sh 는 docker 를 흉내 내 첫 단계 판단만.
+# 실제 Docker 를 쓰지 않는다: 설치는 임시 루트(ROOT 접두)에 파일을 놓는 데까지, install.sh·make-bundle.sh 는 docker 를 흉내 내어.
 # systemd 로 dockerd 를 실제로 띄우는 것은 systemd 컨테이너 리허설(docs/AIRGAP.md §13).
 set -euo pipefail
 
@@ -214,5 +215,295 @@ out=$(bash "$REPO/deploy/airgap/preflight.sh" --bogus 2>&1 || true)
 grep -q "알 수 없는 옵션" <<<"$out" || fail "preflight must reject unknown options"
 rc=0; out=$(timeout 10 bash "$REPO/deploy/airgap/preflight.sh" --tls-name 2>&1) || rc=$?   # 값 없는 옵션이 끝에 와도 끝없이 돌지 않는다
 [ "$rc" = 2 ] && grep -q "값이 필요합니다" <<<"$out" || fail "preflight must stop on an option without value (rc=$rc): $out"
+
+echo "== install.sh 를 끝까지 (docker 흉내 — 부른 순서를 \$ST/calls 에 적는다)"
+ST="$WORK/st"
+F="$WORK/full"          # 흉내 명령
+FB="$WORK/fullbundle"   # 묶음
+FT="$WORK/ft"           # 설치 폴더
+mkdir -p "$F"
+cat > "$F/docker" <<'FAKE'
+#!/usr/bin/env bash
+S=${FAKE_ST:?}
+echo "$*" >> "$S/calls"
+take() { head -1 "$S/$1"; [ "$(wc -l < "$S/$1")" -le 1 ] || sed -i 1d "$S/$1"; }   # 부를 때마다 다음 줄, 마지막 줄은 되풀이
+case "$1 ${2:-}" in
+  "--version ") echo "Docker version 27.5.1, build 9f9e405"; exit ;;
+  "compose version") if [ "${3:-}" = --short ]; then echo "2.33.0"; else echo "Docker Compose version v2.33.0"; fi; exit ;;
+  "info "*) exit ;;
+  "version --format") echo "27.5.1"; exit ;;
+  "volume inspect") exit 1 ;;
+  "load ") cat > /dev/null; exit ;;
+  "inspect -f") case "$3" in *Health*) take health ;; *) take restarts ;; esac; exit ;;
+  # make-bundle.sh
+  "buildx version"|"buildx build"|"pull --quiet") exit ;;
+  "save --platform") echo images; exit ;;
+  "run --rm") case "$*" in *dpkg-query*) printf 'openssl\t3.5.10-1~deb13u1\n' ;; *) echo "fastapi==0.1" ;; esac; exit ;;
+  "image inspect")
+    img=${*: -1}
+    case "$*" in
+      *RepoDigests*) case "$img" in log-monitor-api*) ;; *) echo "digest $img ${img%%:*}@sha256:0123" ;; esac ;;
+      *Env*) case "$img" in postgres*) printf 'PATH=/bin\nPG_VERSION=17.12\n\n' ;; */fluent-bit*) printf 'FLUENT_BIT_VERSION=5.2.2\n\n' ;; *) printf 'PYTHON_VERSION=3.13.9\n\n' ;; esac ;;
+      *) echo "sha256:id" ;;
+    esac; exit ;;
+  "compose -f") shift 3 ;;
+  *) echo "fake docker: $*" >&2; exit 1 ;;
+esac
+syslog=0; if [ "$1" = --profile ]; then syslog=1; shift 2; fi
+case "$*" in
+  "config --images") printf 'postgres:17-alpine\nlog-monitor-api:latest\nfluent/fluent-bit:5.2.2\n' ;;
+  config) printf 'name: log-monitor\nvolumes:\n  pgdata:\n    name: log-monitor_pgdata\n' ;;
+  "ps --status running --services") echo db ;;
+  ps*collector)   # $S/collector: '<상태> <ID>' — 수신기 컨테이너 (없으면 빈 파일)
+    [ "$syslog" = 1 ] || { echo "no such service: collector" >&2; exit 1; }
+    read -r state id < "$S/collector" || exit 0
+    case "$*" in *--status*) case "$*" in *"--status $state"*) echo "$id" ;; esac ;; *) echo "$id" ;; esac ;;
+  ps*db) echo db-id ;;
+  ps*api) echo api-id ;;
+  ps) echo "NAME STATUS" ;;
+  "stop api backup") [ ! -f "$S/on-stop" ] || . "$S/on-stop" ;;
+  "up -d "*collector) [ ! -f "$S/recreate" ] || echo "running c-new" > "$S/collector"; exit "${FAKE_COLLECTOR_RC:-0}" ;;
+  "up -d --no-build --pull never db") [ ! -f "$S/on-up-db" ] || . "$S/on-up-db" ;;
+  "up -d "*) exit "${FAKE_UP_RC:-0}" ;;
+  "restart collector"|"start api backup") ;;
+  "exec -T db sh -s") cat > "$S/harden"; [ "${FAKE_HARDEN_RC:-0}" = 0 ] || echo "DB 권한 나누기 실패: 시험" >&2; exit "${FAKE_HARDEN_RC:-0}" ;;
+  "exec -T db sh -c "*pg_dump*) echo dump; exit "${FAKE_DUMP_RC:-0}" ;;
+  "exec -T db sh -c "*last_login_at*) echo "${FAKE_LOGINS:-1}" ;;
+  "exec -T db sh -c "*) cat > /dev/null ;;
+  "exec -T api python -m app.healthcheck") exit "${FAKE_API_RC:-0}" ;;
+  "logs api") echo "INFO 첫 관리자 임시 비밀번호 TempPw1 (첫 로그인 때 변경)" ;;
+  *) echo "fake docker compose: $*" >&2; exit 1 ;;
+esac
+FAKE
+# 기다리는 시간은 건너뛰고, sed 가 받은 인자(비밀값이 보이면 안 된다)와 .env 를 고칠 때의 권한을 적는다
+printf '#!/bin/sh\nexit 0\n' > "$F/sleep"
+cat > "$F/sed" <<FAKE
+#!/usr/bin/env bash
+echo "\$*" >> "\$FAKE_ST/sed-args"
+case "\$*" in *-i*.env) stat -c %a "\${*: -1}" >> "\$FAKE_ST/env-modes" ;; esac
+exec "$(command -v sed)" "\$@"
+FAKE
+chmod +x "$F/docker" "$F/sleep" "$F/sed"
+
+mkdir -p "$FB/images" "$FB/server/app" "$FB/collector" "$FB/config/dashboards"
+cp -r "$REPO/deploy" "$FB/"
+cp "$REPO/docker-compose.yml" "$REPO/.env.example" "$FB/"
+sed -i 's/\r$//' "$FB/.env.example" "$FB/docker-compose.yml"   # 윈도 체크아웃(autocrlf) — CI 와 같은 모양으로
+printf 'service: {}\n' > "$FB/collector/collector.yaml"
+printf 'print(1)\n' > "$FB/server/app/main.py"
+printf '{"new": 1}\n' > "$FB/config/dashboards/overview.json"
+printf 'rules: []\n' > "$FB/config/alerts.yaml"
+gzip -c < /dev/null > "$FB/images/images.tar.gz"
+printf 'postgres:17-alpine sha256:x\n' > "$FB/images/IMAGES.txt"
+cp "$BU/VERSION" "$FB/VERSION"
+
+fresh_state() { rm -rf "$ST" "$FT"; mkdir -p "$ST"; echo healthy > "$ST/health"; echo 0 > "$ST/restarts"; : > "$ST/collector"; : > "$ST/calls"; }
+installed() {   # 0.9.1 로 설치해 둔 서버처럼 (archive/ 는 0755)
+  fresh_state
+  mkdir -p "$FT/config/dashboards" "$FT/archive" "$FT/backups" "$FT/replica"
+  cp "$FB/docker-compose.yml" "$FT/"
+  printf 'POSTGRES_PASSWORD=dbsecret\nWLM_INGEST_API_KEYS=key1\nWLM_COLLECTOR_API_KEY=key1\nWLM_SECRET_KEY=aabb\nWLM_API_IMAGE=log-monitor-api:0.9.1\nWLM_DB_MEM_LIMIT=1g\nWLM_PUBLIC_URL=http://logmon.ci.local:8080\n' > "$FT/.env"
+  chmod 600 "$FT/.env"; chmod 755 "$FT/archive"
+  printf '{"mine": 1}\n' > "$FT/config/dashboards/overview.json"
+}
+full() { FAKE_ST="$ST" PATH="$F:$PATH" bash "$FB/deploy/airgap/install.sh" --target "$FT" "$@" 2>&1; }
+must() { local name=$1; shift; out=$(full "$@") || { echo "$out" >&2; cat "$ST/calls" >&2; fail "$name: install.sh failed"; }; }
+says() { grep -qF -- "$2" <<<"$out" || { echo "$out" >&2; fail "$1: must say '$2'"; }; }
+silent() { ! grep -qF -- "$2" <<<"$out" || { echo "$out" >&2; fail "$1: must not say '$2'"; }; }
+called() { grep -qxF -- "compose -f docker-compose.yml $2" "$ST/calls" || { cat "$ST/calls" >&2; fail "$1: not called: $2"; }; }
+not_called() { ! grep -qF -- "$2" "$ST/calls" || { cat "$ST/calls" >&2; fail "$1: must not be called: $2"; }; }
+in_order() {   # 이름 명령... — 처음 부른 차례대로 (--profile syslog 는 있어도 없어도)
+  local name=$1 last=0 n c; shift
+  for c in "$@"; do
+    n=$(grep -nxF -e "compose -f docker-compose.yml $c" -e "compose -f docker-compose.yml --profile syslog $c" "$ST/calls" | head -1 | cut -d: -f1 || true)
+    [ -n "$n" ] && [ "$n" -gt "$last" ] || { cat "$ST/calls" >&2; fail "$name: '$c' missing or out of order"; }
+    last=$n
+  done
+}
+STOP="stop api backup"
+UP_DB="up -d --no-build --pull never db"
+HARDEN="exec -T db sh -s"
+UP_ALL="up -d --no-build --pull never --remove-orphans"
+HEALTH="exec -T api python -m app.healthcheck"
+UP_COL="up -d --no-build --pull never --no-deps collector"
+
+echo "  새 설치: DB 먼저 → 권한 나누기 → 나머지, .env·archive 권한"
+fresh_state
+printf 'starting\nunhealthy\nhealthy\n' > "$ST/health"    # 복구가 길면 상태 확인이 '비정상'이 됐다가 살아난다 — 포기하지 않는다
+(umask 022; must "new install" --public-url 'http://logmon.ci.local:8080/?a=1&b=2|3')
+out=$(full --public-url http://x 2>&1) && fail "a second new install must stop"
+says "second install" "이미 설치되어 있습니다"
+in_order "new install" "$STOP" "$UP_DB" "$HARDEN" "$UP_ALL" "$HEALTH"
+cmp -s "$ST/harden" "$REPO/deploy/db/harden.sh" 2>/dev/null || [ "$(sha256sum < "$ST/harden")" = "$(sha256sum < "$REPO/deploy/db/harden.sh")" ] || fail "harden.sh must reach the db container unchanged"
+not_called "new install without --syslog" "up -d --no-build --pull never --no-deps collector"
+[ "$(stat -c %a "$FT/.env")" = 600 ] || fail ".env must be 600"
+{ [ -s "$ST/env-modes" ] && ! grep -vqx '[67]00' "$ST/env-modes"; } || fail ".env was open to others while secrets were written: $(sort -u "$ST/env-modes" | tr '\n' ' ')"
+for d in archive backups replica; do [ "$(stat -c %a "$FT/$d")" = 700 ] || fail "$d/ must be 700"; done
+grep -qxF 'WLM_PUBLIC_URL=http://logmon.ci.local:8080/?a=1&b=2|3' "$FT/.env" || fail "WLM_PUBLIC_URL: $(grep '^WLM_PUBLIC_URL' "$FT/.env")"
+for k in POSTGRES_PASSWORD WLM_INGEST_API_KEYS WLM_COLLECTOR_API_KEY WLM_SECRET_KEY; do
+  v=$(grep "^$k=" "$FT/.env" | cut -d= -f2)
+  [[ $v =~ ^[0-9a-f]{48,64}$ ]] || fail "$k must be a random value"
+  ! grep -qF "$v" "$ST/sed-args" || fail "$k is visible on a command line (sed argument)"
+done
+
+echo "  예시 비밀값: 이름만 알리고 바꾸지 않는다"
+installed; must "upgrade, good secrets" --upgrade
+silent "good secrets" "예시 값입니다"
+installed
+printf 'POSTGRES_PASSWORD=\nWLM_INGEST_API_KEYS=key1,dev-ingest-key\nWLM_SECRET_KEY="change-me-generate-with-openssl-rand-hex-32"\nWLM_API_IMAGE=x\nWLM_DB_MEM_LIMIT=1g\n' > "$FT/.env"   # WLM_COLLECTOR_API_KEY 는 줄이 없음
+must "upgrade, example secrets" --upgrade
+says "example secrets" "예시 값입니다: POSTGRES_PASSWORD WLM_COLLECTOR_API_KEY WLM_INGEST_API_KEYS WLM_SECRET_KEY"
+silent "example secrets" "dev-ingest-key"; silent "example secrets" "change-me"
+grep -qx 'POSTGRES_PASSWORD=' "$FT/.env" && grep -qx 'WLM_INGEST_API_KEYS=key1,dev-ingest-key' "$FT/.env" || fail "an upgrade must not change secrets"
+
+echo "  업그레이드: archive/ 0755 → 700, 새 기본 설정은 .new, 되돌릴 백업"
+installed; printf 'old\n' > "$FT/config/other"; ln "$FT/config/other" "$FT/config/dashboards/overview.json.new"
+must "upgrade" --upgrade
+in_order "upgrade" "$STOP" "$UP_DB" "$HARDEN" "$UP_ALL" "$HEALTH"
+[ "$(stat -c %a "$FT/archive")" = 700 ] || fail "upgrade must close archive/"
+grep -q mine "$FT/config/dashboards/overview.json" || fail "an edited dashboard must stay"
+grep -q new "$FT/config/dashboards/overview.json.new" || fail "the new default must replace the old .new"
+grep -q old "$FT/config/other" || fail "the old .new must be replaced, not written into (it may be a hard link)"
+[ -f "$FT/config/alerts.yaml" ] || fail "a missing default must be copied"
+ls "$FT"/backups/before-*.dump.sha256 >/dev/null || fail "no dump before the upgrade"
+not_called "no collector" "--no-deps collector"; not_called "no collector" "restart collector"
+
+echo "  권한 나누기가 실패해도 설치는 계속"
+installed
+export FAKE_HARDEN_RC=1
+must "harden fails" --upgrade
+unset FAKE_HARDEN_RC
+says "harden fails" "DB 권한 나누기 실패: 시험"; says "harden fails" "[확인 필요] DB 계정 권한을 나누지 못했습니다"; says "harden fails" "완료 — 버전"
+called "harden fails" "$UP_ALL"
+installed; mv "$FB/deploy/db" "$WORK/db-away"             # 파일이 없는 묶음도 멈추지 않는다
+must "no harden.sh" --upgrade
+mv "$WORK/db-away" "$FB/deploy/db"
+says "no harden.sh" "[확인 필요] DB 계정 권한을 나누지 못했습니다"
+
+echo "  api·backup 을 멈춘 뒤 끊기면(ssh 끊김·종료·Ctrl+C) 다시 띄워 두고 끝난다"
+for sig in HUP TERM INT; do
+  # 0 = 설치 스크립트의 프로세스 그룹 전체 (단말이 닫힐 때처럼). 진짜 docker 는 Ctrl+C 를 받으면 신호로 죽지 않고 '실패'로 끝난다
+  installed; if [ $sig = INT ]; then echo "trap '' INT; kill -INT 0; exit 1"; else echo "kill -$sig 0"; fi > "$ST/on-up-db"
+  if out=$(FAKE_ST="$ST" PATH="$F:$PATH" setsid -w bash "$FB/deploy/airgap/install.sh" --target "$FT" --upgrade 2>&1); then fail "$sig must stop install.sh"; fi
+  in_order "$sig" "$STOP" "$UP_DB" "start api backup"
+  [ "$(tail -n 2 "$ST/calls" | head -n 1)" = "compose -f docker-compose.yml $STOP" ] || fail "$sig: the stop must be finished before the start"
+  not_called "$sig" "$UP_ALL"
+  says "$sig" "api·backup 을 다시 띄웠습니다"
+done
+installed; export FAKE_UP_RC=1                             # 포트가 겹치는 등 — 이유를 알리고, 고장 난 것을 start 로 띄우지 않는다
+if out=$(full --upgrade); then fail "must stop when api cannot start"; fi
+unset FAKE_UP_RC
+says "api cannot start" "api·backup 을 띄우지 못했습니다"; not_called "api cannot start" "start api backup"
+installed; export FAKE_DUMP_RC=1                           # 디스크가 찼다 — 쓰다 만 덤프를 남기지 않고, 아무것도 멈추기 전에 끝난다
+if out=$(full --upgrade); then fail "must stop when the dump fails"; fi
+unset FAKE_DUMP_RC
+says "dump fails" "DB 백업 실패"; not_called "dump fails" "$STOP"
+[ -z "$(ls -A "$FT/backups")" ] || fail "a partial dump was left behind"
+
+echo "  첫 비밀번호: 끊긴 첫 설치를 --upgrade 로 이어 하면 보이고, 쓰던 서버에서는 보이지 않는다"
+installed; must "server in use" --upgrade; silent "server in use" "TempPw1"
+installed; export FAKE_LOGINS=0; must "nobody logged in" --upgrade; unset FAKE_LOGINS; says "nobody logged in" "TempPw1"
+
+echo "  DB 가 뜨지 않으면 오래 기다리지 않고 멈춘다"
+installed; echo starting > "$ST/health"; printf '0\n1\n2\n5\n' > "$ST/restarts"
+if out=$(full --upgrade); then fail "must stop when the db keeps restarting"; fi
+says "db down" "DB 가 준비되지 않았습니다"
+not_called "db down" "$UP_ALL"; not_called "db down" "sh -s"; not_called "db down" "start api backup"
+[ "$(grep -c 'Health' "$ST/calls")" -lt 10 ] || fail "a restarting db must not be waited for 10 minutes"
+
+echo "  syslog 수신기"
+installed; echo "running c-old" > "$ST/collector"          # 떠 있는데 --syslog 를 빠뜨림, 정의는 그대로
+must "running collector" --upgrade
+says "running collector" "syslog 수신기가 떠 있어 함께 올립니다"
+in_order "running collector" "$STOP" "$HARDEN" "$UP_ALL" "$HEALTH" "$UP_COL" "restart collector"
+not_called "running collector" "--profile syslog $UP_ALL"    # 수신기를 api 보다 먼저 바꾸면 모아 둔 syslog 를 버린다
+installed; echo "restarting c-old" > "$ST/collector"; : > "$ST/recreate"   # 다시 뜨기를 되풀이하던 것, 정의가 바뀌어 새로 만들어짐
+must "restarting collector" --upgrade
+in_order "restarting collector" "$HEALTH" "$UP_COL"
+not_called "recreated collector" "restart collector"
+installed; echo "exited c-old" > "$ST/collector"           # 운영자가 멈춰 둔 것
+must "stopped collector" --upgrade
+silent "stopped collector" "수신기가 떠 있어"; not_called "stopped collector" "--no-deps collector"
+fresh_state; must "new install --syslog" --public-url http://logmon.ci.local:8080 --syslog
+in_order "new install --syslog" "$UP_ALL" "$HEALTH" "$UP_COL"
+called "new install --syslog" "--profile syslog $UP_COL"
+fresh_state; export FAKE_COLLECTOR_RC=1                    # 514 를 다른 프로그램이 씀 — 첫 관리자 비밀번호는 보여야 한다
+must "collector cannot start" --public-url http://logmon.ci.local:8080 --syslog
+unset FAKE_COLLECTOR_RC
+says "collector cannot start" "[확인 필요] syslog 수신기를 띄우지 못했습니다"; says "collector cannot start" "TempPw1"
+
+echo "  config/ 의 심볼릭 링크: 따라가 쓰지 않고 멈춘다"
+victim="$WORK/victim"
+installed; echo keep > "$victim"; ln -s "$victim" "$FT/config/dashboards/overview.json.new"
+if out=$(full --upgrade); then fail "must stop on a link in config/"; fi
+says "link in config" "심볼릭 링크"; says "link in config" "config/dashboards/overview.json.new"
+not_called "link in config" "load"; not_called "link in config" "stop"
+[ "$(cat "$victim")" = keep ] || fail "install.sh wrote through a link in config/"
+out=$(PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$FT" --upgrade 2>&1 || true)
+says "preflight, link in config" "[실패] config/ 에 심볼릭 링크"
+# 점검한 뒤에(이미지를 불러오고 덤프를 뜨는 동안) 심은 링크 — api 를 멈춘 다음 한 번 더 본다
+installed; echo keep > "$victim"
+printf 'ln -s "%s" "%s/config/alerts.yaml.new"; echo x > "%s/config/alerts.yaml"\n' "$victim" "$FT" "$FT" > "$ST/on-stop"
+if out=$(full --upgrade); then fail "must stop on a link planted during the upgrade"; fi
+says "late link" "api 는 멈춰 있습니다"
+[ "$(cat "$victim")" = keep ] || fail "install.sh wrote through a link planted during the upgrade"
+not_called "late link" "$UP_DB"
+
+if [ "$(id -u)" = 0 ]; then
+  echo "  소유자: config/ 가 다른 디스크로 가는 링크여도 그 안을, archive/ 안에 심은 링크가 가리키는 호스트 파일은 그대로"
+  installed; echo keep > "$victim"; ln -s "$victim" "$FT/archive/x"
+  mv "$FT/config" "$WORK/cfg"; ln -s "$WORK/cfg" "$FT/config"
+  must "linked config" --upgrade
+  [ "$(stat -c %u "$WORK/cfg/alerts.yaml")" = 10001 ] || fail "files added to a linked config/ must belong to the api user"
+  [ "$(stat -c %u "$victim")" = 0 ] || fail "install.sh changed the owner of a host file behind a link in archive/"
+fi
+
+echo "  .env 에 쓰기: 어떤 글자든 그대로"
+eval "$(sed -n '/^env_set() {/,/^}/p' "$REPO/deploy/airgap/install.sh")"
+(
+  TARGET="$WORK/envset"; mkdir -p "$TARGET"
+  # shellcheck disable=SC2016
+  for v in 'a|b&c\d/e' '$HOME `id` "q" '\''s'\''' '\1\n&&||' '한글 #x' ''; do
+    printf 'A=1\nKEY=old\nKEY2=keep\n' > "$TARGET/.env"
+    env_set KEY "$v"; env_set NEWKEY "$v"
+    printf 'A=1\nKEY=%s\nKEY2=keep\nNEWKEY=%s\n' "$v" "$v" > "$TARGET/want"
+    [ "$(cat "$TARGET/.env")" = "$(cat "$TARGET/want")" ] || fail "env_set '$v': $(cat "$TARGET/.env")"
+  done
+)
+
+echo "== 사전 점검: firewalld·ufw 는 Docker 포트를 막지 못한다"
+printf '#!/bin/sh\necho "8080/tcp 6977/tcp"\n' > "$WORK/bin/firewall-cmd"; chmod +x "$WORK/bin/firewall-cmd"
+out=$(FAKE_ACTIVE=firewalld PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" 2>&1 || true)
+says "firewalld" "[통과] firewalld: 필요한 포트가 열려 있음"; says "firewalld" "[확인] firewalld 규칙은 Docker 가 게시한 포트"; says "firewalld" "DOCKER-USER"
+out=$(PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" 2>&1 || true)
+silent "no OS firewall" "DOCKER-USER"
+# 업그레이드는 주소 옵션 없이 돌린다 — 설치된 .env 의 포트를 본다 (평문 서버에 6977 을 열라고 했다)
+upgrade_ports() { out=$(FAKE_ACTIVE=firewalld PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$FT" --upgrade 2>&1 || true); }
+installed; upgrade_ports                                   # 평문, 포트 줄이 없는 .env = 기본값
+says "upgrade, plain" "열리지 않은 포트: 6976/tcp"; silent "upgrade, plain" "6977"
+installed; printf 'WLM_TLS=off   # 평문\r\nWLM_PORT=8088      # 화면\r\nWLM_INGEST_PORT=7976\r\n' >> "$FT/.env"; upgrade_ports
+says "upgrade, own ports" "열리지 않은 포트: 8088/tcp 7976/tcp ("; silent "upgrade, own ports" "6977"
+installed; printf 'WLM_TLS=on\n' >> "$FT/.env"; upgrade_ports
+says "upgrade, TLS" "[통과] firewalld: 필요한 포트가 열려 있음 (8080/tcp 6977/tcp)"
+installed; printf 'WLM_TLS=on\nWLM_INGEST_TLS_PORT=7977\n' >> "$FT/.env"; upgrade_ports
+says "upgrade, own TLS port" "열리지 않은 포트: 7977/tcp ("
+
+echo "== make-bundle.sh (docker 흉내): 들어가는 파일과 판 기록"
+: > "$ST/calls"
+out=$(FAKE_ST="$ST" PATH="$F:$PATH" bash "$REPO/deploy/airgap/make-bundle.sh" --out "$WORK/dist" --no-agent-download --no-docker 2>&1) || { echo "$out" >&2; fail "make-bundle.sh failed"; }
+grep -q -- '^buildx build --pull --no-cache ' "$ST/calls" || fail "the api image must be built from a fresh base without cache"
+grep -q '^pull .* python:' "$ST/calls" || fail "the base image must be pulled (its digest is recorded)"
+mkdir "$WORK/ub"; tar -xzf "$WORK"/dist/log-monitor-*.tar.gz -C "$WORK/ub" --strip-components=1
+for f in deploy/db/harden.sh deploy/backup/backup.sh deploy/airgap/files.sh deploy/airgap/install.sh collector/collector.yaml docker-compose.yml .env.example VERSION; do
+  [ -s "$WORK/ub/$f" ] || fail "bundle: $f is missing"
+done
+[ ! -e "$WORK/ub/.env" ] || fail "bundle must not contain .env"
+I="$WORK/ub/images/IMAGES.txt"
+for l in "postgres:17-alpine sha256:id" "PG_VERSION=17.12" "FLUENT_BIT_VERSION=5.2.2" "PYTHON_VERSION=3.13.9" "digest postgres:17-alpine postgres@sha256:0123"; do
+  grep -qxF -- "$l" "$I" || { cat "$I" >&2; fail "IMAGES.txt: no line '$l'"; }
+done
+grep -q '^digest python:[^ ]* python@sha256:' "$I" || { cat "$I" >&2; fail "IMAGES.txt: base image digest missing"; }
+grep -q '^openssl' "$WORK/ub/images/OS-PACKAGES.txt" || fail "OS-PACKAGES.txt missing"
+(cd "$WORK/ub" && sha256sum --quiet -c SHA256SUMS) || fail "bundle checksums"
 
 echo "Docker 오프라인 설치·사전 점검 시험 통과"

@@ -111,6 +111,26 @@ def test_flow_with_evidence_and_two_step_approval(ctx, monkeypatch):
     assert r.status_code == 200 and "개인정보 내려받기와 사유" in text and "부적정" in text and "(승인)" in text
 
 
+def test_folded_login_failures_count_as_many(ctx):
+    """차단된 IP 의 반복 실패는 1분에 한 줄 {reason, count} 로 묶인다(auth/service.py) — 근거의 실패 수는 줄 수가 아니라 그 수."""
+    from app import repository
+
+    sql("INSERT INTO audit_log (actor, actor_ip, action, target, detail) VALUES"
+        " ('kim', '10.8.0.1', 'auth.login_failed', 'kim', '{\"reason\": \"bad_password\"}'),"
+        " ('kim', '10.8.0.1', 'auth.login_failed', 'kim', '{\"reason\": \"ip_rate_limited\", \"count\": 250}'),"
+        " ('kim', '10.8.0.2', 'auth.mfa.failed', 'kim', '{\"reason\": \"ip_rate_limited\", \"count\": 40}'),"
+        " ('-', NULL, 'auth.login_failed', NULL, '{\"count\": \"abc\"}'), ('-', NULL, 'auth.login_failed', NULL, '[1]'),"
+        " ('-', NULL, 'auth.login_failed', NULL, '\"x\"'),"
+        " ('system', NULL, 'auth.account_locked', 'kim', '{\"count\": 9}')")
+    [(at,)] = sql("SELECT max(at) FROM audit_log WHERE action = 'auth.account_locked'")
+    stats = ctx["admin"].portal.call(repository.inspection_access_stats, at - timedelta(seconds=5), at + timedelta(seconds=1),
+                               "Asia/Seoul", 8, 19)
+    assert (stats["failed"], stats["locked"], stats["failed_ips"]) == (1 + 250 + 40 + 3, 1, 2)
+    empty = ctx["admin"].portal.call(repository.inspection_access_stats, at - timedelta(days=900), at - timedelta(days=899),
+                               "Asia/Seoul", 8, 19)
+    assert empty["failed"] == 0
+
+
 def test_records_cannot_be_changed(ctx):
     for query in ("UPDATE inspection_entries SET note = 'x'", "DELETE FROM inspection_entries", "UPDATE inspections SET title = 'x'",
                   "DELETE FROM inspections", "TRUNCATE inspection_entries", "TRUNCATE inspections CASCADE"):

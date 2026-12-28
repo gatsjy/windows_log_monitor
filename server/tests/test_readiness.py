@@ -34,6 +34,7 @@ def _facts(**overrides):
         "backup": {"problems": []}, "replica": True, "integrity": [], "weakened": [], "observing": [],
         "clock": {"known": 3, "off": [], "bad": 0, "warn": 0, "server_suspect": None},
         "dormant": {"days": 90, "soon": [], "kept": []},
+        "example_secrets": [], "db_superuser": False,
     }
     facts.update(overrides)
     return facts
@@ -46,7 +47,9 @@ def _status(items):
 def test_a_finished_install_is_all_green():
     items = readiness.judge(_facts())
     assert set(_status(items).values()) == {"ok"}
-    assert all(i.link.startswith("#/") and i.doc for i in items)
+    # 서버의 .env·DB 역할은 화면에서 고칠 수 없어 '열기'가 없다
+    assert {i.key for i in items if not i.link} == {"example_secrets", "db_role"}
+    assert all((not i.link or i.link.startswith("#/")) and i.doc for i in items)
 
 
 @pytest.mark.parametrize(("overrides", "key", "status", "text"), [
@@ -88,6 +91,8 @@ def test_a_finished_install_is_all_green():
     ({"clock": {"known": 9, "off": [{"host": "DC-01", "text": "PC 시계가 6분 늦음", "level": "bad"}], "bad": 1, "warn": 0,
                 "server_suspect": None}}, "clock", "bad", "DC-01 PC 시계가 6분 늦음"),
     ({"clock": {"known": 0, "off": [], "bad": 0, "warn": 0, "server_suspect": None}}, "clock", "skip", "알려 준 PC 가 없"),
+    ({"example_secrets": ["WLM_INGEST_API_KEYS", "POSTGRES_PASSWORD"]}, "example_secrets", "bad", "WLM_INGEST_API_KEYS, POSTGRES_PASSWORD"),
+    ({"db_superuser": True}, "db_role", "warn", "install.sh --upgrade"),
 ])
 def test_each_gap_is_called_out(overrides, key, status, text):
     items = {i.key: i for i in readiness.judge(_facts(**overrides))}

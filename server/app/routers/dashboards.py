@@ -102,6 +102,11 @@ UNIT_SEC = {"s": 1, "m": 60, "h": 3_600, "d": 86_400, "w": 604_800}
 RELATIVE_MAX_SEC = 9_999 * 86_400
 
 
+# 위젯 색 — 화면이 SVG 속성·CSS 에 넣는 값이라 CSS 변수나 #16진수만 받는다(따옴표·꺾쇠가 든 색으로 연 사람의 세션에서 스크립트가
+# 돌았다 — 재현). 화면도 따로 막는다(web/js/charts.js): 이 검사 전에 저장된 파일은 지금처럼 열리고, 저장할 때 고치게 한다
+COLOR_RE = re.compile(r"var\(--[A-Za-z0-9_-]+\)|#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")
+
+
 def _is_relative(value: object) -> bool:
     m = RELATIVE_RE.fullmatch(value) if isinstance(value, str) else None
     return m is not None and 0 < int(m.group(1)) * UNIT_SEC[m.group(2)] <= RELATIVE_MAX_SEC
@@ -135,6 +140,8 @@ def _validate(doc: dict) -> None:
                 raise HTTPException(422, f"widgets[{i}].{key} 는 {low}~{high} 정수여야 합니다")
         if "since" in widget and not _is_relative(widget["since"]):
             raise HTTPException(422, f"widgets[{i}].since 는 상대 기간이어야 합니다 (예: 7d, 2w — 9999일 이내)")
+        if "color" in widget and not (isinstance(widget["color"], str) and COLOR_RE.fullmatch(widget["color"])):
+            raise HTTPException(422, f"widgets[{i}].color 는 var(--이름) 또는 #16진수여야 합니다 (예: var(--critical), #d64545)")
         # 검색 문장(query.query)만 미리 확인한다. 옛 키는 지금처럼 그대로 저장 (기존 JSON 이 모두 저장되게)
         text = (widget.get("query") or {}).get("query")
         if text is not None:

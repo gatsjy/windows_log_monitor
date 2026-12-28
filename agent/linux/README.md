@@ -7,8 +7,19 @@ Linux 서버에 Fluent Bit(Apache 2.0)를 `wlm-agent` 서비스로 설치합니�
 
 ## 설치
 
-**권장 (폐쇄망 포함):** 화면 **수집 PC > 에이전트 설치** 에서 Linux 를 골라 설치 묶음을 받고, 압축을 푼 뒤 `sudo ./install-configured.sh`.
-서버 주소·수집 포트·API 키가 채워져 있고, `packages/` 에 Fluent Bit 패키지가 있으면 먼저 설치합니다.
+**권장 (폐쇄망 포함):** 화면 **수집 PC > 에이전트 설치** 에서 Linux 를 골라 설치 묶음을 받고, 압축을 푼 폴더에서 `sudo bash ./install-configured.sh`
+(`bash` 로 부르면 윈도 PC 에서 풀어 옮겨 실행 권한이 빠진 파일·noexec 인 /tmp 에서도 됩니다).
+서버 주소·수집 포트·API 키가 채워져 있습니다. Fluent Bit 이 없으면 `install.sh` 가 `packages/` 에서 이 서버에 맞는 패키지 하나를 골라 설치합니다.
+- 고르는 법: 패키지 관리자(Debian·Ubuntu 는 `.deb`, RHEL·Rocky 는 `.rpm`)와 아키텍처(`*.x86_64.rpm`·`*_amd64.deb` 처럼 이름에 든 것)가 맞는 것.
+  같은 종류·아키텍처가 여럿이면 이름의 배포판 표시가 이 서버와 같은 것(예: `fluent-bit-4.0.14-1.el9.x86_64.rpm`, `fluent-bit_4.0.14_bookworm_amd64.deb`).
+  받은 파일 이름에 배포판이 없으면(배포판마다 같은 이름일 수 있음), 여러 배포판용을 함께 넣을 때 이름에 표시를 넣어 둡니다.
+- 이름이 `fluent-bit-<버전>…` · `fluent-bit_<버전>…` 인 패키지만 봅니다 — 같은 폴더의 다른 패키지(의존 패키지 등)는 설치하지 않습니다.
+- 맞는 것이 없거나 하나로 가를 수 없으면 아무것도 바꾸지 않고 무엇이 필요한지 알립니다. 설정 값(서버·TLS)을 다 확인한 뒤에 설치합니다.
+- 의존 패키지는 설치하지 않습니다. 서버에 빠진 것이 있어 `.deb` 설치가 실패하면 반쯤 풀린 패키지를 지우고 멈춥니다 — 빠진 패키지를 먼저 설치한 뒤 다시 실행합니다.
+  예전 실행이 남긴 반쯤 설치된 `fluent-bit`(dpkg `unpacked` 등)이 있으면 그것을 쓰지 않고 멈춥니다(`sudo dpkg --configure -a` 또는 `sudo dpkg -r fluent-bit` 뒤 다시).
+- `fluent-bit` 패키지는 설치돼 있는데 `/opt/fluent-bit/bin/fluent-bit` 만 없으면 덮어 설치하지 않고 멈춥니다(원래 있던 패키지 — 다시 설치하거나 지운 뒤 다시).
+  `FLUENT_BIT` 을 다른 경로로 주면 패키지를 쓰지 않습니다(패키지는 `/opt/fluent-bit/bin` 에 설치됨).
+- 수동 설치에서도 `sudo FLUENT_BIT_PACKAGES=./packages ./install.sh …` 로 같은 일을 시킬 수 있습니다.
 서버가 HTTPS 를 켰으면 묶음에 `ca.crt` 가 들어 있고, `install-configured.sh` 가 아래 TLS 변수를 채워 부릅니다(포트 6977).
 
 ```bash
@@ -58,7 +69,23 @@ sudo systemctl restart rsyslog
 ## 제거
 
 ```bash
-sudo systemctl disable --now wlm-agent
-sudo rm -rf /etc/systemd/system/wlm-agent.service /etc/wlm-agent /var/lib/wlm-agent
-sudo systemctl daemon-reload
+sudo /etc/wlm-agent/uninstall.sh              # 지울 것을 보여 주고 물은 뒤 지움
+sudo /etc/wlm-agent/uninstall.sh --yes        # 여러 대(ssh·ansible): 묻지 않음
+sudo /etc/wlm-agent/uninstall.sh --keep-data  # 읽은 위치·못 보낸 로그(/var/lib/wlm-agent)는 남김 — 곧 다시 설치할 때
 ```
+
+- 서비스 `wlm-agent`, `/etc/wlm-agent`(설정·API 키·CA), `/var/lib/wlm-agent`(읽은 위치·버퍼)를 지웁니다. 서비스의 덮어쓰기 조각(`/etc/systemd/system/wlm-agent.service.d`,
+  `systemctl set-property` 의 자원 제한 `/etc/systemd/system.control/wlm-agent.service.d` 등)도 지웁니다.
+  `--keep-data` 여도 API 키가 든 `/etc/wlm-agent` 는 지웁니다(다시 설치하면 새로 둠).
+- Fluent Bit 패키지는 설치 묶음으로 설치할 때 `install.sh` 가 `packages/` 에서 설치했을 때만 함께 지웁니다(`/etc/wlm-agent/fluent-bit-package` 표시).
+  `fluent-bit` 서비스가 켜져 있거나 다른 유닛이 쓰거나 그 실행 파일을 돌리는 프로세스가 있으면 남깁니다(`--keep-fluent-bit` 로도 남김).
+  프로세스는 이름이 아니라 실행 파일로 봅니다(패키지를 올려 지워진 옛 실행 파일로 도는 것·systemd 가 가둔 서비스·컨테이너나 chroot 에 이 Fluent Bit(폴더나 실행 파일 하나)을 바인드 마운트해
+  돌리는 것도 알아봄, 컨테이너 안의 다른 `fluent-bit` 은 상관없음, `pgrep` 이 없어도 됨). 실행 파일 이름이 `fluent-bit` 인 프로세스만 봅니다 — 모든 프로세스의
+  실행 파일을 보면 응답 없는 NFS·FUSE 위의 프로그램 하나 때문에 멈춥니다(다른 이름의 하드 링크로 돌리는 것은 모름). 다른 유닛은 시스템 유닛 폴더 모두(`/usr/local/lib` 포함)와
+  사용자 유닛의 공용 폴더(`/etc/systemd/user` 등 — 사용자 홈은 보지 않음)의 유닛 파일과 덮어쓰기 조각(`*.service.d/*.conf`)에서 찾습니다.
+  다른 패키지가 Fluent Bit 에 의존하면(대안 의존 `a | fluent-bit` 도) 패키지를 남기고 그 이름을 알립니다. 보류(hold) 표시가 있어도 묶음이 설치한 것이면 지웁니다(목록에 표시).
+  패키지 관리자가 지우기를 거절하면 그 메시지를 보여 주고 1 로 끝납니다 — 원인을 고친 뒤 다시 실행하면 이어서 지웁니다(패키지만 남기려면 `--keep-fluent-bit`).
+- `install.sh` 가 설치할 때 이 스크립트를 `/etc/wlm-agent/uninstall.sh`(root 전용)에 복사합니다.
+  그 전에 설치한 서버(0.9.1 이하 묶음)는 새 묶음 폴더의 `uninstall.sh` 를 `sudo bash ./uninstall.sh` 로 실행합니다 — 여러 대를 지울 때도 이쪽이 모든 서버에서 같습니다.
+  옛 설치에는 '묶음이 설치함' 표시가 없어 Fluent Bit 패키지는 남깁니다(필요 없으면 `rpm -e fluent-bit`·`dpkg -r fluent-bit`).
+- 지운 서버는 Log Monitor **수집 PC** 화면에서도 삭제합니다.

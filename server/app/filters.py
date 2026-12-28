@@ -43,18 +43,21 @@ def parse_duration(text: str | None) -> timedelta | None:
     m = _DURATION_RE.match(text.strip().lower())
     if not m:
         return None
-    return timedelta(**{_UNITS[m.group(2)]: int(m.group(1))})
+    try:
+        return timedelta(**{_UNITS[m.group(2)]: int(m.group(1))})
+    except (OverflowError, ValueError):   # 날짜 계산 범위를 넘는 수 — 틀린 형식과 같게 (부르는 곳마다 안내 문구가 있다)
+        return None
 
 
 def parse_time(text: str | None, now: datetime) -> datetime | None:
     if not text:
         return None
     delta = parse_duration(text)
-    if delta is not None:
-        return now - delta
     try:
+        if delta is not None:
+            return now - delta
         dt = datetime.fromisoformat(text.strip())
-    except ValueError as exc:
+    except (OverflowError, ValueError) as exc:
         raise FilterError(f"시간 형식을 해석할 수 없습니다: {text}") from exc
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 

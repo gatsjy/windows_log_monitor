@@ -1,0 +1,22 @@
+# tools/ci/test_collector.sh 가 쓰는 compose 파일 — syslog 수신기는 운영 정의(이미지·권한·상한·설정 파일)를 그대로 가져오고,
+# api 자리에는 받은 레코드를 적어 두는 대역을 세운다. 밖으로 나가는 망도, 호스트에 여는 포트도 없다.
+services:
+  api:
+    image: ${PYTHON_IMAGE:-python:3.13-slim}
+    entrypoint: ["python", "-u", "/probe.py", "serve"]
+    volumes:
+      - ./collector_probe.py:/probe.py:ro
+
+  collector:
+    extends:
+      file: ../../docker-compose.yml
+      service: collector
+    profiles: !reset []
+    ports: !reset []
+
+volumes:
+  collector-buffer:
+
+networks:
+  default:
+    internal: true

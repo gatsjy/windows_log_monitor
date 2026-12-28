@@ -100,7 +100,7 @@ def test_public_view_has_no_names_or_messages():
     t = {"당직-비밀": {"failing_since": NOW - timedelta(minutes=20), "last_error": "smtp.secret.local 연결 거부"}}
     result = _assess(dispatcher=_dispatcher(targets=t), used={"당직-비밀"},
                      rules=[{"name": "비밀 규칙", "enabled": True, "run": {"last_run_at": NOW, "error": "x"}}])
-    view = health.public_view(result, "0.5.0")
+    view = health.public_view(result)
     text = str(view)
     assert view["status"] == "down" and "비밀" not in text and "smtp" not in text
     assert view["problems"] == ["rule_error", "target_failing", "targets_all_down"]

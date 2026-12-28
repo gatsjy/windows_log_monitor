@@ -13,7 +13,8 @@ export const isAdmin = () => me?.role === 'admin';
 /** 기능 권한 (서버 auth/groups.py PERMISSIONS). 관리자는 전부 */
 export const can = (permission) => isAdmin() || (me?.permissions || []).includes(permission);
 
-const POLICY = '영문 대·소문자, 숫자, 특수문자 중 3종류 이상이면 8자 이상, 2종류면 10자 이상. 아이디 포함·같은 문자 4번 연속 불가.';
+const POLICY = '영문 대·소문자, 숫자, 특수문자 중 3종류 이상이면 8자 이상, 2종류면 10자 이상. 아이디 포함·같은 문자 4번 연속 불가.'
+  + ' 흔한 낱말에 숫자·기호만 붙인 것(password1!, qwer1234! 등)도 불가.';
 
 function root() {
   return document.getElementById('auth-root');
@@ -218,8 +219,7 @@ export async function showLogin(message = '') {
       <div data-error></div>
       <button class="btn primary auth-submit" type="submit">로그인</button>
     </form>
-    ${info.notice ? html`<p class="auth-notice">${info.notice}</p>` : ''}
-    ${info.version ? html`<p class="auth-notice muted">v${info.version}</p>` : ''}`);
+    ${info.notice ? html`<p class="auth-notice">${info.notice}</p>` : ''}`);
   const form = root().querySelector('form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -275,6 +275,8 @@ export function showPasswordChange({ forced = false } = {}) {
       me = await api.get('/api/auth/me');
       if (forced) { screen = null; proceed(); } else hide();
     } catch (err) {
+      // 현재 비밀번호를 여러 번 틀려 계정이 잠겼다 — 서버가 세션을 끊었으므로 이유와 함께 로그인 화면으로
+      if (err.status === 423) { screen = null; showLogin(err.message); return; }
       errorEl.innerHTML = errorBox(err);
     }
   });

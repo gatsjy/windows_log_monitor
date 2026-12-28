@@ -1,8 +1,9 @@
 """에이전트 설치 묶음 내려받기 — 폐쇄망 PC 에 반입·배포하기 위한 zip 하나.
 
   log-monitor-agent-windows/
-    install.cmd            관리자 권한으로 실행 (GPO·SCCM 은 install.cmd /quiet)
-    install.ps1, fluent-bit.yaml, README.md
+    install.cmd            두 번 누르면 관리자 권한을 물은 뒤 설치 (GPO·SCCM 은 install.cmd /quiet)
+    uninstall.cmd          지우기 — 설치할 때 C:\\Program Files\\knuh-agent 에 복사되고 '설정 > 앱' 에 등록된다
+    install.ps1, uninstall.ps1, fluent-bit.yaml, README.md
     settings.json          이 서버의 주소·수집 포트·API 키·선택 항목 (TLS 면 CaFile·TlsServerName·CaSha256, 포트 6977)
     ca.crt                 TLS 면: 서버 인증서를 확인할 루트 CA (공개값)
     fluent-bit/            Fluent Bit 설치 파일 (반입 묶음의 agent-installers 에 있으면)
@@ -59,17 +60,38 @@ def _guide(os_name: str, server: str, port: int, installers: list[Path], tls: di
     fb = ", ".join(f.name for f in installers) or "없음 — Fluent Bit 을 먼저 설치하세요"
     if os_name == "windows":
         steps = [
-            "1. 이 폴더를 PC 에 복사합니다 (예: C:\\Temp\\log-monitor-agent).",
-            "2. install.cmd 를 마우스 오른쪽 단추 > '관리자 권한으로 실행'.",
-            "   - 여러 대에 배포할 때(GPO 시작 스크립트·SCCM): install.cmd /quiet",
+            "1. 이 폴더를 PC 의 자기 폴더(바탕 화면·다운로드 등)에 복사합니다.",
+            "   - C:\\Temp 처럼 다른 사용자도 고칠 수 있는 곳은 피합니다 (관리자 권한으로 실행할 파일입니다).",
+            "2. install.cmd 를 두 번 누릅니다. 관리자 권한을 묻는 창이 뜨면 '예'.",
+            "   - 여러 대에 배포할 때(GPO 시작 스크립트·SCCM — 관리자나 SYSTEM 으로): install.cmd /quiet",
             "3. 30초 안에 Log Monitor 화면의 '수집 PC' 목록에 나타나면 끝입니다.",
+            "   - 설치 끝에 서버 수집 포트에 닿지 않는다는 경고가 나오면 방화벽을 확인합니다.",
+            "",
+            "지우기 (서비스·Fluent Bit·설정을 한 번에):",
+            "  - 한 대: 설정 > 앱 > 설치된 앱(또는 제어판 > 프로그램 제거)에서 'knuh 윈도우 모니터링' > 제거",
+            "    (이 폴더의 uninstall.cmd 를 두 번 눌러도 같습니다)",
+            "  - 여러 대(GPO·SCCM — 관리자나 SYSTEM 으로): 공유 폴더에 둔 uninstall.cmd /quiet",
+            "    · 공유 폴더에는 이 폴더의 uninstall.cmd·uninstall.ps1 두 파일만 둡니다 (settings.json 에는 API 키가 있습니다).",
+            "    · 0.9.1 이하 묶음으로 설치한 PC 도 지우고, 지울 것이 없으면 0 을 돌려줍니다 (1 = 남은 것 있음 — 다시 실행하면 이어서 지움).",
+            "    · PC 의 \"C:\\Program Files\\knuh-agent\\uninstall.cmd\" /quiet 도 같지만, 이 버전 이후 묶음으로 설치한 PC 에만 있습니다.",
+            "  - /keepdata 를 붙이면 C:\\ProgramData\\wlm-agent(읽은 위치·못 보낸 로그, 수집 API 키가 든 설정)를 남깁니다 — 곧 다시 설치할 때만.",
+            "    다시 설치하지 않으면 /keepdata 없이 한 번 더 지웁니다.",
+            "  - 지운 PC 는 Log Monitor '수집 PC' 화면에서도 삭제합니다 (그대로 두면 끊긴 PC 로 남습니다).",
         ]
     else:
         steps = [
             "1. 이 폴더를 서버에 복사합니다.",
-            "2. sudo ./install-configured.sh",
-            "   - packages/ 에 Fluent Bit 패키지가 있으면 먼저 설치합니다.",
+            "2. 그 폴더에서: sudo bash ./install-configured.sh",
+            "   - bash 로 부르면 윈도 PC 에서 풀어 옮겨 실행 권한이 빠진 파일도 됩니다.",
+            "   - Fluent Bit 이 없으면 packages/ 에서 이 서버에 맞는 패키지(rpm·deb, 아키텍처)를 골라 설치합니다",
+            "     (의존 패키지는 설치하지 않습니다 — 빠졌으면 그것을 먼저 설치합니다).",
             "3. 30초 안에 '수집 PC' 목록에 나타나면 끝입니다.",
+            "",
+            "지우기: sudo /etc/wlm-agent/uninstall.sh",
+            "  - 묻지 않고(여러 대): --yes / 읽은 위치·못 보낸 로그를 남기려면: --keep-data",
+            "  - 이 묶음이 설치한 Fluent Bit 패키지도 함께 지웁니다 (다른 서비스가 쓰면 남김).",
+            "  - /etc/wlm-agent/uninstall.sh 는 이 버전 이후 묶음으로 설치한 서버에만 있습니다 — 옛 서버는 이 폴더에서 sudo bash ./uninstall.sh",
+            "  - 지운 서버는 Log Monitor '수집 PC' 화면에서도 삭제합니다.",
         ]
     lines = [
         "Log Monitor 에이전트 설치 묶음",
@@ -81,7 +103,8 @@ def _guide(os_name: str, server: str, port: int, installers: list[Path], tls: di
         "",
         *steps,
         "",
-        "주의: settings.json(또는 install-configured.sh)에는 수집 API 키가 들어 있습니다. 배포가 끝나면 지우세요.",
+        ("주의: settings.json(또는 install-configured.sh)에는 수집 API 키가 들어 있습니다. 배포가 끝나면 이 폴더를 지우세요 "
+         "(지우기 도구는 설치할 때 PC 에 따로 복사됩니다)."),
         "방화벽: PC → 서버 TCP " + str(port) + " 이 열려 있어야 합니다.",
     ]
     return "\ufeff" + "\r\n".join(lines) + "\r\n"  # 메모장에서 한글이 깨지지 않도록 BOM + CRLF
@@ -164,7 +187,16 @@ async def agent_package(
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(source.rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts and path.suffix.lower() not in _NEVER_PACK:
-                zf.write(path, f"{prefix}/{path.relative_to(source).as_posix()}")
+                arcname = f"{prefix}/{path.relative_to(source).as_posix()}"
+                if path.suffix == ".sh":
+                    # 실행 권한을 이미지 안 파일 모드에 맡기지 않는다 (리눅스에서 푼 묶음은 sudo ./uninstall.sh 도 되게 —
+                    # 안내는 윈도에서 풀어 옮긴 묶음도 되는 sudo bash ./… 꼴)
+                    info = zipfile.ZipInfo.from_file(path, arcname)
+                    info.external_attr = 0o100755 << 16
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    zf.writestr(info, path.read_bytes())
+                else:
+                    zf.write(path, arcname)
         if tls:
             zf.writestr(f"{prefix}/ca.crt", tls["ca"])
         if os == "windows":
@@ -175,17 +207,17 @@ async def agent_package(
             for f in installers:
                 zf.write(f, f"{prefix}/fluent-bit/{f.name}")
         else:
+            # 패키지 고르기(rpm·deb·아키텍처·배포판)와 '묶음이 설치함' 표시는 install.sh 가 한다 — 그쪽은 CI 가 Rocky·Debian
+            # 컨테이너에서 실제로 돌려 보지만, 여기서 만든 글은 실행해 볼 수 없다
             script = (
                 "#!/usr/bin/env bash\n# Log Monitor 서버에서 내려받은, 이 서버로 보내도록 설정된 설치 스크립트\n"
                 "set -euo pipefail\ncd \"$(dirname \"$0\")\"\n"
-                "if ! command -v fluent-bit >/dev/null 2>&1 && [ ! -x /opt/fluent-bit/bin/fluent-bit ]; then\n"
-                "  for pkg in packages/*.rpm packages/*.deb; do\n"
-                "    [ -e \"$pkg\" ] || continue\n"
-                "    case \"$pkg\" in *.rpm) rpm -Uvh \"$pkg\" ;; *.deb) dpkg -i \"$pkg\" ;; esac\n"
-                "    break\n  done\nfi\n"
+                + ("# Fluent Bit 이 없으면 install.sh 가 packages/ 에서 이 서버에 맞는 패키지를 골라 설치한다\n"
+                   "FLUENT_BIT_PACKAGES=\"$PWD/packages\" " if installers else "")
                 + (f"TLS_CA_FILE=\"$PWD/ca.crt\" TLS_SERVER_NAME={shlex.quote(tls['name'])} "
                    f"TLS_CA_SHA256={tls['ca_sha256']} " if tls else "")
-                + f"exec ./install.sh {shlex.quote(server)} {port} {shlex.quote(key)}\n"
+                # bash 로: 윈도 PC 에서 풀어 옮기면 실행 권한이 빠지고, /tmp 가 noexec 인 서버도 있다
+                + f"exec bash ./install.sh {shlex.quote(server)} {port} {shlex.quote(key)}\n"
             )
             info = zipfile.ZipInfo(f"{prefix}/install-configured.sh")
             info.external_attr = 0o755 << 16

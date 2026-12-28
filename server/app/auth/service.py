@@ -6,11 +6,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import secrets
 import time
 from collections import defaultdict, deque
+from collections.abc import AsyncIterator, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -18,6 +21,7 @@ from typing import Any
 from .. import db
 from .. import secrets as secret_store
 from ..config import settings
+from ..rejects import OTHER_IP
 from . import totp
 from .groups import PRIVILEGED
 from .passwords import check_policy, dummy_verify, generate_password, hash_password, needs_rehash, verify_password
@@ -121,24 +125,138 @@ def normalize_username(username: str) -> str:
     return (username or "").strip().lower()
 
 
+# ------------------------------------------------------- 비밀번호 해시
+
+# scrypt 한 번이 메모리 128MiB 를 쓴다. 기본 스레드 풀(CPU 수 + 4개)에서 돌리면 동시에 온 로그인 몇 건이 컨테이너 메모리 상한을
+# 넘길 수 있었다 → 전용 스레드 둘로만 (최대 256MiB). 기다리다 취소된 요청의 해시는 돌지 않고 줄에서 빠진다
+_HASH_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="scrypt")
+# 해시를 맡긴(도는 중 + 기다리는) 요청의 상한 — 스레드 풀의 줄은 끝이 없다. 한 IP 가 혼자 채우지 못하게 IP_MAX_FAILURES 보다 크게
+HASH_TURNS_MAX = 50
+_hash_turns = 0
+
+
+async def _hash(fn: Callable[..., Any], *args: Any) -> Any:
+    """비밀번호 해시·확인은 모두 여기로."""
+    return await asyncio.get_running_loop().run_in_executor(_HASH_POOL, fn, *args)
+
+
+@contextlib.contextmanager
+def _hash_turn() -> Iterator[None]:
+    """해시 차례. 줄이 길면 바로 429 — 시도를 세기 전에 잡아, 확인하지도 않은 비밀번호가 실패로 세어지지 않게."""
+    global _hash_turns
+    if _hash_turns >= HASH_TURNS_MAX:
+        raise AuthError("요청이 몰렸습니다. 잠시 후 다시 시도하세요", 429, "busy")
+    _hash_turns += 1
+    try:
+        yield
+    finally:
+        _hash_turns -= 1
+
+
 # --------------------------------------------------- IP 단위 실패 제한
 
 _ip_failures: dict[str, deque[float]] = defaultdict(deque)
 IP_WINDOW_SEC, IP_MAX_FAILURES = 600, 30
+IPS_MAX = 10_000   # 메모리에 두는 IP 수 — 주소를 바꿔 가며 보내도 끝없이 늘지 않게
 
 
 def _ip_blocked(ip: str | None) -> bool:
-    if not ip:
+    q = _ip_failures.get(ip or "")
+    if q is None:
         return False
-    q = _ip_failures[ip]
     while q and q[0] < time.monotonic() - IP_WINDOW_SEC:
         q.popleft()
     return len(q) >= IP_MAX_FAILURES
 
 
 def _ip_fail(ip: str | None) -> None:
-    if ip:
-        _ip_failures[ip].append(time.monotonic())
+    if not ip:
+        return
+    if ip not in _ip_failures and len(_ip_failures) >= IPS_MAX:
+        del _ip_failures[next(iter(_ip_failures))]   # 가장 먼저 들어온 IP 를 잊는다
+    _ip_failures[ip].append(time.monotonic())
+
+
+def _ip_undo(ip: str | None) -> None:
+    q = _ip_failures.get(ip or "")
+    if q:
+        q.pop()
+        if not q:
+            del _ip_failures[ip]
+
+
+@contextlib.asynccontextmanager
+async def _attempt(ip: str | None, action: str, name: str) -> AsyncIterator[None]:
+    """비밀번호·인증 코드를 확인하는 요청 하나. IP 단위 제한은 확인하기 전에, await 없이 센다(워커 1개라 원자적) —
+    실패 뒤에 세면 동시에 보낸 요청이 모두 검사를 지났다. AuthError 없이 끝나면 되돌린다: 한 주소(NAT) 뒤의 여러 사람이
+    정상 로그인만으로 막히지 않게. 취소된 요청(CancelledError)은 센 채로 둔다."""
+    if _ip_blocked(ip):
+        await _note_limited(action, name, ip)
+        raise AuthError("시도가 너무 많습니다. 잠시 후 다시 시도하세요", 429, "rate_limited")
+    _ip_fail(ip)
+    try:
+        yield
+    except AuthError:
+        raise
+    except Exception:   # 서버 쪽 오류(DB 끊김 등)는 시도가 아니다
+        _ip_undo(ip)
+        raise
+    _ip_undo(ip)
+
+
+# 차단된 IP 의 거절 기록. 로그인 전 요청이고 해시도 거치지 않아 빠른데 한 건마다 한 줄씩 남기면, 지울 수 없는 감사로그를 누구나
+# 끝없이 채울 수 있었다 → 첫 건은 바로, 이어지는 것은 세었다가 1분에 한 줄 {reason, count}.
+LIMITED_EVERY_SEC = 60
+_limited: dict[tuple[str, str | None], list] = {}   # (행위, IP) → [마지막으로 남긴 때(monotonic), 아직 남기지 않은 수, 아이디]
+
+
+async def _note_limited(action: str, name: str, ip: str | None) -> None:
+    name = name.replace("\x00", "")   # 감사로그가 받지 못하는 글자 — 그런 아이디만 보내 거절 기록을 남기지 않게 하지 못하도록
+    key = (action, ip)
+    if key not in _limited and len(_limited) >= IPS_MAX:
+        key = (action, OTHER_IP)
+    row = _limited.setdefault(key, [float("-inf"), 0, name])
+    row[2] = name if not row[1] or row[2] == name else ""   # 묶은 줄의 아이디 — 여럿이면 적지 않는다
+    row[1] += 1
+    if time.monotonic() - row[0] >= LIMITED_EVERY_SEC:
+        with contextlib.suppress(db.AuditError):   # 못 남긴 수는 그대로 있다가 다음 줄에 합쳐진다. 답은 429 그대로
+            await _write_limited(key, row)
+
+
+async def _write_limited(key: tuple[str, str | None], row: list) -> None:
+    (action, ip), n, name = key, row[1], row[2]
+    row[0] = time.monotonic()
+    await db.audit(name or "-", action, name, {"reason": "ip_rate_limited", "count": n}, actor_ip=ip, required=True)
+    row[1] -= n   # 남긴 뒤에 뺀다 — 실패하거나 종료로 취소되면 다음 줄(마지막 기록)에 합쳐진다
+
+
+async def flush_limited(closing: bool = False) -> None:
+    """요청이 멎은 뒤 남은 수도 1분 남짓이면 남긴다. closing = 서버를 멈춘다 → 남은 것을 모두."""
+    for key, row in list(_limited.items()):
+        if not closing and time.monotonic() - row[0] < LIMITED_EVERY_SEC:
+            continue
+        if row[1]:
+            await _write_limited(key, row)
+        else:
+            _limited.pop(key, None)   # 1분 동안 조용했다
+
+
+async def limited_forever() -> None:
+    while True:
+        await asyncio.sleep(LIMITED_EVERY_SEC / 4)
+        try:
+            await flush_limited()
+        except Exception:
+            log.exception("차단된 IP 의 거절 기록 실패 (다음에 다시)")
+
+
+async def close_limited() -> None:
+    """서버를 멈출 때. 강제 종료·정전이면 마지막 1분 남짓의 수는 사라진다(첫 건은 이미 남아 있다)."""
+    try:
+        async with asyncio.timeout(3):   # DB 가 멈춘 채 끝날 때 다른 마무리까지 늦추지 않게
+            await flush_limited(closing=True)
+    except Exception:
+        log.exception("차단된 IP 의 거절 %d건을 감사로그에 남기지 못했습니다", sum(row[1] for row in _limited.values()))
 
 
 # ------------------------------------------------------------ 로그인
@@ -146,10 +264,12 @@ def _ip_fail(ip: str | None) -> None:
 async def login(username: str, password: str, ip: str | None, user_agent: str | None) -> tuple[str, User]:
     """성공하면 (세션 토큰, 사용자). 실패하면 AuthError."""
     name = normalize_username(username)
-    if _ip_blocked(ip):
-        await db.audit(name or "-", "auth.login_failed", name, {"reason": "ip_rate_limited"}, actor_ip=ip)
-        raise AuthError("로그인 시도가 너무 많습니다. 잠시 후 다시 시도하세요", 429, "rate_limited")
+    with _hash_turn():
+        async with _attempt(ip, "auth.login_failed", name):
+            return await _login(name, password, ip, user_agent)
 
+
+async def _login(name: str, password: str, ip: str | None, user_agent: str | None) -> tuple[str, User]:
     row = await db.fetch_one(
         f"SELECT {_USER_COLUMNS}, password_hash, is_active, failed_count, locked_until FROM users WHERE username = %s",
         (name,),
@@ -158,13 +278,12 @@ async def login(username: str, password: str, ip: str | None, user_agent: str | 
 
     async def fail(reason: str, detail: dict | None = None, message: str = GENERIC_LOGIN_ERROR,
                    status: int = 401, code: str = "invalid") -> None:
-        _ip_fail(ip)
         await db.audit(name or "-", "auth.login_failed", name, {"reason": reason, **(detail or {}),
                                                                "user_agent": (user_agent or "")[:200]}, actor_ip=ip)
         raise AuthError(message, status, code)
 
     if row is None:
-        await asyncio.to_thread(dummy_verify, password)
+        await _hash(dummy_verify, password)
         await fail("unknown_user")
     # 시도를 먼저 센다(원자적으로) — 확인한 뒤에 세면 동시에 보낸 요청이 모두 잠금 검사를 지나 잠금이 듣지 않았다(B-74 검토에서 재현)
     attempt = await _reserve_attempt(row["id"])
@@ -173,7 +292,7 @@ async def login(username: str, password: str, ip: str | None, user_agent: str | 
         minutes = max(1, int(((locked["locked_until"] or now) - now).total_seconds() // 60) + 1)
         await fail("locked", message=f"로그인 실패가 반복되어 계정이 잠겼습니다. {minutes}분 후 다시 시도하거나 관리자에게 문의하세요",
                    status=423, code="locked")
-    ok = await asyncio.to_thread(verify_password, password, row["password_hash"])
+    ok = await _hash(verify_password, password, row["password_hash"])
     if not row["is_active"]:
         await fail("disabled")
     if not ok:
@@ -189,7 +308,7 @@ async def login(username: str, password: str, ip: str | None, user_agent: str | 
 
     if needs_rehash(row["password_hash"]):
         await db.fetch_one("UPDATE users SET password_hash = %s WHERE id = %s RETURNING id",
-                           (await asyncio.to_thread(hash_password, password), row["id"]))
+                           (await _hash(hash_password, password), row["id"]))
     if row["mfa_enabled_at"] is not None:
         if not settings.secret_key:
             # 키가 없으면 비밀값을 풀 수 없다 — 비밀번호만으로 들여보내지 않는다(닫힌 쪽으로). 비상: cli reset-mfa
@@ -274,15 +393,6 @@ async def resolve(token: str, idle_sec: float | None, touch: bool = True) -> Use
     return row_to_user(row)
 
 
-async def session_alive(token: str) -> bool:
-    row = await db.fetch_one(
-        "SELECT 1 AS ok FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = %s"
-        " AND u.is_active AND s.expires_at > now() AND s.last_activity_at > now() - make_interval(mins => %s)",
-        (_token_hash(token), settings.session_idle_min),
-    )
-    return row is not None
-
-
 async def purge_sessions() -> None:
     await db.fetch_all(
         "DELETE FROM sessions WHERE expires_at <= now() OR last_activity_at <= now() - make_interval(mins => %s)"
@@ -293,24 +403,51 @@ async def purge_sessions() -> None:
 # -------------------------------------------------------- 비밀번호 변경
 
 async def change_password(user: User, token: str, current: str, new: str, ip: str | None) -> None:
-    row = await db.fetch_one("SELECT password_hash FROM users WHERE id = %s", (user.id,))
-    if not await asyncio.to_thread(verify_password, current, row["password_hash"]):
-        await db.audit(user.username, "auth.password_change_failed", user.username, {"reason": "bad_current"}, actor_ip=ip)
-        raise AuthError("현재 비밀번호가 올바르지 않습니다", 400, "bad_current")
+    # 새 비밀번호를 먼저 본다 — 규칙에 걸린 것까지 '현재 비밀번호' 시도로 세면 새 비밀번호를 고르다 계정이 잠긴다
     problem = check_policy(new, user.username)
     if problem:
         raise AuthError(problem, 400, "policy")
     if current == new:
         raise AuthError("이전과 다른 비밀번호를 사용하세요", 400, "policy")
-    encoded = await asyncio.to_thread(hash_password, new)
+    with _hash_turn():
+        await _require_password(user, current, ip)
+        encoded = await _hash(hash_password, new)
     await db.fetch_one(
-        "UPDATE users SET password_hash = %s, must_change_password = false, password_changed_at = now()"
-        " WHERE id = %s RETURNING id", (encoded, user.id),
+        "UPDATE users SET password_hash = %s, must_change_password = false, password_changed_at = now(),"
+        " failed_count = 0, locked_until = NULL WHERE id = %s RETURNING id", (encoded, user.id),
     )
     # 다른 곳에 열려 있던 세션은 끊는다 (지금 세션만 유지)
     await db.fetch_all("DELETE FROM sessions WHERE user_id = %s AND token_hash <> %s RETURNING token_hash",
                        (user.id, _token_hash(token)))
     await db.audit(user.username, "auth.password_change", user.username, {}, actor_ip=ip)
+
+
+async def _require_password(user: User, password: str, ip: str | None) -> None:
+    """로그인한 사람의 현재 비밀번호 확인 — 로그인과 같은 잠금(시도를 먼저 센다, _require_code 와 같은 흐름). 기준에 닿으면 그 사람의
+    모든 세션을 끊는다: 켜 둔 PC·훔친 세션으로 비밀번호를 끝없이 맞혀 보지 못하게. 맞으면 실패 수는 부르는 쪽이 지운다."""
+    action = "auth.password_change_failed"
+    async with _attempt(ip, action, user.username):
+        attempt = await _reserve_attempt(user.id)
+        if attempt is None:
+            await _drop_sessions(user.id)
+            await db.audit(user.username, action, user.username, {"reason": "locked"}, actor_ip=ip)
+            raise AuthError("시도가 반복되어 계정이 잠겼습니다. 잠시 후 다시 로그인하세요", 423, "locked")
+        row = await db.fetch_one("SELECT password_hash FROM users WHERE id = %s", (user.id,))
+        if await _hash(verify_password, password, row["password_hash"]):
+            return
+        failures = attempt["failed_count"]
+        await db.audit(user.username, action, user.username, {"reason": "bad_current", "failures": failures}, actor_ip=ip)
+        if attempt["locked_until"] is not None:
+            await _drop_sessions(user.id)
+            await db.audit("system", "auth.account_locked", user.username,
+                           {"failures": failures, "minutes": settings.login_lockout_min, "stage": "password"}, actor_ip=ip)
+            raise AuthError(f"현재 비밀번호를 여러 번 틀려 계정이 {settings.login_lockout_min}분 동안 잠겼습니다."
+                            " 잠시 후 다시 로그인하세요", 423, "locked")
+        raise AuthError("현재 비밀번호가 올바르지 않습니다", 400, "bad_current")
+
+
+async def _drop_sessions(user_id: int) -> None:
+    await db.fetch_all("DELETE FROM sessions WHERE user_id = %s RETURNING token_hash", (user_id,))
 
 
 # ------------------------------------------------------ 2단계 인증 (B-74)
@@ -351,21 +488,14 @@ async def recovery_left(user_id: int) -> int:
     return row["n"]
 
 
-def _start_attempt(ip: str | None) -> None:
-    """IP 단위 제한: 확인하기 전에, await 없이 센다(워커 1개라 원자적) — 실패 뒤에 세면 동시에 보낸 요청이 모두 검사를 지났다."""
-    if _ip_blocked(ip):
-        raise AuthError("시도가 너무 많습니다. 잠시 후 다시 시도하세요", 429, "rate_limited")
-    _ip_fail(ip)
-
-
 async def mfa_verify(token: str, username: str, code: str, ip: str | None, user_agent: str | None) -> tuple[str, User]:
     """비밀번호까지 맞은 세션 + 인증 코드(또는 복구 코드) → 정식 세션(새 토큰). 비밀번호와 같은 잠금 정책 —
     시도는 확인 전에 원자적으로 센다(동시에 수천 개를 보내 잠금을 피하던 것, 검토에서 재현)."""
-    try:
-        _start_attempt(ip)
-    except AuthError:
-        await db.audit(username, "auth.mfa.failed", username, {"reason": "ip_rate_limited"}, actor_ip=ip)
-        raise
+    async with _attempt(ip, "auth.mfa.failed", username):
+        return await _mfa_verify(token, username, code, ip, user_agent)
+
+
+async def _mfa_verify(token: str, username: str, code: str, ip: str | None, user_agent: str | None) -> tuple[str, User]:
     row = await db.fetch_one(
         f"SELECT {_U_COLUMNS}, u.is_active, u.mfa_secret_enc, u.mfa_last_step"
         " FROM sessions s JOIN users u ON u.id = s.user_id"
@@ -454,20 +584,24 @@ async def mfa_enroll(user: User, token: str, code: str, ip: str | None) -> list[
 async def _require_code(user: User, code: str, ip: str | None, action: str, *, recovery: bool = False) -> str:
     """로그인한 사람이 2단계 설정을 바꿀 때 지금 코드를 다시 확인 — 로그인과 같은 잠금(시도를 먼저 센다). 기준에 닿으면 그 사람의
     모든 세션을 끊는다: 가로챈 세션으로 코드를 끝없이 맞혀 보지 못하게(검토)."""
-    _start_attempt(ip)
+    async with _attempt(ip, "auth.mfa.failed", user.username):
+        return await _check_required_code(user, code, ip, action, recovery=recovery)
+
+
+async def _check_required_code(user: User, code: str, ip: str | None, action: str, *, recovery: bool) -> str:
     row = await db.fetch_one("SELECT mfa_secret_enc, mfa_enabled_at, mfa_last_step FROM users WHERE id = %s", (user.id,))
     if row["mfa_enabled_at"] is None:
         raise AuthError("2단계 인증을 쓰고 있지 않습니다", 409, "mfa_disabled")
     attempt = await _reserve_attempt(user.id)
     if attempt is None:
-        await db.fetch_all("DELETE FROM sessions WHERE user_id = %s RETURNING token_hash", (user.id,))
+        await _drop_sessions(user.id)
         raise AuthError("시도가 반복되어 계정이 잠겼습니다. 잠시 후 다시 로그인하세요", 423, "locked")
     method = await _check_code(user.id, row["mfa_secret_enc"], row["mfa_last_step"], code, recovery=recovery)
     if method is None:
         await db.audit(user.username, "auth.mfa.failed", user.username, {"for": action, "failures": attempt["failed_count"]},
                        actor_ip=ip)
         if attempt["locked_until"] is not None:
-            await db.fetch_all("DELETE FROM sessions WHERE user_id = %s RETURNING token_hash", (user.id,))
+            await _drop_sessions(user.id)
             await db.audit("system", "auth.account_locked", user.username,
                            {"failures": attempt["failed_count"], "minutes": settings.login_lockout_min, "stage": action},
                            actor_ip=ip)
@@ -547,7 +681,7 @@ async def create_user(username: str, display_name: str, role: str, actor: str, i
     temp = password or generate_password()
     if password and check_policy_ and (problem := check_policy(password, name)):
         raise AuthError(problem, 400, "policy")
-    encoded = await asyncio.to_thread(hash_password, temp)
+    encoded = await _hash(hash_password, temp)
     try:
         row = await db.fetch_one(
             "INSERT INTO users (username, display_name, role, password_hash, must_change_password, created_by)"
@@ -647,7 +781,7 @@ async def reset_password(user_id: int, actor: str, ip: str | None) -> tuple[str,
     if row is None:
         raise AuthError("사용자가 없습니다", 404, "not_found")
     temp = generate_password()
-    encoded = await asyncio.to_thread(hash_password, temp)
+    encoded = await _hash(hash_password, temp)
     await db.fetch_one(
         "UPDATE users SET password_hash = %s, must_change_password = true, failed_count = 0, locked_until = NULL,"
         " password_changed_at = now() WHERE id = %s RETURNING id", (encoded, user_id),

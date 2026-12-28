@@ -183,3 +183,19 @@ def test_alerting_problems_are_in_attention():
     lines = [a for a in builder._attention(p) if a["text"].startswith("알림 기능")]
     assert lines == [{"level": "bad", "text": "알림 기능: 알림 규칙 평가가 12분째 멈춰 있습니다"},
                      {"level": "warn", "text": "알림 기능: 최근 24시간 동안 보내지 못하고 재시도를 멈춘 알림 2건"}]
+
+
+def test_stored_problems_carry_no_raw_error(monkeypatch):
+    """보고서는 관리 권한이 없는 사람도 보고 메일로도 나간다 — 전송 오류 원문(서버·메일 주소)을 싣지 않는다."""
+    import asyncio
+
+    from app.reports import builder
+
+    async def current(fresh=False):
+        return {"problems": [{"level": "bad", "code": "target_failing", "n": 1, "error": "smtp.corp.local 연결 거부",
+                              "text": "'당직' 으로 보내지 못하고 있습니다: smtp.corp.local 연결 거부 — 고친 뒤 시험"},
+                             {"level": "bad", "code": "dispatcher_off", "n": 1, "text": "꺼짐"}]}
+
+    monkeypatch.setattr(builder.health, "current", current)
+    [problem] = asyncio.run(builder._alerting())["problems"]
+    assert "corp.local" not in str(problem) and problem["text"].startswith("'당직' 으로 보내지 못하고") and "고친 뒤 시험" in problem["text"]

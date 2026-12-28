@@ -77,6 +77,7 @@ async def collect(now: datetime | None = None) -> dict[str, Any]:
     return {
         "admins": [u for u in users if u["role"] == "admin" and u["is_active"]],
         "mfa_required": settings.mfa_required, "secret_key": bool(settings.secret_key),
+        "example_secrets": settings.example_secrets, "db_superuser": await db.role_is_superuser(),
         "health": await health.current(now, fresh=True),
         "enabled_rules": len(enabled),
         "observing": [r.name for r in enabled if r.mode == "observe"],   # 관찰 모드 (B-52) — 기록만, 보내지 않음
@@ -161,6 +162,17 @@ def judge(f: dict[str, Any]) -> list[Item]:
         if ar["in_progress"] and status != "skip":
             detail += f" · 진행 중: {_names(ar['in_progress'], 2)}"
         add(Item("access_review", "계정", "권한 검토", status, detail, "#/users/reviews", "B-72, ISMS 2.5.6"))
+    # 서버의 .env·DB 역할이라 고치는 화면이 없다(link 없음). 개발 스택은 원래 이렇게 돈다 — 문구가 운영과 개발을 가른다
+    examples = f.get("example_secrets") or []
+    add(Item("example_secrets", "계정", "비밀값 (.env)", "bad" if examples else "ok",
+             f"저장소에 공개된 예시 값을 그대로 씁니다: {', '.join(examples)} — 운영 서버면 무작위 값으로 바꾸세요"
+             "(.env 만 고치면 접속이 끊기는 값이 있습니다 — 순서는 아래 문서). 개발 서버면 그대로 두어도 됩니다"
+             if examples else "수집 키·DB 비밀번호·암호화 키에 공개된 예시 값이 없습니다", "", "AIRGAP.md §12 '예시 비밀값 바꾸기', ISMS 2.7.2"))
+    superuser = f.get("db_superuser", False)
+    add(Item("db_role", "계정", "앱의 DB 역할", "warn" if superuser else "ok",
+             "앱이 DB 관리자(슈퍼유저) 역할로 접속합니다 — 운영 서버면 새 묶음의 install.sh --upgrade 를 실행해 일반 역할로 나누세요."
+             " 개발 서버면 그대로 두어도 됩니다"
+             if superuser else "앱은 관리자 권한이 없는 DB 역할로 접속합니다", "", "AIRGAP.md §10, ISMS 2.5.5"))
     li = f.get("access_log_inspection")
     if li is not None:   # 접속기록 점검 (B-72 3단계)
         problems = inspection.attention(li)

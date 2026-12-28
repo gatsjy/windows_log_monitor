@@ -334,6 +334,7 @@ Windows 에이전트는 `net.keepalive: off` 라 보낼 때마다 새로 연결�
 | `WLM_PG_SHM_SIZE` | 512m | 1g | 병렬 조회용 공유 메모리 (Docker 기본 64MB 는 부족) |
 | `WLM_DB_MEM_LIMIT` | 1536m | 3g | db 컨테이너 상한. 넘으면 페이지 캐시부터 비움 |
 | `WLM_API_MEM_LIMIT` | 768m | 1g | api 컨테이너 상한. 넘으면 api 만 재시작(에이전트가 재전송하므로 유실 없음) |
+| `WLM_COLLECTOR_MEM_LIMIT` | 256m | 256m | syslog 수신기 상한. api 가 멈춘 동안 6만 건을 받았을 때 40MB 사용(2026-12-22 개발 PC) — 못 보낸 것은 디스크(`collector-buffer`, 최대 1GB)에 |
 | `MALLOC_ARENA_MAX` | 2 | 2 | 고정. Python(glibc) 이 해제한 메모리를 OS 에 돌려주게 함 |
 | `random_page_cost` / `jit` | 1.1 / off | 같음 | SSD 기준, 짧은 조회 위주 |
 

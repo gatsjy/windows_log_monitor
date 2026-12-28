@@ -48,6 +48,8 @@ def _me(user: User) -> dict:
         # 비밀번호까지만 맞았다 — 화면이 인증 코드 입력으로 (B-74)
         "mfa_pending": not user.mfa_ok,
         "mfa_setup_required": user.mfa_ok and user.needs_mfa_setup,
+        # 버전은 로그인한 사람에게만 (로그인 전에는 알려진 취약점에 맞는 서버인지 가려 주는 정보다)
+        "server": {"version": __version__, "api_docs": settings.api_docs},
     }
 
 
@@ -57,8 +59,8 @@ def _set_cookie(request: Request, response: Response, token: str) -> None:
 
 @router.get("/api/auth/info")
 async def login_info():
-    """로그인 전에도 볼 수 있는 정보 (안내문, 버전)."""
-    return {"notice": settings.login_notice, "version": __version__}
+    """로그인 전에도 볼 수 있는 정보 (안내문만 — 버전은 로그인 뒤 /api/auth/me 의 server)."""
+    return {"notice": settings.login_notice}
 
 
 @router.post("/api/auth/login")

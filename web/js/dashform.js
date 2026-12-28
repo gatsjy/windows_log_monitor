@@ -30,7 +30,7 @@ export const TOP_FIELDS = [['host', 'PC'], ['user', '사용자'], ['account', '�
   ['channel', '채널'], ['provider', '공급자'], ['category', '분류'], ['source', '소스'], ['level', '수준']];
 export const COLORS = [['var(--critical)', '심각(빨강)'], ['var(--serious)', '오류'], ['var(--warning)', '경고(주황)'], ['var(--accent)', '강조(파랑)']];
 
-// ---- 서버와 같은 규칙 (routers/dashboards.py — NUMBER_RANGES·REFRESH_MAX·RELATIVE_RE·UNIT_SEC·RELATIVE_MAX_SEC·MAX_TITLE)
+// ---- 서버와 같은 규칙 (routers/dashboards.py — NUMBER_RANGES·REFRESH_MAX·RELATIVE_RE·UNIT_SEC·RELATIVE_MAX_SEC·COLOR_RE·MAX_TITLE)
 export const NUMBER_RANGES = { w: [1, 12], limit: [1, 1000], buckets: [4, 400], height: [60, 2000] };
 export const REFRESH_MAX = 86_400;
 // 상대 기간: 검색(filters.parse_duration)과 화면(livefilter.sinceDate)이 둘 다 읽는 꼴 — 단위 s·m·h·d·w, 0 보다 크고 9999일 이하.
@@ -44,6 +44,8 @@ export function isRelative(value) {
   const sec = Number(m[1]) * UNIT_SEC[m[2]];
   return sec > 0 && sec <= RELATIVE_MAX_SEC;
 }
+// 색은 화면의 SVG 속성·CSS 에 들어가는 값이라 CSS 변수나 #16진수만 (서버는 fullmatch)
+const COLOR_RE = /^(?:var\(--[A-Za-z0-9_-]+\)|#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$/;
 export const MAX_TITLE = 200;
 const VAR_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
 const isInt = (v) => Number.isInteger(v);
@@ -141,6 +143,9 @@ export function validateDashboard(doc) {
     }
     if ('since' in w && !isRelative(w.since)) {
       out.push({ path: `${where}.since`, message: '상대 기간이어야 합니다 (예: 7d, 2w — 9999일 이내)' });
+    }
+    if ('color' in w && !(typeof w.color === 'string' && COLOR_RE.test(w.color))) {
+      out.push({ path: `${where}.color`, message: 'var(--이름) 또는 #16진수여야 합니다 (예: var(--critical), #d64545)' });
     }
     const text = w.query?.query;
     if (text !== undefined && text !== null) {

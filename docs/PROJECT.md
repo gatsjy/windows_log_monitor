@@ -1,6 +1,6 @@
 # Log Monitor 프로젝트 명세
 
-> 최종 갱신: 2026-12-08 · 버전 0.9.1 (… + 검색 문장, HTTPS·에이전트 TLS, 알림 처리·무음·상관 알림, 관리자 2단계 인증, 보관 등급·위·변조 증명)
+> 최종 갱신: 2026-12-28 · 버전 0.9.2 (… + 검색 문장, HTTPS·에이전트 TLS, 알림 처리·무음·상관 알림, 관리자 2단계 인증, 보관 등급·위·변조 증명)
 > 앞으로 개발할 내용은 [BACKLOG.md](BACKLOG.md), 다른 모니터링 시스템과의 비교·벤치마킹은 [COMPARISON.md](COMPARISON.md) 에 있습니다.
 > 이 문서는 사람과 AI 에이전트가 함께 보는 **단일 기준 문서**입니다. 구현이 바뀌면 같은 변경에서 이 문서도 고칩니다.
 
@@ -42,11 +42,14 @@
 | `db` | postgres:17-alpine | (개발) 127.0.0.1:15432 | 볼륨 `pgdata` |
 | `api` | server/Dockerfile | 8080 → 8000, **6976 → 8001**, **6977 → 8002** | 8000: UI + API(`WLM_TLS=on` 이면 https 만), 8001: **에이전트 수집 전용** 평문, 8002: 수집 전용 TLS, 8003: 수집기 전용 내부(게시 안 함) — 수집 리스너는 `/api/ingest`·`/healthz` 만. 한 프로세스(`app/serve.py`). 비 root(uid 10001). TLS 는 api 가 직접(ADR-036) |
 | `backup` | postgres:17-alpine | – | 매일 DB 백업·주 1회 복구 시험(`deploy/backup/backup.sh`, ADR-031, §13). `WLM_REPLICA=on` 이면 외부 저장소 복제(ADR-047) |
-| `collector` | fluent/fluent-bit:4.0 | 514/udp·tcp, 1514/tcp | `--profile syslog` 일 때만 |
+| `collector` | fluent/fluent-bit:5.2.2 | 514/udp·tcp, 1514/tcp | `--profile syslog` 일 때만 |
 | `mailpit` | axllent/mailpit | (개발) 127.0.0.1:8025 | **개발 전용.** 알림 메일을 실제로 보내지 않고 받아서 웹으로 보여줌 |
 
 - `docker-compose.override.yml` 은 개발용입니다. 코드 마운트, 코드 변경 시 재시작(`watchfiles`), DB 포트 노출을 담당합니다.
 - 운영에서는 `-f docker-compose.yml` 만 씁니다.
+- 설치 스크립트는 기동 순서를 DB → 권한 나누기(`deploy/db/harden.sh`) → api·backup → syslog 수신기로 합니다. 수신기를 마지막에 바꾸는 것은 api 가 멈춘 동안 모은 syslog 를 버리지 않기 위해서입니다.
+- **DB 역할 (ADR-075):** 앱·백업은 `POSTGRES_USER`(기본 `wlm`, 일반 역할 — DB 와 테이블의 소유자, CREATEDB), 관리 작업은 `<이름>_dba`(슈퍼유저, 비밀번호 없음 — db 컨테이너 안의 소켓으로만). postgres 이미지는 처음 계정을 슈퍼유저로 만들므로 `deploy/db/harden.sh` 가 기동 뒤에 나눕니다. install.sh 를 쓰지 않고 띄운 서버는 손으로 한 번 돌립니다(AIRGAP §12 'DB 계정 권한'). 개발 서버는 그대로 두어도 됩니다.
+- **컨테이너 권한:** 네 서비스 모두 `cap_drop: ALL`·`no-new-privileges`·읽기 전용 루트·`pids_limit`. 새로 쓰는 경로가 필요하면 `volumes` 나 `tmpfs` 에 더합니다. 개발용 override 는 api 의 읽기 전용만 풉니다.
 
 ## 3. 데이터 흐름과 형식
 
@@ -260,8 +263,8 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
 | `POST /api/alerts/{id}/notes` | `{text}` 메모 (볼 수 있으면 누구나, 고칠 수 없음) |
 | `GET /api/alerts/silences?since=` | 무음 목록 (적용 중·예정 + 기간 안에 끝난 것, 보내지 않은 알림 수) |
 | `POST /api/alerts/silences` · `DELETE /api/alerts/silences/{id}` | 무음 걸기(`{rule?, group_key?, starts_at?, ends_at? 또는 duration_sec, reason}`, 끝 시각은 지금부터 30일 안) · 일찍 해제 — `alerts.handle` |
-| `GET /api/alerts/config` | 엔진 상태, 규칙(최근 발생 포함), 알림 대상(비밀값 제외), 원본 YAML |
-| `PUT /api/alerts/config` | 본문 = YAML. 검증 실패 시 422 + 오류 내용, 파일은 그대로 (저장은 audit_log 기록) |
+| `GET /api/alerts/config` | 엔진 상태, 규칙(최근 발생 포함), 알림 대상(비밀값 제외 — 받는 곳의 주소·계정과 오류 문구는 `settings.manage`·`alerts.manage` 권한이 있을 때만, 없으면 메일은 '수신자 N명'), 원본 YAML(관리 권한) |
+| `PUT /api/alerts/config` | 본문 = YAML. 검증 실패 시 422 + 오류 내용, 파일은 그대로 (저장은 audit_log 기록). 규칙이 있는데 0개가 되는 저장은 `?confirm_empty=1` 이 없으면 422(`X-WLM-Reason: confirm_empty`) |
 | `POST /api/alerts/test/{notifier}` | 알림 대상 연결 테스트 (audit_log 기록) |
 | `POST /api/settings/webhook-preview` | `{format, severity?}` 웹훅 형식별 예시 본문·헤더 (보내지 않음) — `settings.manage` |
 | `GET /api/compliance/isms?since=&until=` | 심사 대응 (B-73): 규칙 태그 `ISMS x.y.z` 항목마다 규칙(켜짐·관찰·데이터 없음)·기간 안 알림·해결·미해결·해결 시간 중앙값(사람)·정탐/오탐. 알림은 발생 때의 태그로 셈. 기간 400일까지 — `reports.view`, 조회 범위 없는 사용자만 |
@@ -279,11 +282,12 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
 | `GET /api/agents/package?os=&server=&port=&iis=&mssql=&name=` | 에이전트 설치 묶음 zip (설정·API 키·Fluent Bit 포함, TLS 면 `ca.crt`·인증서 이름 `name`·CA 지문, 포트 6977 — 확인할 수 없는 CA·만료·없는 이름은 409/422) — `agents.deploy`, 감사로그 |
 | `GET /api/agents/package/info` | 내려받기 창 정보 (기본 서버 주소·포트, 들어갈 설치 파일, `tls`: 인증서 이름·만료 D-n·CA 지문·문제) |
 | `GET/POST /api/user-groups`, `PUT/DELETE /api/user-groups/{id}` | 사용자 그룹 (관리자) |
-| `GET /api/meta`, `GET /healthz` | 메타 정보(소스·분류 목록 등), 상태 확인 |
+| `GET /api/meta`, `GET /healthz` | 메타 정보(버전·소스·분류 목록 등, 로그인 필요), 상태 확인(로그인 없음, `status` 만 — 버전은 알리지 않음) |
 
 - **시간 상한:** 위 조회(GET `/api/events`·`/api/stats/*`·`/api/agents`·`/api/fields` 등)와 규칙 미리보기는 쿼리 하나가 `WLM_SEARCH_TIMEOUT_SEC`(기본 30초)를 넘으면 멈추고 **503** + 그 화면에서 할 수 있는 방법을 돌려줍니다. 한꺼번에 6개 연결까지만 쓰고(나머지는 수집·알림 몫), 자리를 못 얻어도 같은 시간 뒤 503 입니다. 쓰기(PC 삭제)·알림 엔진·점검 보고서·수집에는 상한이 없습니다(ADR-035). 끝나지 않은 검색도 접속기록에 `timeout_sec` 과 함께 남습니다.
+- **본문 크기 상한:** `main.BodyLimit` 이 로그인 확인보다 먼저 봅니다 — 기본 1MB, `/api/auth/*` 64KB, `PUT /api/agents/assets`·`PUT /api/alerts/config` 8MB, 넘으면 413. `/api/ingest` 는 키를 확인한 뒤 자기 상한(`WLM_MAX_BODY_MB`, 한 요청 10만 레코드)을 씁니다.
 
-OpenAPI 문서는 `http://<서버>:8080/docs` 에 있습니다.
+OpenAPI 문서는 `WLM_API_DOCS` 를 켠 서버에서만 `http://<서버>:8080/docs` 에 있습니다. 화면의 'API 문서' 링크도 그때만 보입니다(`GET /api/auth/me` 의 `server.api_docs`).
 
 ### 4.1 검색 문장 (`query`, BACKLOG B-01, ADR-033)
 
@@ -375,6 +379,7 @@ event_id:4625 ip:10.0.0.5 -user:svc_backup level:오류,심각 "잘못된 암호
 | `alerts` | `limit` | 최근 알림 목록 (누르면 알림 상세) |
 
 모든 위젯이 받는 공통 옵션은 `title`, `w`(1~12칸), `query`(필터 객체), `since`(위젯별 기간)입니다.
+`color` 는 CSS 변수 `var(--이름)`(예: `var(--critical)`)이나 `#16진수`(3·4·6·8자리)만 받습니다. 다른 값은 저장할 때 422 와 함께 어느 위젯인지 알려 줍니다. 이 검사 전에 저장한 파일의 다른 색은 그대로 열리고, 그 대시보드를 저장하거나 위젯을 더할 때 고쳐야 합니다.
 `query` 안에 `"query": "event_id:4625 -user:svc_backup"` 로 검색 문장(§4.1)을 쓸 수 있고 다른 조건과 AND 입니다. 저장할 때 문장을 확인합니다(틀리면 422 + 위치).
 
 **검색에서 추가 (B-07 1단계):** 이벤트 검색의 [대시보드에 추가](목록 → 시간대별 막대·최근 로그 표·건수, 필드 탭 카드의 ＋대시보드 → 상위 값)가 지금 검색 문장으로 위젯을 만들어
@@ -819,10 +824,10 @@ escalations:
 | 계정 | 개인 계정(아이디 소문자). 역할: **관리자**(모든 작업) / **조회자**(보기 + 속한 사용자 그룹의 권한) | – |
 | 사용자 그룹 | DB팀·보안팀처럼 묶어 **기능 권한**과 **볼 수 있는 범위**를 준다 (§7.1) | – |
 | 비밀번호 저장 | scrypt(N=2^17, r=8, p=1, 솔트 16바이트) — 표준 라이브러리 | `WLM_PASSWORD_HASH_N` |
-| 비밀번호 정책 | 3종 이상 8자 / 2종 이상 10자, 아이디 포함·같은 문자 4연속 금지 | – |
+| 비밀번호 정책 | 3종 이상 8자 / 2종 이상 10자, 아이디 포함·같은 문자 4연속 금지, 흔한 낱말에 숫자·기호만 붙인 것(`password1!`, `qwer1234!`, `1q2w3e4r!` 등)·이어지는 숫자 금지 — 이미 쓰는 비밀번호는 다음 변경 때부터 적용 | – |
 | 임시 비밀번호 | 계정 생성·초기화 시 발급, 첫 로그인 때 변경 강제. 화면에 한 번만 표시 | – |
 | 변경 주기 | 지나면 로그인 후 변경 강제 | `WLM_PASSWORD_MAX_AGE_DAYS`(90, 0=끔) |
-| 계정 잠금 | 연속 실패 시 잠금(인증 코드 실패도 셈), 관리자 '잠금 해제' 또는 시간 경과 | `WLM_LOGIN_MAX_FAILURES`(5), `WLM_LOGIN_LOCKOUT_MIN`(10) |
+| 계정 잠금 | 연속 실패 시 잠금(인증 코드 실패, 비밀번호 변경 화면에서 현재 비밀번호를 틀린 것도 셈 — 그 화면에서 잠기면 열린 세션도 모두 끊는다), 관리자 '잠금 해제' 또는 시간 경과 | `WLM_LOGIN_MAX_FAILURES`(5), `WLM_LOGIN_LOCKOUT_MIN`(10) |
 | 장기 미사용 (B-72 1단계) | 마지막 로그인(없으면 만든 날, 다시 켰으면 그날)부터 이 일수가 지나면 매일 정리 때 계정을 끔(세션 종료, '장기 미사용으로 꺼짐'). 마지막 관리자는 남기고 운영 준비도에 알림. 끄면 다른 관리자에게 관리 작업 알림, 감사로그 `user.dormant_lock`. 관리자가 다시 켜면 그때부터 다시 셈 | `WLM_DORMANT_DAYS`(90, 0=끔) |
 | 권한 검토 (B-72 2단계, ADR-058) | 사용자 > 권한 검토: 시작하면 그때의 계정·역할·그룹·권한·조회 범위·마지막 사용·2단계 인증을 스냅샷으로 남기고, 켜진 계정마다 **유지·회수·조정**(회수·조정은 사유 필수)을 정한 뒤 점검자 서명 → **다른 관리자**가 승인(또는 사유를 적어 반려 — 다시 고침). 결정·서명·승인·반려는 고칠 수 없는 기록(`access_review_entries`, 트리거)과 감사로그 `access_review.*`. 회수는 결정만 — 승인한 검토에서 회수인데 켜진 계정, 주기를 넘긴 검토는 운영 준비도·점검 보고서 '점검 필요'. 결과 CSV 는 사유 필수(개인정보 내려받기에 포함) | `WLM_ACCESS_REVIEW_DAYS`(92, 0=알리지 않음) |
 | 2단계 인증 (B-74, ADR-049) | 인증 앱 6자리(TOTP, RFC 6238). 비밀번호 다음 코드(복구 코드도 됨), 같은 코드 두 번 불가. 필수면 첫 로그인 때 등록(키 직접 입력), 복구 코드 10개는 한 번만 표시. 휴대폰을 바꾸면 메뉴 '2단계 인증 > 휴대폰 바꾸기'(지금 코드나 복구 코드로). 분실 = 사용자 화면 '2단계 초기화' 또는 `python -m app.cli reset-mfa`. 코드 실패는 시도를 먼저 세는 같은 잠금(동시 요청도 기준 수까지만) | `WLM_MFA_REQUIRED`(privileged = 관리자·관리 권한 그룹 / all / off) |
@@ -837,11 +842,12 @@ escalations:
   - 브라우저가 모든 요청에 `X-WLM-Idle-Sec`(마지막 키보드·마우스 조작 후 경과 초)을 붙입니다.
   - 서버는 이 값이 작을 때만 세션 활동 시각을 갱신합니다. 그래서 대시보드를 켜 두기만 하면 30분 뒤 로그아웃됩니다(ISMS 세션 타임아웃).
   - 상황판처럼 계속 켜 둘 화면이 필요하면 `WLM_SESSION_IDLE_MIN` 을 정책에 맞게 늘립니다.
-- **실시간 스트림(SSE):** 열려 있는 동안에도 30초마다 세션을 확인하고, 로그아웃·만료되면 끊습니다.
+- **실시간 스트림(SSE):** 열려 있는 동안에도 30초마다 세션을 확인하고, 로그아웃·만료되면 끊습니다. 역할이나 조회 범위가 바뀌었으면 끊어 새 범위로 다시 연결하게 합니다(45초 안).
 - **로그인 실패 문구:** 아이디가 없을 때와 비밀번호가 틀릴 때 같은 문구를 씁니다(계정 존재 여부 노출 방지). 잠금 안내만 따로 표시합니다.
-- **IP 단위 제한:** 10분 동안 30회 실패하면 그 IP의 로그인 시도를 막습니다(메모리 기반, 재시작 시 초기화).
+- **IP 단위 제한:** 10분 동안 30회 실패하면 그 IP의 로그인·인증 코드·비밀번호 변경 시도를 막습니다(메모리 기반, 재시작 시 초기화). 확인하기 전에 먼저 세고 성공하면 되돌리므로, 한 주소(NAT) 뒤의 여러 사람이 정상 로그인만으로 막히지 않습니다. 막힌 뒤의 거절은 감사로그에 1분에 한 줄로 묶어 횟수(`count`)와 함께 남깁니다.
+- **비밀번호 해시 상한:** scrypt 한 번이 메모리 128MiB를 쓰므로 전용 스레드 둘로만 돌립니다(최대 256MiB). 해시를 기다리는 요청이 50개를 넘으면 429("요청이 몰렸습니다")로 답하고, 계정·IP의 실패로 세지 않습니다.
 - **권한:**
-  - 공개: `/api/ingest`(API 키), `/api/auth/login`, `/api/auth/info`, `/healthz`
+  - 공개: `/api/ingest`(API 키), `/api/auth/login`, `/api/auth/info`, `/healthz`. `/api/auth/info` 는 로그인 안내문만 돌려줍니다 — 서버 버전과 API 문서 사용 여부는 로그인한 뒤 `GET /api/auth/me` 의 `server` 에 있습니다.
   - 그 외 `/api/*` 는 로그인 필수
   - 로그인한 사용자 누구나: 볼 수 있는 알림의 확인·메모
   - 관리자 또는 해당 권한 그룹: 알림 규칙 관리(`alerts.manage`), 알림 처리(`alerts.handle`: 해결·다시 열기·무음), 대시보드 편집(`dashboards.edit`), 환경설정(`settings.manage`), 감사로그(`audit.view`), 점검 보고서(`reports.view`, 조회 범위 없는 사용자만), 에이전트 설치 묶음(`agents.deploy`)
@@ -894,11 +900,11 @@ docker compose exec api python -m app.cli verify-chain                 # 감사�
 
 - **드라이버:** python-oracledb thin 모드 — Oracle Instant Client 설치가 필요 없습니다.
 - **접속 방식 4가지 (`app/oracle.py`):**
-  1. **TNS 이름:** `config/oracle/tnsnames.ora` 의 별칭. 파일 내용은 같은 화면에서 붙여 넣고 저장합니다.
+  1. **TNS 이름:** `config/oracle/tnsnames.ora` 의 별칭. 파일 내용은 같은 화면에서 붙여 넣고 저장합니다. 연동이 쓰는 별칭이 다른 곳을 가리키게 되는 저장은 422(`X-WLM-Reason: drop_passwords`)이고, 화면에서 확인하면(`drop_passwords: true`) 그 연동의 저장된 비밀번호를 지우고 저장합니다. 비밀번호를 다시 넣을 때까지 그 연동으로는 알림이 가지 않습니다.
   2. **호스트 + 포트 + SID**
   3. **호스트 + 포트 + 서비스 이름**
   4. **접속 문자열:** Easy Connect(`host:1521/service`) 또는 `(DESCRIPTION=...)`
-- **연결 시험:** 저장 전에 입력값으로 접속해 DB 이름·서비스·스키마·버전을 보여 줍니다.
+- **연결 시험:** 저장 전에 입력값으로 접속해 DB 이름·서비스·스키마·버전을 보여 줍니다. 비밀번호를 비워 두면 저장된 비밀번호를 쓰되, 접속 정보가 저장된 것과 같을 때만입니다.
 - **알림 SQL:** 알림이 생기면 실행할 한 문장입니다(기본: `LOGMON_ALERTS` INSERT, DDL 은 `docs/oracle_alerts.sql`).
   - 바인드: `:alert_id :rule_name :severity :host :event_count :window_sec :first_event_at :last_event_at :fired_at :title :message :link :detail_json :dedup_key :event_action :escalation`
   - `:event_action` 을 쓴 SQL 에만 해소 통지(`resolve`)를 보냅니다(B-35 2단계) — 기본 INSERT 에 그대로 보내면 같은 ALERT_ID 가 아래 중복 처리로 '성공'이 되어 해소가 남지 않습니다.
@@ -924,6 +930,7 @@ docker compose exec api python -m app.cli verify-chain                 # 감사�
   - 키: `WLM_SECRET_KEY` 의 SHA-256
 - API·화면은 비밀값을 절대 돌려주지 않습니다(`has_secret` 만).
   - 입력란을 비우고 저장하면 기존 값을 유지합니다.
+  - **보내는 곳을 바꾸면 비밀값을 다시 입력합니다 (ADR-076).** 메일 서버의 호스트·포트·계정이 바뀌거나 보안 연결을 끌 때, 웹훅 주소의 서버(방식·호스트·포트)가 바뀌는데 추가 헤더가 저장돼 있을 때, Oracle 의 접속 방식·주소·계정이 바뀔 때입니다. 비워 둔 채 저장하면 422 입니다. 같은 서버의 다른 경로, 이름·수준·SQL 변경은 다시 입력하지 않습니다.
   - 웹훅 대상은 `https://호스트/…` 까지만 표시합니다(경로의 토큰 보호).
 - **`WLM_SECRET_KEY` 를 잃어버리면** 저장된 비밀값을 복호화할 수 없습니다. 화면에서 다시 입력해야 합니다.
   - `.env` 를 백업 대상에 포함하고, 키는 DB 백업과 따로 보관합니다(ISMS 2.7.2 암호키 관리).
@@ -1067,6 +1074,8 @@ HTTPS·에이전트 TLS (ADR-036, AIRGAP.md §7.5):
   - 인증서 만료 30일 전부터 서버 로그에 매일 경고. 인증서 파일 교체는 `restart api`, `.env` 변경은 `up -d api`.
   - 리버스 프록시를 앞에 두면 `WLM_TRUSTED_PROXIES` 에 그 IP 만 — X-Forwarded-For/Proto 를 믿는 범위 (`*`·/0 은 기동 거부). 절차: [AIRGAP.md](AIRGAP.md) §7.5
 - **에이전트 배포:** 화면 '수집 PC > 에이전트 설치' 에서 서버 주소·포트·API 키·Fluent Bit 이 들어간 설치 묶음(zip)을 받아 배포합니다(`routers/agentpkg.py`). PC 가 폐쇄망이어도 됩니다.
+  - Windows: `install.cmd` 를 두 번 누르면 관리자 권한을 묻고 설치(여러 대는 `install.cmd /quiet`). 지우기는 **설정 > 앱** 의 'knuh 윈도우 모니터링' 또는 `uninstall.cmd [/quiet] [/keepdata]` — 여러 대는 묶음의 `uninstall.cmd`·`uninstall.ps1` 두 파일만 공유 폴더에 두고 GPO·SCCM 으로(ADR-074, [agent/windows/README.md](../agent/windows/README.md)).
+  - Linux: `sudo bash ./install-configured.sh`(Fluent Bit 이 없으면 묶음의 `packages/` 에서 서버에 맞는 패키지를 골라 설치), 지우기는 `sudo /etc/wlm-agent/uninstall.sh [--yes] [--keep-data]`([agent/linux/README.md](../agent/linux/README.md)).
 - **폐쇄망 배포·업그레이드·되돌리기:** [AIRGAP.md](AIRGAP.md) (`deploy/airgap/make-bundle.sh` → 반입 → `deploy/airgap/install.sh`)
   - 이미지 태그는 `WLM_API_IMAGE`(.env, 기본 `log-monitor-api:latest`)로 고정합니다. 개발은 `log-monitor-api:dev`.
 
