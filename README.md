@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/version-0.9.2-2a78d6" alt="version 0.9.2">
+  <img src="https://img.shields.io/badge/version-0.9.3-2a78d6" alt="version 0.9.3">
   <img src="https://img.shields.io/badge/PostgreSQL-17-336791" alt="PostgreSQL 17">
   <img src="https://img.shields.io/badge/Fluent%20Bit-4.0-49bda5" alt="Fluent Bit 4.0">
   <img src="https://img.shields.io/badge/UI-no%20build-lightgrey" alt="no build UI">
@@ -41,7 +41,7 @@
 - **로그 로테이션:** DB(90일, 빠른 검색) → 압축 보관 파일(SHA-256 무결성) → 365일 후 삭제. 필요하면 복원합니다.
 - **폐쇄망 배포:** 인터넷 PC에서 반입 묶음을 만들고, 서버에서 스크립트 하나로 설치·업그레이드합니다.
   - 에이전트를 설치할 PC 도 폐쇄망이면, 서버 화면에서 **설정이 채워진 에이전트 설치 묶음(zip)** 을 받아 `install.cmd` 하나로 설치합니다.
-- **포트 분리:** 에이전트는 수집 전용 포트 **6977**(TLS, 평문 6976 은 전환용), 사람은 화면 포트 8080 — 방화벽 정책을 나눌 수 있습니다.
+- **포트 분리:** 에이전트는 수집 전용 포트 **6976**(TLS 로 운영하면 6977), 사람은 화면 포트 8080 — 방화벽 정책을 나눌 수 있습니다.
 - **전송 구간 암호화:** api 가 직접 TLS(1.2+). 에이전트는 서버 인증서를 CA·이름으로 확인하고, 수집 PC 화면에서 PC 별로 TLS·평문을 봅니다.
 - **100% 오픈소스, 단순한 구성:** 컨테이너 4개(PostgreSQL, API, DB 백업, syslog 수신기). UI 는 빌드 도구 없는 순수 JS 입니다.
 
@@ -61,7 +61,7 @@
 
 ```
 [Windows PC·서버]  Fluent Bit ─┐  이벤트 로그 + (선택) IIS 접속 로그, SQL Server ERRORLOG
-[Linux 서버]       Fluent Bit ─┼─ HTTPS :6977 (수집 전용) ─▶ [api: FastAPI] ─▶ [PostgreSQL 17]
+[Linux 서버]       Fluent Bit ─┼─ :6976·TLS 6977 (수집) ──▶ [api: FastAPI] ─▶ [PostgreSQL 17]
 [네트워크 장비] syslog ─▶ [collector: Fluent Bit] ─┘                │   월별 파티션, 원본 JSONB
                                            웹 UI · 실시간(SSE) · 알림 엔진 → 메일 / 웹훅 / Oracle
 ```
@@ -126,7 +126,7 @@ docker compose -f docker-compose.yml --profile syslog up -d --build    # syslog 
 ```bash
 ./deploy/airgap/make-bundle.sh            # 인터넷 PC: x86 서버용 반입 묶음 (Apple Silicon 에서도 amd64 로 빌드)
 # → 백신 검사·반입 승인 → 서버에서 (.tar.gz 하나만):
-sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --syslog   # https 면 자체 CA 로 TLS 설치
+sudo ./deploy/airgap/install.sh --syslog      # http://<서버 IP>:8080 으로 뜸. HTTPS 로 설치하려면 --public-url https://<서버 이름>:8080
 ```
 
 - 서버에서는 비밀값을 무작위로 만들고 인터넷 없이 기동합니다. Docker 가 없으면 `--install-docker` 로 묶음의 Docker 를 함께 설치합니다(Rocky Linux 9 는 [docs/AIRGAP.md](docs/AIRGAP.md) §7.7).

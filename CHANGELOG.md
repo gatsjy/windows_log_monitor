@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-28
+
+### 변경
+- **주소를 묻지 않고 8080 으로 설치:** `install.sh` 의 `--public-url` 이 필수가 아닙니다. 없으면 이 서버의 IP 를 찾아 `http://<서버 IP>:8080` 으로 적습니다(알림 메일의 링크·에이전트 설치 묶음의 서버 주소). `logmon.corp.local:8080` 처럼 `http://` 를 빼고 줘도 됩니다 — 예전에는 메일 링크가 열리지 않고 에이전트 서버 주소가 비었습니다. HTTPS 는 `--public-url https://…` 로 줄 때만 켜집니다. `preflight.sh` 도 같은 주소를 미리 보여 주고, 주소 옵션이 없으면 6977 대신 6976 을 봅니다.
+
 ### 추가
 - **설치된 서버의 DB 를 다른 디스크로 옮기는 스크립트 (`deploy/airgap/move-pgdata.sh`, ADR-070):** `--to /data/pgdata` 하나로 백업·복사·비교·연결·기동까지 합니다. 도중에 실패하거나 끊기면 예전 위치로 돌아오고, 서버가 꺼졌으면 다시 실행해 이어서 합니다. 옛 데이터는 지우지 않고 이름만 바꿔 둡니다. 설치 안내(AIRGAP.md §7.6)에 있던 손 명령은 `--pgdata` 로 설치한 서버에서 빈 폴더를 복사해, 옮긴 뒤 빈 DB 로 뜰 수 있었습니다(원래 데이터는 옛 폴더에 남음).
 
@@ -347,6 +352,7 @@ Phase 1(수집·저장·화면)과 Phase 2(알림·인증·환경설정·로그 
 - 로그 로테이션: DB(90일) → 압축 보관 파일(SHA-256) → 삭제(365일), 복원·무결성 확인.
 - 성능: 500만 건 벤치마크(`tools/bench`), PostgreSQL 설정 튜닝.
 
+[0.9.3]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.3
 [0.9.2]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.2
 [0.9.1]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.1
 [0.9.0]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.0
