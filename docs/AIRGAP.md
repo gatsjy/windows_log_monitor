@@ -83,7 +83,7 @@
 
 - **주의 (Apple Silicon Mac):** 그냥 `docker build` 하면 arm64 이미지가 되어 x86 서버에서 뜨지 않습니다. 스크립트는 기본으로 `linux/amd64` 로 빌드·다운로드합니다.
 - 에이전트 설치 파일을 함께 넣으려면, 실행 전에 `deploy/airgap/agent-installers/` 에 넣어 둡니다(§5).
-- Fluent Bit Windows 설치 파일(서버 수신기와 같은 4.0.14, `FLUENTBIT_VERSION` 로 변경)을 자동으로 받아 해시를 확인하고 묶음에 넣습니다.
+- 에이전트용 Fluent Bit Windows 설치 파일(4.0.14, `FLUENTBIT_VERSION` 로 변경)을 자동으로 받아 해시를 확인하고 묶음에 넣습니다.
   - 해시는 저장소에 고정한 `deploy/airgap/agent-installers/<zip>.sha256` 으로 확인합니다. 버전을 올리면 새 `.sha256` 을 확인해 커밋합니다(CI 윈도 작업도 같은 파일을 씁니다).
   - 이 파일이 서버 화면의 '에이전트 설치 묶음' zip 에 그대로 들어가므로, 폐쇄망 PC 에 따로 반입할 것이 없습니다.
   - 인터넷이 안 되는 빌드 PC 라면 `--no-agent-download` 로 끄고 `deploy/airgap/agent-installers/` 에 직접 넣습니다.
@@ -95,7 +95,7 @@
 ```
 log-monitor-0.9.1-amd64.tar.gz          반입 파일
 log-monitor-0.9.1-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
-  └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:4.0)
+  └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:5.2.2 — syslog 수신기)
           images/IMAGES.txt            이미지 ID·판 번호(PostgreSQL·Fluent Bit·Python)·받은 원본의 다이제스트
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
           images/OS-PACKAGES.txt       API 이미지 안의 Debian 패키지 버전 (보안 수정 증적)
@@ -207,7 +207,7 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 | Windows PC·서버 | **할 일 없음.** `make-bundle.sh` 가 Fluent Bit Windows zip(4.0.14)을 받아 해시를 확인하고 묶음에 넣습니다 |
 | Linux 서버 | 배포판별 `fluent-bit` 패키지(`.rpm`/`.deb`)를 packages.fluentbit.io 에서 받아 `deploy/airgap/agent-installers/` 에 넣고 `make-bundle.sh` 실행 |
 
-- 서버 수신기와 같은 **4.0 계열**을 씁니다(개발·검증 기준 4.0.14).
+- 에이전트는 **4.0 계열**을 씁니다(개발·검증 기준 4.0.14). 서버의 syslog 수신기는 5.2 로 따로 갑니다(ADR-078).
 - Linux 패키지는 운영하는 배포판·아키텍처마다 하나씩 넣습니다. 설치 스크립트가 서버의 패키지 관리자(rpm·deb)와 아키텍처(`*.x86_64.rpm`·`*_amd64.deb`)로 고릅니다.
   받은 파일 이름에 배포판이 없으면(배포판마다 같은 이름일 수 있음) 같은 종류·아키텍처를 여럿 넣을 때 이름에 배포판 표시를 넣습니다 —
   `fluent-bit-4.0.14-1.el9.x86_64.rpm`, `fluent-bit_4.0.14_bookworm_amd64.deb`. 표시가 없으면 설치가 하나로 가르지 못하고 멈춥니다.
@@ -312,6 +312,7 @@ sudo ufw allow 6977/tcp && sudo ufw allow 8080/tcp && sudo ufw allow 514 && sudo
 
 **firewalld·ufw 규칙은 Docker 가 게시한 포트를 막지 못합니다.** Docker 는 들어온 연결을 방화벽의 입력(INPUT) 규칙보다 먼저 컨테이너로 돌립니다. 'firewalld 에 관리 대역만 적었으니 막혔다'고 보면 안 됩니다.
 출발지 대역은 네트워크 방화벽이나, 서버 안에서는 아래처럼 Docker 가 비워 두는 DOCKER-USER 체인에 적습니다.
+syslog 포트(514·1514)는 계정 없이 누구나 보낼 수 있으니 장비 대역만 받게 합니다. TCP 로 보내는 장비가 포트마다 500대를 넘으면 `collector/collector.yaml` 의 `net.max_connections` 를 장비 수의 두 배로, `docker-compose.yml` 의 수신기 `nofile` 도 그보다 크게 올립니다(업그레이드하면 두 파일은 묶음의 것으로 바뀝니다).
 
 `/usr/local/sbin/wlm-docker-user.sh` 를 만들고(맨 위 네 값은 그 서버에 맞게) `sudo chmod 755 /usr/local/sbin/wlm-docker-user.sh`:
 

@@ -42,7 +42,7 @@
 | `db` | postgres:17-alpine | (개발) 127.0.0.1:15432 | 볼륨 `pgdata` |
 | `api` | server/Dockerfile | 8080 → 8000, **6976 → 8001**, **6977 → 8002** | 8000: UI + API(`WLM_TLS=on` 이면 https 만), 8001: **에이전트 수집 전용** 평문, 8002: 수집 전용 TLS, 8003: 수집기 전용 내부(게시 안 함) — 수집 리스너는 `/api/ingest`·`/healthz` 만. 한 프로세스(`app/serve.py`). 비 root(uid 10001). TLS 는 api 가 직접(ADR-036) |
 | `backup` | postgres:17-alpine | – | 매일 DB 백업·주 1회 복구 시험(`deploy/backup/backup.sh`, ADR-031, §13). `WLM_REPLICA=on` 이면 외부 저장소 복제(ADR-047) |
-| `collector` | fluent/fluent-bit:4.0 | 514/udp·tcp, 1514/tcp | `--profile syslog` 일 때만 |
+| `collector` | fluent/fluent-bit:5.2.2 | 514/udp·tcp, 1514/tcp | `--profile syslog` 일 때만 |
 | `mailpit` | axllent/mailpit | (개발) 127.0.0.1:8025 | **개발 전용.** 알림 메일을 실제로 보내지 않고 받아서 웹으로 보여줌 |
 
 - `docker-compose.override.yml` 은 개발용입니다. 코드 마운트, 코드 변경 시 재시작(`watchfiles`), DB 포트 노출을 담당합니다.

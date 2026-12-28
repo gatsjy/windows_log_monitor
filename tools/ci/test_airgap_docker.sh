@@ -243,7 +243,7 @@ case "$1 ${2:-}" in
     img=${*: -1}
     case "$*" in
       *RepoDigests*) case "$img" in log-monitor-api*) ;; *) echo "digest $img ${img%%:*}@sha256:0123" ;; esac ;;
-      *Env*) case "$img" in postgres*) printf 'PATH=/bin\nPG_VERSION=17.12\n\n' ;; */fluent-bit*) printf 'FLUENT_BIT_VERSION=4.0.14\n\n' ;; *) printf 'PYTHON_VERSION=3.13.9\n\n' ;; esac ;;
+      *Env*) case "$img" in postgres*) printf 'PATH=/bin\nPG_VERSION=17.12\n\n' ;; */fluent-bit*) printf 'FLUENT_BIT_VERSION=5.2.2\n\n' ;; *) printf 'PYTHON_VERSION=3.13.9\n\n' ;; esac ;;
       *) echo "sha256:id" ;;
     esac; exit ;;
   "compose -f") shift 3 ;;
@@ -251,7 +251,7 @@ case "$1 ${2:-}" in
 esac
 syslog=0; if [ "$1" = --profile ]; then syslog=1; shift 2; fi
 case "$*" in
-  "config --images") printf 'postgres:17-alpine\nlog-monitor-api:latest\nfluent/fluent-bit:4.0\n' ;;
+  "config --images") printf 'postgres:17-alpine\nlog-monitor-api:latest\nfluent/fluent-bit:5.2.2\n' ;;
   config) printf 'name: log-monitor\nvolumes:\n  pgdata:\n    name: log-monitor_pgdata\n' ;;
   "ps --status running --services") echo db ;;
   ps*collector)   # $S/collector: '<상태> <ID>' — 수신기 컨테이너 (없으면 빈 파일)
@@ -489,7 +489,7 @@ for f in deploy/db/harden.sh deploy/backup/backup.sh deploy/airgap/files.sh depl
 done
 [ ! -e "$WORK/ub/.env" ] || fail "bundle must not contain .env"
 I="$WORK/ub/images/IMAGES.txt"
-for l in "postgres:17-alpine sha256:id" "PG_VERSION=17.12" "FLUENT_BIT_VERSION=4.0.14" "PYTHON_VERSION=3.13.9" "digest postgres:17-alpine postgres@sha256:0123"; do
+for l in "postgres:17-alpine sha256:id" "PG_VERSION=17.12" "FLUENT_BIT_VERSION=5.2.2" "PYTHON_VERSION=3.13.9" "digest postgres:17-alpine postgres@sha256:0123"; do
   grep -qxF -- "$l" "$I" || { cat "$I" >&2; fail "IMAGES.txt: no line '$l'"; }
 done
 grep -q '^digest python:[^ ]* python@sha256:' "$I" || { cat "$I" >&2; fail "IMAGES.txt: base image digest missing"; }

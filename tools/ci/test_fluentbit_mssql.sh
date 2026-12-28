@@ -15,7 +15,7 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 RENDERED=${1:?채운 windows.yaml 경로}
 UPDATE=${2:-}
-IMAGE=${FLUENTBIT_IMAGE:-fluent/fluent-bit:4.0}
+IMAGE=${FLUENTBIT_IMAGE:-fluent/fluent-bit:4.0}   # 에이전트의 판 — 서버의 syslog 수신기(docker-compose.yml)와 다르다
 FIX="$REPO/server/tests/fixtures/mssql"
 WORK=$(mktemp -d)
 NAME=wlm-fb-mssql-$$

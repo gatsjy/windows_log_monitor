@@ -91,7 +91,7 @@ jobs:
     name: 에이전트·수집기 설정 (Fluent Bit --dry-run, 리눅스)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # TLS 정적 검사도 여기서 한다 (--dry-run 은 없는 tls.ca_file·키 오타·verify_hostname 누락을 통과시킨다)
@@ -126,18 +126,12 @@ jobs:
         run: |
           docker run --rm -v /tmp/agent-render:/cfg:ro "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /cfg/linux.yaml --dry-run
           docker run --rm -v /tmp/agent-render:/cfg:ro "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /cfg/linux-tls.yaml --dry-run
-          docker run --rm -e WLM_INGEST_API_KEY=ci -v "$PWD/collector:/cfg:ro" "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /cfg/collector.yaml --dry-run
           docker run --rm -e SERVER_HOST=logmon.ci.internal -e SERVER_PORT=6977 -e TLS_SERVER_NAME=logmon.ci.internal -e API_KEY=ci -e PROBE_HOST=tls-probe-ci \
             -v "$PWD/tools/ci/tls-probe.yaml:/probe.yaml:ro" -v "$PWD/tools/ci/fixtures/ci-ca.crt:/tls/ca.crt:ro" \
             "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /probe.yaml --dry-run
-      # --dry-run 은 모르는 net.* 키를 통과시키고 실제로는 뜨지 않는다 → compose 와 같은 권한으로 몇 초 띄워 본다 (ADR-075)
-      - name: syslog 수신기 실제 기동
-        run: |
-          docker run -d --name collector-start --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /buffer \
-            -e WLM_INGEST_API_KEY=ci -v "$PWD/collector:/cfg:ro" "fluent/fluent-bit:4.0" /fluent-bit/bin/fluent-bit -c /cfg/collector.yaml
-          sleep 5
-          docker logs collector-start
-          test "$(docker inspect -f '{{.State.Running}}' collector-start)" = true
+      # --dry-run 은 모르는 net.* 키를 통과시키고 실제로는 뜨지 않는다 → compose 정의 그대로 띄워 보낸 줄이 한 번씩 오는지까지 (ADR-078)
+      - name: syslog 수신기 실행 시험
+        run: bash tools/ci/test_collector.sh
 
   agents-windows:
     name: 윈도 에이전트 설정 (Fluent Bit --dry-run, 윈도 빌드)
@@ -372,8 +366,8 @@ jobs:
         if: matrix.image == 'wlm-ci:runtime'
         run: docker build --pull --no-cache --target runtime -f server/Dockerfile -t wlm-ci:runtime .
       # 고칠 수 있는 '심각(CRITICAL)'은 실패, '높음(HIGH)'은 작업 요약에 기록만.
-      # TODO(cve-1): 수신기를 지원 중인 Fluent Bit(5.2 이상)으로 올리면 '높음'도 exit-code "1" 로 — 쓰지 않는 기능의 것은 .trivyignore 에
-      # CVE 번호·이유·만료일을 적어 뺀다 (지금 켜면 4.0 이미지 때문에 늘 실패해 아무도 보지 않게 된다)
+      # TODO(B-84): '높음'도 exit-code "1" 로 — 쓰지 않는 기능의 것은 .trivyignore 에 CVE 번호·이유·만료일을 적어 뺀 다음에
+      # (그냥 켜면 늘 실패해 아무도 보지 않게 된다)
       # gosu: postgres 이미지가 기동할 때 root → postgres 로 바꾸는 데만 쓴다. 걸리는 것은 그 안의 Go 표준 라이브러리(TLS·HTTP 등, 쓰지 않음)
       - name: 심각 취약점 (실패)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
@@ -404,4 +398,4 @@ jobs:
             echo '```'
             cat trivy-high.txt 2>/dev/null || echo "(점검 결과 없음 — 위 단계를 보세요)"
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

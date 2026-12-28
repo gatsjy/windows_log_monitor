@@ -7,7 +7,7 @@
 #               Apple Silicon Mac 에서 만들어도 이 값으로 빌드·다운로드한다 (그냥 빌드하면 arm64 가 되어 서버에서 안 뜬다).
 #   --out       결과 폴더 (기본 dist)
 #   --no-agent-download  Fluent Bit Windows 설치 파일을 자동으로 받지 않음 (agent-installers 에 직접 넣은 것만 사용)
-#   FLUENTBIT_VERSION=4.0.14  에이전트용 Fluent Bit 버전 (서버 수신기와 같은 4.0 계열 권장)
+#   FLUENTBIT_VERSION=4.0.14  에이전트용 Fluent Bit 버전 (서버의 syslog 수신기는 docker-compose.yml 의 이미지 — 판이 다르다, ADR-078)
 #   --no-docker          서버용 Docker Engine·Compose 오프라인 설치 파일을 넣지 않음 (서버에 Docker 가 이미 있어 묶음을 줄이려면)
 #   DOCKER_VERSION=29.9.3 COMPOSE_VERSION=5.7.2  묶음에 넣을 Docker 정적 바이너리·Compose 버전 (install.sh --install-docker 가 설치)
 #

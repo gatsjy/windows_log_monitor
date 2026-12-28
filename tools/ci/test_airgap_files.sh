@@ -115,10 +115,12 @@ if [ "$ROOT" = 1 ] && command -v setpriv >/dev/null 2>&1; then
   ! as 65534 cat "$D/archive/events_2026_11.jsonl.gz" >/dev/null 2>&1 || fail "another account must not read archive files"
   as 10001 sh -c 'cat "$1/archive/events_2026_11.jsonl.gz" >/dev/null && echo x > "$1/archive/new"' _ "$D" || fail "api (uid 10001) must read and write archive/"
   # root 가 아닌 계정이 업그레이드할 때: 남의(10001) 폴더라 못 바꿔도, 이미 700 이면 할 일이 없다
+  # (files.sh 는 복사해 읽힌다 — 저장소가 다른 계정에 닫힌 홈 폴더에 있을 수 있다, GitHub 러너가 그렇다)
+  install -m 644 "$REPO/deploy/airgap/files.sh" "$WORK/files.sh"
   chown 1234 "$D/backups" "$D/replica"
-  as 1234 bash -c '. "$1/deploy/airgap/files.sh"; restrict_data_dirs "$2"' _ "$REPO" "$D" || fail "already 700 must not be reported"
+  as 1234 bash -c '. "$1/files.sh"; restrict_data_dirs "$2"' _ "$WORK" "$D" || fail "already 700 must not be reported"
   chmod 755 "$D/archive"
-  ! as 1234 bash -c '. "$1/deploy/airgap/files.sh"; restrict_data_dirs "$2"' _ "$REPO" "$D" || fail "a folder that stays open must be reported"
+  ! as 1234 bash -c '. "$1/files.sh" || exit 0; restrict_data_dirs "$2"' _ "$WORK" "$D" || fail "a folder that stays open must be reported"
 fi
 
 echo "== config_links: 심볼릭 링크를 찾는다"

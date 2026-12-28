@@ -217,12 +217,15 @@ services:
 
   # 네트워크 장비 / Linux 서버의 syslog 를 받아 api 로 전달하는 수신기 (선택)
   collector:
-    image: fluent/fluent-bit:4.0
+    # 에이전트(4.0)와 판이 다르다: 4.0 은 지원이 끝나 이미지의 취약점이 고쳐지지 않는다. 바꾸면 tools/ci/test_collector.sh (ADR-078)
+    image: fluent/fluent-bit:5.2.2
     profiles: ["syslog"]
     <<: *hardened
     pids_limit: 100
     # 인증 없이 누구나 보낼 수 있는 입력이라 상한을 둔다. api 가 멈춘 동안 쌓이는 것은 메모리가 아니라 collector-buffer 에(최대 1GB)
     mem_limit: ${WLM_COLLECTOR_MEM_LIMIT:-256m}
+    ulimits:
+      nofile: 4096   # collector.yaml 의 연결 상한(입력마다 1024)보다 넉넉히 — Docker 판에 따라 기본값이 1024 다
     restart: unless-stopped
     logging: *logging
     depends_on:

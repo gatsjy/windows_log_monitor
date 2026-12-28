@@ -43,8 +43,10 @@ pipeline:
       listen: 0.0.0.0
       port: 5140
       storage.type: filesystem
-      # 하루 동안 조용한 연결만 끊는다(초) — Fluent Bit 5.2 의 기본값 10분이면 가끔 보내는 장비의 로그가 빠진다.
-      # 5.2 로 올릴 때는 두 TCP 입력에 net.max_connections: 512 도 더한다(기본 64개). 4.0 은 모르는 키라 뜨지 않는다(--dry-run 은 통과시킨다)
+      # 동시에 열어 두는 연결 수(기본 64) — 넘는 장비는 기록 없이 끊겨 로그가 빠진다. 절반(512)을 넘으면 1분 넘게 조용한 연결부터
+      # 끊으므로 TCP 로 보내는 장비 수의 두 배로 둔다. 0(제한 없음)은 쓰지 않는다 — 누구나 열 수 있는 포트다
+      net.max_connections: 1024
+      # 하루 동안 조용한 연결만 끊는다(초) — 기본값 10분이면 가끔 보내는 장비의 로그가 빠진다
       net.io_timeout: 86400
       parser: wlm-syslog-rfc3164
       source_address_key: source_ip
@@ -56,6 +58,7 @@ pipeline:
       listen: 0.0.0.0
       port: 5141
       storage.type: filesystem
+      net.max_connections: 1024
       net.io_timeout: 86400
       parser: wlm-syslog-rfc5424
       source_address_key: source_ip
