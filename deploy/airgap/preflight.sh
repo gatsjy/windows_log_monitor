@@ -138,9 +138,11 @@ show_disk() {  # 이름 경로 최소KB 권장KB 설명
   elif [ "$free" -lt "$rec" ]; then warn "$what $path → $mnt 남은 공간 $(gib "$free") — $(gib "$rec") 이상 권장. $note"
   else ok "$what $path → $mnt 남은 공간 $(gib "$free")"; fi
 }
-if [ -n "$PGDATA_DIR" ]; then
+DB_DIR=$PGDATA_DIR   # 업그레이드면 설치·옮기기 때 기록한 폴더도 — 아니면 다른 디스크에 있는 DB 몫까지 Docker 디스크에서 요구해 [실패]가 난다
+[ -n "$DB_DIR" ] || [ "$UPGRADE" != 1 ] || [ ! -r "$TARGET/.env" ] || DB_DIR=$(sed -n 's/^WLM_PGDATA_DIR=\([^ #]*\).*/\1/p' "$TARGET/.env" | tail -1)
+if [ -n "$DB_DIR" ]; then
   show_disk "Docker 데이터(이미지)" "$DROOT" "$IMG_NEED" $((20 * 1048576)) "이미지·컨테이너 로그"
-  show_disk "DB 데이터 (--pgdata)" "$PGDATA_DIR" $((10 * 1048576)) $((100 * 1048576)) "PC 50대 기준 100GB (PERFORMANCE.md §5)"
+  show_disk "DB 데이터 (--pgdata)" "$DB_DIR" $((10 * 1048576)) $((100 * 1048576)) "PC 50대 기준 100GB (PERFORMANCE.md §5)"
 else
   show_disk "Docker 데이터(이미지 + DB)" "$DROOT" $((10 * 1048576)) $((100 * 1048576)) "DB 를 다른 디스크에 두려면 --pgdata (§7.6)"
 fi

@@ -108,7 +108,7 @@ agent/windows|linux/ 에이전트 설정 + 설치 스크립트
 collector/           syslog 수신기 설정
 tools/simulate.py    가짜 PC 로그 생성기 (표준 라이브러리만)
 tools/bench/         검색 성능 벤치마크 (별도 DB, docs/PERFORMANCE.md)
-deploy/airgap/       폐쇄망 배포: make-bundle.sh(인터넷 PC) · preflight.sh(설치 전 점검, 읽기만) · install.sh(서버 설치·업그레이드) · pgdata.sh(--pgdata: DB 데이터를 다른 디스크에, ADR-070) · docker-offline.sh(--install-docker: 묶음의 Docker 정적 바이너리 설치, ADR-071) — docs/AIRGAP.md
+deploy/airgap/       폐쇄망 배포: make-bundle.sh(인터넷 PC) · preflight.sh(설치 전 점검, 읽기만) · install.sh(서버 설치·업그레이드) · pgdata.sh(--pgdata: DB 데이터를 다른 디스크에, ADR-070) · move-pgdata.sh(이미 설치한 서버의 DB 옮기기) · docker-offline.sh(--install-docker: 묶음의 Docker 정적 바이너리 설치, ADR-071) — docs/AIRGAP.md
 deploy/backup/       backup.sh — compose 의 backup 서비스(postgres 이미지): 매일 백업·주간 복구 시험·복원 (ADR-031)
 deploy/db/           harden.sh — DB 역할 나누기(앱 = 일반 역할)·비밀번호 없는 접속 막기. install.sh 가 설치·업그레이드 때마다 db 컨테이너 안에서 (ADR-075)
 ```
@@ -124,6 +124,7 @@ docker compose run --rm backup selftest     # 백업·복구 시험·복원 스�
 node --test 'server/tests/js/*.test.mjs'    # 검색 문장 화면 쪽 시험 + node·python3 교차 퍼징 (npm 없음, 개발 PC 에서)
 python3 tools/ci/render_agent_configs.py out  # 에이전트 설정 틀을 채워 보기 (CI 가 fluent-bit --dry-run 에 씀)
 bash tools/ci/test_airgap_pgdata.sh          # 서버 설치 install.sh --pgdata 판단 (docker 흉내 — 실제 설치는 Docker-in-Docker 리허설)
+sudo bash tools/ci/test_airgap_move.sh       # DB 옮기기 move-pgdata.sh: 실패·끊김·전원 차단마다 예전 위치로 돌아오거나 이어서 하는지 (docker 흉내, root)
 bash tools/ci/test_airgap_docker.sh          # 서버 설치 --install-docker·preflight.sh 판단과 install.sh 를 끝까지(기동 순서·권한 나누기 실패·수신기·비밀값·config 링크), make-bundle.sh 가 넣는 파일 (임시 루트·docker 흉내 — 실제 설치·재부팅은 systemd 컨테이너 리허설, AIRGAP.md §13)
 PYTHON_IMAGE=log-monitor-api:dev bash tools/ci/test_collector.sh   # syslog 수신기를 실제로 띄워: 빈 줄·연결 여럿·서버 장애 중 재시작에도 보낸 줄이 한 번씩
 sh tools/ci/test_db_harden.sh                # DB 권한 나누기(deploy/db/harden.sh) — postgres 컨테이너 하나로
@@ -360,6 +361,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - `.env`·`.env.example` 에 `KEY=    # 설명` 처럼 빈 값 뒤 주석을 쓰지 않습니다. compose 가 설명문을 값으로 읽습니다(첫 관리자 비밀번호 사고 사례, docs/AIRGAP.md §13).
 - 컨테이너 이미지·의존성·포트·볼륨을 바꾸면 `deploy/airgap/` 스크립트와 docs/AIRGAP.md 도 확인합니다. 폐쇄망은 인터넷 없이 `--pull never` 로 기동합니다.
   - `docker-compose.yml` 의 `pgdata` 볼륨 정의(이름·driver·driver_opts)는 바꾸지 않는다 — compose 는 자기가 만든 볼륨의 설정 해시를 기억해, 정의가 달라지면 기존 설치를 올릴 때 'Recreate (data will be lost)?' 를 묻는다. DB 위치는 `install.sh --pgdata`(기동 전에 만든 bind 볼륨, `deploy/airgap/pgdata.sh`, ADR-070)로. compose 프로젝트 이름(`name: log-monitor`)도 바꾸면 볼륨 이름이 바뀌어 새 빈 DB 가 생긴다.
+  - `move-pgdata.sh` 는 나간 묶음의 설치 폴더에 있는 `pgdata.sh` 를 불러 쓴다(0.9.0 부터) — 그 함수들의 이름·뜻을 바꾸지 않는다. 순서(작업 폴더에서 견줌 → 이름 바꿈 → `.env` → 볼륨)를 바꾸면 전원이 나간 뒤 빈 DB 가 생길 수 있다 — `tools/ci/test_airgap_move.sh` 의 '서버가 꺼짐' 경우들과 systemd 컨테이너 리허설로 본다.
   - `deploy/airgap/install.sh` 의 자동 시험은 docker 흉내다(순서·문구·권한까지) — `--pgdata`(`tools/ci/test_airgap_pgdata.sh`)·`--install-docker`·`preflight.sh`(`tools/ci/test_airgap_docker.sh`)(`tools/ci/test_install_sh.sh` 는 에이전트 설치 스크립트). 고치면 Docker-in-Docker(`docker:27-dind` + bash, `--network none`, privileged)에 묶음을 풀어 실제로 설치해 본다. Docker 설치(`docker-offline.sh`)를 고치면 Docker 없는 systemd 컨테이너(Rocky 9 + systemd, `--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run`)에서 설치하고 재시작(재부팅 흉내) 뒤 다시 뜨는지까지(AIRGAP.md §13).
   - install.sh 의 순서를 지킨다: api·backup 멈춤 → config 링크 다시 확인 → 새 기본 설정 복사 → DB 만 기동 → `deploy/db/harden.sh` → 나머지 → api 정상 뒤 수신기. 설정 복사를 앞으로 옮기면 도는 api 가 심은 링크를 root 가 따라가고, 수신기를 api 와 함께 올리면 모아 둔 syslog 를 버린다.
   - 파일 하나를 마운트한 컨테이너(수신기의 collector.yaml, backup.sh)는 호스트 파일을 바꿔 끼워도 다시 시작할 때까지 옛 파일을 본다.

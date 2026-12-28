@@ -439,21 +439,20 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 - **`docker compose down -v` 를 했으면:** 볼륨 정보만 지워지고 **데이터는 `/appl/pgdata` 에 그대로** 있습니다. 올리기 전에 `sudo ./deploy/airgap/install.sh --upgrade` 를 다시 돌리면 그 데이터에 다시 잇습니다. 그냥 `docker compose up` 하면 Docker 기본 위치에 **빈 DB** 가 새로 생깁니다(§12).
 - **용량 감시:** 디스크 용량은 이 폴더 기준으로 봅니다. 백업 서비스의 남은 공간 확인도 이 폴더의 디스크를 봅니다(주간 복구 시험·복원은 DB 크기만큼 잠깐 더 씀). 컨테이너 이미지(약 1GB)는 여전히 `/var/lib/docker` 에 있습니다 — 그것까지 옮기려면 묶음의 Docker 로 새로 설치할 때 `--install-docker --docker-data-root /appl/docker`(§4 방법 0), 이미 있는 Docker 는 설치 직후 `/etc/docker/daemon.json` 의 `"data-root"` 를 바꿉니다.
 - **소유자:** 데이터가 든 폴더는 소유자가 `70:70` 이어야 합니다. db 컨테이너가 root 로 뜨지 않아 스스로 고치지 못하고, 다르면 뜨지 않습니다(`sudo chown -R 70:70 /appl/pgdata`). 새로 설치할 때의 빈 폴더는 그대로 두면 됩니다. 아래 `cp -a` 는 소유자를 그대로 옮깁니다.
-- **이미 설치한 서버의 DB 옮기기**(자동으로 하지 않음 — `--upgrade --pgdata` 는 이 경우 멈춥니다):
+- **이미 설치한 서버의 DB 데이터 옮기기:** `move-pgdata.sh` 로 합니다(`--upgrade --pgdata` 로는 옮기지 않고 멈춥니다). 버전은 그대로 두고 위치만 바꿉니다 — 올리는 것은 따로, §10 대로.
 
 ```bash
-cd /opt/log-monitor
-sudo docker compose -f docker-compose.yml exec -T backup backup.sh backup     # 먼저 백업 (backups/)
-sudo docker compose -f docker-compose.yml down                                # -v 를 붙이지 않는다
-SRC=$(sudo docker volume inspect -f '{{.Mountpoint}}' log-monitor_pgdata)
-sudo mkdir -p /appl/pgdata && sudo cp -a "$SRC/." /appl/pgdata/              # 빈 폴더에, 소유자·권한째 복사
-sudo du -s "$SRC" /appl/pgdata                                                # 크기가 같은지
-sudo chcon -R -t container_file_t /appl/pgdata                                # SELinux Enforcing 일 때만
-sudo docker volume rm log-monitor_pgdata                                      # 옛 볼륨(복사했으니 지움)
-sudo docker volume create --driver local --opt type=none --opt o=bind --opt device=/appl/pgdata log-monitor_pgdata
-echo 'WLM_PGDATA_DIR=/appl/pgdata' | sudo tee -a .env
-sudo docker compose -f docker-compose.yml up -d --no-build --pull never      # 화면에서 로그·사용자가 그대로인지 확인
+sudo bash deploy/airgap/move-pgdata.sh --check --to /data/pgdata    # 점검만 (바꾸지 않음)
+sudo bash deploy/airgap/move-pgdata.sh --to /data/pgdata            # 설치 폴더는 떠 있는 컨테이너에서 찾는다 (--target 으로 줄 수도)
 ```
+
+  - **하는 일:** 백업 → api·backup·db 멈춤 → `/data/pgdata.copying` 에 복사하고 이름·권한·내용(SHA-256)을 견줌 → 같을 때만 볼륨을 새 폴더로 다시 잇고 `.env` 에 기록 → 기동 확인. 그동안 화면은 열리지 않습니다. 에이전트 로그는 PC 에, syslog 는 켜 둔 수신기에 모였다가 들어옵니다.
+  - **실패하면:** 바꾸기 전에 실패하거나 끊기면(ssh·Ctrl+C) 예전 위치 그대로 다시 띄우고, 새 위치에서 DB 가 뜨지 않으면 예전 위치로 되돌립니다. 옮기는 중에 서버가 꺼졌으면 같은 명령을 다시 실행합니다 — 이어서 합니다(`install.sh --upgrade` 도 새 위치를 알아봅니다). 그 전에 `docker compose up` 으로 직접 올리지 않습니다(볼륨을 지운 직후였으면 빈 DB 가 생깁니다).
+  - **옛 데이터는 지우지 않고 이름만 바꿔 둡니다** — `/appl/pgdata.old-<시각>` (Docker 기본 위치였으면 `log-monitor_pgdata_old_<시각>` 볼륨). 끝에 나오는 명령으로 며칠 뒤에 지웁니다.
+  - **되돌리기:** 같은 스크립트로 `--to /appl/pgdata` — 그동안 받은 로그까지 옮겨 갑니다.
+  - **0.9.1 이하에서 syslog 를 받는 서버는 먼저 올린 뒤**(§10) 옮깁니다 — 그 버전의 수신기는 받은 것을 메모리에만 모아, 옮기고 바로 올리면 그동안의 syslog 를 잃습니다.
+  - 새 디스크는 `/etc/fstab` 에 있어야 합니다. OS 디스크(`/`)나 지금과 같은 디스크면 마운트되지 않은 것으로 보고 멈춥니다(맞으면 `--same-disk`).
+  - 0.9.0~0.9.2 묶음에는 이 스크립트가 없습니다. 파일 하나만 서버로 가져가 실행하면 됩니다. 그 묶음의 이 자리에 있던 손 명령은 쓰지 않습니다 — `--pgdata` 로 설치한 서버에서는 멈춘 볼륨의 빈 폴더를 복사해 빈 DB 로 뜹니다(원래 데이터는 옛 폴더에 남음).
 
 ### 7.7 Rocky Linux 9 (RHEL 9) 서버 — 한 번에
 
@@ -564,7 +563,7 @@ sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --tar
 - 컨테이너의 루트가 읽기 전용이 되어 `docker cp` 로 컨테이너 안에 파일을 넣을 수 없습니다. 급히 고칠 때는 서버의 `server/app`·`web` 폴더에서 파일을 고치고 api 를 다시 띄웁니다(예전과 같음).
 - `archive/` 는 이 버전부터 소유자(uid 10001)만 읽습니다(700). root 가 아닌 계정으로 이 폴더를 읽던 백업 프로그램이 있으면 root 로 돌게 바꾸거나 외부 저장소 복제(`WLM_REPLICA=on`, §11)를 씁니다.
 - `config/` 아래에 심볼릭 링크가 있으면 업그레이드가 아무것도 바꾸기 전에 멈춥니다(§12). `config` 폴더 자체가 다른 디스크로 가는 링크인 것은 됩니다.
-- **에이전트에서 syslog 로 바꾼 서버:** 예전에 에이전트를 쓰다 지우고 syslog 만 보내는 서버는 업그레이드 뒤 '끊김'으로 보입니다. 수집 PC 화면에서 그 행을 지우면 다음 syslog 부터 장비처럼 셉니다.
+- **에이전트에서 syslog 로 바꾼 서버:** 예전에 에이전트를 쓰다 지우고 syslog 만 보내는 서버는 업그레이드 뒤 '오프라인'으로 보입니다. 수집 PC 화면에서 그 행을 지우면 다음 syslog 부터 장비처럼 셉니다.
 - `.env`, `archive/`, **화면에서 고친 `config/`(대시보드·알림 규칙)** 는 그대로 둡니다.
   - 새 버전의 기본 설정이 다르면 `config/<파일>.new` 로 옆에 둡니다. 비교해서 필요한 부분만 반영하고 `.new` 를 지웁니다.
 - DB 구조 변경(마이그레이션)은 기동할 때 자동 적용됩니다.
@@ -682,6 +681,7 @@ sudo docker compose -f docker-compose.yml start api
 | api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의). 지금 install.sh 는 데이터가 든 옛 볼륨을 1단계에서 알리고 멈춥니다 |
 | `--pgdata` 설치가 1단계에서 멈춤 | 폴더가 비어 있지 않음, 마운트 지점 자체(`lost+found`)를 줌, 같은 이름의 볼륨이 다른 곳을 가리킴 | 메시지대로 — 비어 있는 하위 폴더(예: `/appl/pgdata`)를 주거나, 필요 없는 옛 볼륨을 확인한 뒤 지우고 다시 (§7.6) |
 | `--pgdata` 설치인데 로그·사용자가 사라진 것처럼 빈 화면 | `docker compose down -v` 뒤 그냥 `up` → Docker 기본 위치에 **빈 볼륨**이 새로 생김. 데이터는 `/appl/pgdata` 에 그대로 | `docker compose down` → (그사이 받은 로그가 필요하면 먼저 `exec -T backup backup.sh backup`) → `docker volume rm log-monitor_pgdata` → `install.sh --upgrade` 로 다시 잇기 (§7.6) |
+| `move-pgdata.sh` 로 DB 를 옮기다 서버가 꺼졌고, 다시 켜도 화면이 열리지 않음 | 연결을 바꾸는 사이라 컨테이너가 지워진 상태 | **같은 `move-pgdata.sh` 명령을 다시** 실행 — 이어서 합니다. 그 전에 볼륨을 지우거나 `docker compose up` 을 하지 않습니다(§7.6) |
 | `--upgrade` 가 'DB 볼륨이 …가 아니라 …를 가리킵니다'로 멈춤 | 위와 같음(빈 볼륨이 새로 생김) 또는 볼륨을 손으로 바꿈 | 위와 같음. 덮어서 잃지 않게 일부러 멈춥니다 |
 | `config/ 에 심볼릭 링크 등 일반 파일이 아닌 것이 있습니다` 로 중단 | 설치가 root 로 링크를 따라가면 서버의 다른 파일을 덮어쓸 수 있어 멈춤 | 화면에 나온 항목이 직접 만든 것이면 실제 파일로 바꾸고, 모르는 것이면 `ls -l` 결과를 남긴 뒤 지우고 정보보호 담당자에게 알립니다(api 컨테이너만 그 폴더에 씁니다). 그다음 같은 명령으로 다시 |
 | `[확인 필요] DB 계정 권한을 나누지 못했습니다` | 아래 'DB 계정 권한' | 화면에 나온 'DB 권한 나누기 실패: …' 의 이유를 고치고 `install.sh --upgrade` 로 다시. DB 는 예전 권한 그대로 동작합니다 |
@@ -742,6 +742,16 @@ sudo docker compose -f docker-compose.yml up -d        # syslog 수신기를 쓰
   3. 환경설정에서 비밀값을 다시 입력하고 시험 전송 (웹훅은 주소와 추가 헤더를 함께 — 주소만 넣으면 예전 인증 헤더 없이 저장됩니다)
 
 ## 13. 검증 기록 (2026-10-04, 개발 PC 리허설)
+
+### 2026-12-28 서비스 `/appl`, DB `/data` — 새 설치와 기존 서버의 DB 옮기기 (`move-pgdata.sh`, Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
+
+실제 0.9.1·0.9.2 묶음, `/appl`·`/data` 를 따로 마운트, 평문 HTTP, `--syslog`.
+- **새 설치**(0.9.2, `--target /appl/log-monitor --pgdata /data/pgdata --docker-data-root /appl/docker`): DB 가 `/data/pgdata`(70:70, 700)에서 동작. Docker 설치 파일은 0.9.1 묶음의 `docker-installers/` 를 옮겨 씀(0.9.2 는 `--no-docker` 묶음).
+- **올리고 옮기기**(안내문 순서 그대로): 0.9.1(`/appl/pgdata`) → `install.sh --upgrade` 로 0.9.2 → `move-pgdata.sh --to /data/pgdata`(17초, DB 약 100MB) → 다시 `/appl/pgdata` 로 되돌리기. Docker 기본 위치 → `/data/pgdata` 도. 로그 8,500~9,900여 건·감사로그 체인 그대로. 0.1초마다 보낸 syslog 는 옮기는 동안의 것이 모두 저장됐고, 0.9.1 에서 올리는 동안의 것만 249건 중 8건 빠졌다(0.9.1 수신기는 메모리에만 모음).
+- **일부러 끊기:** 복사 중 ssh 끊김(HUP)·`| tee` 와 함께 Ctrl+C·터미널에서 Ctrl+C 일곱 번 → 예전 위치 그대로 다시 뜸. 새 위치의 `pg_control` 을 망가뜨림 → PostgreSQL 이 뜨지 않아 예전 위치로 되돌림. 볼륨을 바꾸기 전에 `kill -9`(전원 차단 흉내) → `install.sh --upgrade` 는 멈추고, 스크립트를 다시 돌리면 이어서 끝냄. 볼륨을 지운 직후에 `kill -9` 하고 서버를 다시 시작 → 스크립트로도, `install.sh --upgrade` 로도 새 위치에 다시 이어짐. 그 순간에 누가 `docker compose up` 을 해 빈 DB(0건)가 뜬 서버 → 스크립트는 빈 DB 를 옮기지 않고 멈추고, §12 대로 하니 로그가 그대로 돌아옴. 모두 끝에는 로그 수 그대로.
+- **서버 다시 시작** 뒤 네 컨테이너가 스스로 뜨고 DB 는 `/data/pgdata`. **0.9.1 로 되돌리기**도 DB 는 `/data/pgdata` 그대로, 로그 유지.
+- **발견해 고친 것:** 예전 §7.6 의 손 명령은 멈춘 볼륨의 `.Mountpoint` 를 복사했다 — `--pgdata` 로 설치한 서버에서는 파일 0개였다. 손 명령을 고쳐 써 봤지만 두 번 실행하거나 중간에 끊기면 새 데이터를 옛것으로 덮거나 빈 DB 로 뜰 수 있어(검토에서 재현) 스크립트로 바꿨다. `diff` 는 최소 설치 OS 에 없어 `sha256sum` 으로 견준다.
+- **아직:** 실제 디스크 두 개인 서버, SELinux Enforcing.
 
 ### 2026-12-28 실제 0.9.2 묶음으로 0.9.1 업그레이드 (Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
 

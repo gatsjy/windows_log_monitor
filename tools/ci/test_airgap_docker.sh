@@ -487,6 +487,10 @@ installed; printf 'WLM_TLS=on\n' >> "$FT/.env"; upgrade_ports
 says "upgrade, TLS" "[통과] firewalld: 필요한 포트가 열려 있음 (8080/tcp 6977/tcp)"
 installed; printf 'WLM_TLS=on\nWLM_INGEST_TLS_PORT=7977\n' >> "$FT/.env"; upgrade_ports
 says "upgrade, own TLS port" "열리지 않은 포트: 7977/tcp ("
+# DB 를 다른 디스크에 둔 서버: --pgdata 없이 돌려도 기록한 폴더를 잰다 (Docker 디스크에 DB 몫 10GB 까지 요구해 [실패]가 났다)
+installed; upgrade_ports; says "upgrade, DB on the Docker disk" "Docker 데이터(이미지 + DB)"
+installed; printf 'WLM_PGDATA_DIR=%s\n' "$WORK/pgdata-rec" >> "$FT/.env"; upgrade_ports
+says "upgrade, recorded pgdata" "DB 데이터 (--pgdata) $WORK/pgdata-rec"; silent "upgrade, recorded pgdata" "이미지 + DB"
 
 echo "== make-bundle.sh (docker 흉내): 들어가는 파일과 판 기록"
 : > "$ST/calls"
