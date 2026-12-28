@@ -12,6 +12,8 @@ same_content() { [ "$(tr -d '\r' < "$1" | sha256sum)" = "$(tr -d '\r' < "$2" | s
 #   root 가 풀어도 묶음을 만든 PC 의 사용자 번호(윈도 PC 면 197xxx)가 그대로 남았다.
 # - 묶음에 있는 최상위 이름만 — 설치 폴더에 운영자가 둔 다른 파일(.env 사본 등)은 건드리지 않는다. 심볼릭 링크도 따라가지 않는다.
 #   비밀·데이터가 든 곳(.env·config·archive·backups·replica·tls·tls-ca)은 install.sh 가 따로 정하고, 이미지 파일은 복사하지 않는다.
+# - 설치 폴더 자체도 — tar 가 묶음 폴더의 소유자·권한을 그대로 옮겨, 묶음을 푼 일반 계정이 폴더의 주인이 됐다(리허설에서 재현):
+#   안의 파일이 root 소유여도 그 계정이 root 가 실행하는 docker-compose.yml 을 다른 파일로 바꿔 끼울 수 있고, 다른 관리자는 들어가지 못했다(700).
 # root 가 아니면 소유자는 두고 권한만 맞춘다(다른 계정의 파일이면 실패 → 1).
 normalize_program_files() {
   local bundle=$1 target=$2 p name
@@ -22,6 +24,9 @@ normalize_program_files() {
     if [ "$(id -u)" = 0 ]; then chown -R 0:0 -- "$target/$name" || return 1; fi
     chmod -R u+rwX,go+rX,go-w -- "$target/$name" || return 1
   done < <(find "$bundle" -mindepth 1 -maxdepth 1 -print0)
+  # 끝의 / : 설치 폴더가 다른 디스크로 가는 링크여도 그 폴더를
+  if [ "$(id -u)" = 0 ]; then chown 0:0 -- "$target/" || return 1; fi
+  chmod u+rwx,go+rx,go-w -- "$target/" || return 1
 }
 
 # 데이터 폴더를 소유자만 열게 한다: TARGET — archive/ 에는 수집 로그 원본(계정·IP·메시지), backups/·replica/ 에는 DB 백업이 있다.

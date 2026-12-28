@@ -477,6 +477,16 @@ out=$(FAKE_ACTIVE=firewalld PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/prefl
 says "firewalld" "[통과] firewalld: 필요한 포트가 열려 있음"; says "firewalld" "[확인] firewalld 규칙은 Docker 가 게시한 포트"; says "firewalld" "DOCKER-USER"
 out=$(PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" 2>&1 || true)
 silent "no OS firewall" "DOCKER-USER"
+# 업그레이드는 주소 옵션 없이 돌린다 — 설치된 .env 의 포트를 본다 (평문 서버에 6977 을 열라고 했다)
+upgrade_ports() { out=$(FAKE_ACTIVE=firewalld PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$FT" --upgrade 2>&1 || true); }
+installed; upgrade_ports                                   # 평문, 포트 줄이 없는 .env = 기본값
+says "upgrade, plain" "열리지 않은 포트: 6976/tcp"; silent "upgrade, plain" "6977"
+installed; printf 'WLM_TLS=off   # 평문\r\nWLM_PORT=8088      # 화면\r\nWLM_INGEST_PORT=7976\r\n' >> "$FT/.env"; upgrade_ports
+says "upgrade, own ports" "열리지 않은 포트: 8088/tcp 7976/tcp ("; silent "upgrade, own ports" "6977"
+installed; printf 'WLM_TLS=on\n' >> "$FT/.env"; upgrade_ports
+says "upgrade, TLS" "[통과] firewalld: 필요한 포트가 열려 있음 (8080/tcp 6977/tcp)"
+installed; printf 'WLM_TLS=on\nWLM_INGEST_TLS_PORT=7977\n' >> "$FT/.env"; upgrade_ports
+says "upgrade, own TLS port" "열리지 않은 포트: 7977/tcp ("
 
 echo "== make-bundle.sh (docker 흉내): 들어가는 파일과 판 기록"
 : > "$ST/calls"

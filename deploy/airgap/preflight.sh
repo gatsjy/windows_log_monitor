@@ -169,13 +169,24 @@ if [ -n "$PGDATA_DIR" ]; then
   ! is_netfs "$FST" || warn "DB 데이터 $PGDATA_DIR 가 네트워크 파일 시스템($FST)입니다 — PostgreSQL 데이터는 로컬 디스크를 권장합니다(장애·성능)"
 fi
 
+# 에이전트가 붙는 수집 포트 — 업그레이드는 install.sh 가 주소·포트 옵션을 쓰지 않으므로 설치된 .env 대로 본다
+# (평문으로 쓰는 서버에 TLS 포트 6977 을 열라고 안내했다 — 리허설에서 발견)
+tls=1; case "$PUBLIC_URL" in http://*) tls=0 ;; esac
+TLS_PORT=6977
+if [ "$UPGRADE" = 1 ] && [ -r "$TARGET/.env" ]; then
+  env_val() { tr -d '\r' < "$TARGET/.env" | sed -n "s/^$1=\([^ #]*\).*/\1/p" | tail -1; }
+  tls=0; [ "$(env_val WLM_TLS)" != on ] || tls=1
+  PORT=$(env_val WLM_PORT); INGEST_PORT=$(env_val WLM_INGEST_PORT)
+  TLS_PORT=$(env_val WLM_INGEST_TLS_PORT); TLS_PORT=${TLS_PORT:-6977}
+fi
+if [ "$tls" = 1 ]; then COLLECT_PORT=$TLS_PORT; COLLECT_KIND=TLS; else COLLECT_PORT=${INGEST_PORT:-6976}; COLLECT_KIND=평문; fi
+
 section "포트 (이 서버에서 이미 쓰는지)"
 if command -v ss >/dev/null 2>&1; then
-  tls=1; case "$PUBLIC_URL" in http://*) tls=0 ;; esac
-  WPORT=${PORT:-8080}; IPORT=${INGEST_PORT:-6976}
+  WPORT=${PORT:-8080}
   # 이름에 공백이 있어 배열로 (글자열로 두면 '웹 화면'이 두 항목으로 쪼개졌다 — 리허설에서 발견)
   CHECK=("tcp:$WPORT:웹 화면")
-  if [ "$tls" = 1 ]; then CHECK+=("tcp:6977:에이전트 수집(TLS)"); else CHECK+=("tcp:$IPORT:에이전트 수집(평문)"); fi
+  CHECK+=("tcp:$COLLECT_PORT:에이전트 수집($COLLECT_KIND)")
   [ "$SYSLOG" = 0 ] || CHECK+=("udp:514:syslog" "tcp:514:syslog" "tcp:1514:syslog(RFC5424)")
   for item in "${CHECK[@]}"; do
     proto=${item%%:*}; rest=${item#*:}; port=${rest%%:*}; what=${rest#*:}
@@ -206,7 +217,7 @@ fi
 docker_ports_note() { warn "$1 규칙은 Docker 가 게시한 포트(웹 ${PORT:-8080}·수집·syslog)를 막지 못합니다 — 출발지 대역 제한은 DOCKER-USER 규칙이나 네트워크 방화벽으로 (AIRGAP.md §7.4)"; }
 if systemctl is-active --quiet firewalld 2>/dev/null; then
   docker_ports_note firewalld
-  need="${PORT:-8080}/tcp"; case "$PUBLIC_URL" in http://*) need="$need ${INGEST_PORT:-6976}/tcp" ;; *) need="$need 6977/tcp" ;; esac
+  need="${PORT:-8080}/tcp $COLLECT_PORT/tcp"
   [ "$SYSLOG" = 0 ] || need="$need 514/udp 514/tcp 1514/tcp"
   have=$(firewall-cmd --list-ports 2>/dev/null)
   miss=""; for p in $need; do case " $have " in *" $p "*) ;; *) miss="$miss $p" ;; esac; done
@@ -214,7 +225,7 @@ if systemctl is-active --quiet firewalld 2>/dev/null; then
   else warn "firewalld 에 열리지 않은 포트:$miss (AIRGAP.md §7.4): $(for p in $miss; do printf 'firewall-cmd --permanent --add-port=%s; ' "$p"; done)firewall-cmd --reload"; fi
 elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
   docker_ports_note ufw
-  warn "ufw 사용 중 — 필요한 포트(웹 ${PORT:-8080}/tcp, 수집 6977/tcp 등)를 허용했는지 확인하세요 (AIRGAP.md §7.4)"
+  warn "ufw 사용 중 — 필요한 포트(웹 ${PORT:-8080}/tcp, 수집 $COLLECT_PORT/tcp 등)를 허용했는지 확인하세요 (AIRGAP.md §7.4)"
 else
   ok "OS 방화벽(firewalld·ufw) 꺼짐 — 네트워크 방화벽 정책은 따로 확인 (AIRGAP.md §2)"
 fi

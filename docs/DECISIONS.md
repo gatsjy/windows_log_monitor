@@ -1287,6 +1287,7 @@
     일반 계정이 umask 027 로 묶음을 풀면 tar 복사가 0640·그 계정 소유를 그대로 옮겨, api(uid 10001)가 마운트한 `server/app`·`web` 을 읽지 못해 뜨지 않았다(리허설에서 재현).
     그 계정은 컨테이너가 실행하는 코드를 고칠 수도 있었고, root 가 풀어도 묶음을 만든 PC 의 사용자 번호(윈도 PC 면 197xxx)가 남았다.
     비밀·데이터(`.env`·`config`·`archive`·`backups`·`replica`·`tls`·`tls-ca`)와 운영자가 둔 다른 이름, 심볼릭 링크는 건드리지 않는다.
+    설치 폴더 자체도 root 소유 755 로 맞춘다(2026-12-28, 0.9.2): tar 가 묶음 폴더의 소유자·권한을 옮겨 묶음을 푼 계정이 폴더의 주인이 됐고, 안의 파일이 root 소유여도 `docker-compose.yml` 을 바꿔 끼울 수 있었다.
   - 업그레이드의 설정 비교는 `same_content` — `cmp`(diffutils)가 없으면(Rocky 9 최소 이미지) `sha256sum` 으로. 예전에는 고치지 않은 설정까지 모두 `*.new` 로 남겼다.
   - `--install-docker --docker-data-root DIR` 인데 Docker 가 있으면 멈추던 것을, 지금 Docker 의 데이터 위치가 DIR 와 같으면(이 옵션으로 묶음에서 설치한 Docker) 이어 간다 —
     Docker 시작에서 멈춘 설치(fapolicyd 등)를 고친 뒤 같은 명령으로 다시 돌릴 수 있게. 데몬에 접속할 수 없으면 그 이유로 멈춘다.

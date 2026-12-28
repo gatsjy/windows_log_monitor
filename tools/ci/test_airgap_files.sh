@@ -79,12 +79,21 @@ mode_is "$T/config" 700; mode_is "$T/config/alerts.yaml" 600
 for d in archive backups replica tls tls-ca images; do mode_is "$T/$d" 700; done
 mode_is "$T/SHA256SUMS" 600
 mode_is "$WORK/outside" 700
+mode_is "$T" 755                                   # 설치 폴더 자체 — 묶음을 푼 계정의 700 이 옮겨 와 다른 관리자가 들어가지 못했다
 if [ "$ROOT" = 1 ]; then
+  owner_is "$T" 0:0                                # 그 계정이 docker-compose.yml(root 가 실행)을 바꿔 끼울 수 있었다
   owner_is "$T/server/app/main.py" 0:0; owner_is "$T/server/app" 0:0; owner_is "$T/docker-compose.yml" 0:0
   owner_is "$T/deploy/backup/backup.sh" 0:0
   owner_is "$T/.env" 1234:1234; owner_is "$T/.env.bak" 1234:1234; owner_is "$T/config/alerts.yaml" 1234:1234
   owner_is "$T/archive" 1234:1234; owner_is "$WORK/outside" 1234:1234
 fi
+
+# 설치 폴더가 다른 디스크로 가는 링크 — 링크가 아니라 그 폴더를 맞춘다. 누구나 쓸 수 있던 폴더는 닫는다
+mv "$T" "$WORK/real"; ln -s "$WORK/real" "$T"; chmod 777 "$WORK/real"
+[ "$ROOT" = 0 ] || chown 1234:1234 "$WORK/real"
+normalize_program_files "$B" "$T" || fail "normalize_program_files (linked target) failed"
+mode_is "$WORK/real" 755; [ "$ROOT" = 0 ] || owner_is "$WORK/real" 0:0
+[ -L "$T" ] || fail "the link to the install folder must stay"
 
 # 묶음 폴더가 곧 설치 폴더 (tar 복사를 건너뛰는 경우) — 비밀·데이터는 그대로
 I="$WORK/inplace"
