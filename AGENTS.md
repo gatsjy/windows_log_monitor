@@ -274,6 +274,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - UI 디자인 값은 `web/css/app.css` 의 토큰(`:root` = 다크 기본, `[data-theme="light"]`)만 쓴다. 규격은 ADR-081:
   글자 크기는 `--fs-*` 여섯 단계(JS 의 인라인 style 도 `font-size:var(--fs-12)`), 높이는 `--ctl`·`--ctl-sm`, 칩·탭·안쪽 상자는 선 대신 `--fill`. 표의 시각은 `util.js` 의 `ts()`, 뒤 화면 잠금은 `lockScroll()`(`body.style.overflow` 를 직접 바꾸지 않는다).
   스크롤 막대에 `scrollbar-width: thin` 을 쓰면 Chrome 이 화살표 달린 윈도 막대로 되돌아간다.
+  수준 색(`--lvl-1`~`3`)은 `design.test.mjs` 가 서로의 차이를 재서 지킨다. 수준 하나는 `--lvl-N`, 심각·오류를 합친 수는 `--critical`.
   막대 그래프의 자리·높이는 `charts.js` 의 `columnAt`·`stackColumn` 으로만(정수 픽셀, 0 이 아니면 1px 이상 — 소수로 그리면 번지고 적은 건수가 사라진다). 정상 상태는 흐리게, 이상만 또렷하게.
   폭 기준: 1240px(상세 패널이 옆에 붙음), 1000px(사이드바 → 위 막대), 700px(표→카드), 600px(휴대폰).
 - 정규화기는 `None` 을 돌려 레코드를 저장하지 않을 수 있습니다(IIS `#Fields:` 머리줄). 그 외에는 버리지 않습니다.

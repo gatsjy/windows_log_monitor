@@ -8,8 +8,8 @@
     {"name": "source", "key": "source", "label": "소스", "default": ""}
   ],
   "widgets": [
-    {"type": "stat", "title": "심각", "w": 4, "metric": "count", "query": {"query": "level:심각"}, "up_is_good": false, "color": "var(--critical)"},
-    {"type": "stat", "title": "오류", "w": 4, "metric": "count", "query": {"query": "level:오류"}, "up_is_good": false, "color": "var(--serious)"},
+    {"type": "stat", "title": "심각", "w": 4, "metric": "count", "query": {"query": "level:심각"}, "up_is_good": false, "color": "var(--lvl-1)"},
+    {"type": "stat", "title": "오류", "w": 4, "metric": "count", "query": {"query": "level:오류"}, "up_is_good": false, "color": "var(--lvl-2)"},
     {"type": "stat", "title": "온라인 PC", "w": 4, "metric": "agents"},
     {"type": "timeseries", "title": "시간대별 오류 (PC별)", "w": 12, "group": "host", "query": {"query": "level:심각,오류"}},
     {"type": "top", "title": "오류가 많은 PC", "w": 4, "field": "host", "limit": 10, "query": {"query": "level:심각,오류"}, "color": "var(--serious)"},

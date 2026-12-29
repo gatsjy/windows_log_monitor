@@ -231,7 +231,7 @@ export async function mount(root, params) {
     const sec = summary.sec;   // null = 보안 감사만 세지 못함
     const cards = [
       { key: 'all', label: '전체 이벤트', values: pickLevels(summary.all, [1, 2, 3, 4, 5]), color: 'var(--data)', on: false, title: '전체 수준' },
-      { key: 'error', label: '심각·오류', values: pickLevels(summary.all, [1, 2]), color: 'var(--lvl-2)', on: only([1, 2]), title: '심각·오류' },
+      { key: 'error', label: '심각·오류', values: pickLevels(summary.all, [1, 2]), color: 'var(--critical)', on: only([1, 2]), title: '심각·오류' },
       { key: 'warn', label: '경고', values: pickLevels(summary.all, [3]), color: 'var(--lvl-3)', on: only([3]), title: '경고' },
       { key: 'security', label: '보안 감사', values: sec && pickLevels(sec, [1, 2, 3, 4, 5]), color: 'var(--data)', on: isSec, title: 'Security 채널',
         note: sec ? `실패 ${fmtNum(sum(pickLevels(sec, [1, 2, 3])))}` : '' },
