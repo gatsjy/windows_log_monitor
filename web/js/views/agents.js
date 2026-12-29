@@ -91,7 +91,7 @@ export async function mount(root, params) {
             ${tls.server_names.length
               ? html`<select class="input" data-name>${tls.server_names.map((n) => html`<option value="${n}" ${n === opt.name ? 'selected' : ''}>${n}</option>`)}</select>`
               : html`<input class="input" data-name value="${opt.name}" placeholder="${tls.wildcards[0] ? `예: logmon.${tls.wildcards[0].slice(2)} (${tls.wildcards[0]})` : 'DNS 이름'}">`}</label>
-          <p class="muted" style="margin:0;font-size:var(--fs-12);visibility:${isIp(opt.server) ? 'visible' : 'hidden'}" data-ip-hint>인증서 이름은 DNS에 등록하지 않아도 됩니다.</p>`
+          <p class="muted" style="margin:0;font-size:var(--fs-sm);visibility:${isIp(opt.server) ? 'visible' : 'hidden'}" data-ip-hint>인증서 이름은 DNS에 등록하지 않아도 됩니다.</p>`
         : html`<p class="hint-box warn" style="margin-top:4px" data-plain-note><b class="tag-bad">평문 전송</b>: 로그와 수집 API 키가 암호화되지 않습니다(ISMS 2.7.1).
             TLS 설정 방법은 docs/AIRGAP.md §7.5를 참고하세요.</p>`;
       el.innerHTML = html`
@@ -237,10 +237,10 @@ export async function mount(root, params) {
     }
     const statusText = { never: '한 번도 없음', silent: '7일 넘게 끊김' };
     const editor = html`<div data-asset-editor ${editing || !cov.total ? '' : 'hidden'} style="margin-top:12px">
-      <p class="muted" style="font-size:var(--fs-12);margin:0 0 6px">한 줄에 하나씩 입력하거나(예: <code>DB-01</code> 또는 <code>DB-01,중요</code>) CSV를 붙여 넣으세요. 저장하면 기존 목록을 대체합니다.<br>
+      <p class="muted" style="font-size:var(--fs-sm);margin:0 0 6px">한 줄에 하나씩 입력하거나(예: <code>DB-01</code> 또는 <code>DB-01,중요</code>) CSV를 붙여 넣으세요. 저장하면 기존 목록을 대체합니다.<br>
         CSV 열: <code>Name</code>(또는 DNSHostName·호스트) 필수, <code>등급</code>(중요/일반)·<code>Description</code> 선택<br>
         AD 내보내기: <code>Get-ADComputer -Filter * -Properties Description | Select Name,Description | Export-Csv -Encoding UTF8 assets.csv</code></p>
-      <textarea class="input" data-asset-text rows="8" style="width:100%;font-family:var(--mono);font-size:var(--fs-12)"
+      <textarea class="input" data-asset-text rows="8" style="width:100%;font-family:var(--mono);font-size:var(--fs-sm)"
         placeholder="DC-01,중요&#10;DB-01,중요&#10;WEB-01&#10;PC-0012"></textarea>
       <div class="toolbar" style="margin-top:8px"><button class="btn primary sm" type="button" data-asset-save>목록 저장</button>
         ${cov.total ? html`<button class="btn sm" type="button" data-asset-cancel>취소</button>` : ''}<span data-asset-msg class="muted"></span></div></div>`;
@@ -256,7 +256,7 @@ export async function mount(root, params) {
             <td class="nowrap">${m.grade === 'critical' ? html`<span class="tag-bad">중요</span>` : '일반'}</td>
             <td class="nowrap ink-2">${statusText[m.status]}</td>
             <td class="nowrap muted">${m.last_seen ? fmtRelative(m.last_seen) : '–'}</td><td class="ink-2">${m.note}</td></tr>`)}</tbody></table></div>
-          ${cov.missing_total > cov.missing.length ? html`<p class="muted" style="font-size:var(--fs-12)">처음 ${fmtNum(cov.missing.length)}대만 표시합니다.</p>` : ''}`
+          ${cov.missing_total > cov.missing.length ? html`<p class="muted" style="font-size:var(--fs-sm)">처음 ${fmtNum(cov.missing.length)}대만 표시합니다.</p>` : ''}`
         : html`<p class="muted" style="margin:0">목록의 모든 시스템이 최근 7일 안에 로그를 보냈습니다.</p>`}`
       : html`<p class="hint-box" style="margin:0">수집해야 할 시스템 목록을 등록하면 로그를 보내지 않는 시스템을 표시합니다.
           결과는 점검 보고서와 운영 준비도에도 표시됩니다.</p>`}
@@ -370,7 +370,7 @@ export async function mount(root, params) {
           <td class="nowrap">${transportLabel(a.last_transport, transport?.tls)}</td>
           <td class="nowrap ink-2" title="${fmtTime(a.last_seen)}">${fmtRelative(a.last_seen)}</td>
           <td class="nowrap ink-2">${a.last_heartbeat_at ? fmtRelative(a.last_heartbeat_at) : '–'}${a.clock_level === 'warn' || a.clock_level === 'bad'
-            ? html`<div class="${a.clock_level === 'bad' ? 'tag-bad' : ''}" style="font-size:var(--fs-12)" title="PC 시각과 서버 수신 시각의 차이 (최근 15~30분 최솟값)">${clockText(a.clock_offset_ms)}</div>` : ''}</td>
+            ? html`<div class="${a.clock_level === 'bad' ? 'tag-bad' : ''}" style="font-size:var(--fs-sm)" title="PC 시각과 서버 수신 시각의 차이 (최근 15~30분 최솟값)">${clockText(a.clock_offset_ms)}</div>` : ''}</td>
           <td class="r num ink-2">${fmtCompact(a.events)}</td>
           <td class="r num">${fmtNum(a.errors)}</td>
           <td class="r num ink-2">${fmtNum(a.warnings)}</td>

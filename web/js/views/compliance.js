@@ -32,8 +32,8 @@ export async function mount(root) {
         <tbody>${data.items.map((i) => html`<tr>
           <td class="nowrap"><b>${i.item}</b></td>
           <td>${i.rules.length ? html`<span class="num">${fmtNum(i.enabled)}/${fmtNum(i.rules.length)}</span> 켜짐
-              <div class="muted" style="font-size:var(--fs-12)">${i.rules.map((r) => r.name).join(', ')}</div>` : html`<span class="muted">현재 규칙 없음</span>`}
-            ${i.no_data.length ? html`<div class="tag-bad" style="font-size:var(--fs-12)">데이터 없음: ${i.no_data.join(', ')}</div>` : ''}</td>
+              <div class="muted" style="font-size:var(--fs-sm)">${i.rules.map((r) => r.name).join(', ')}</div>` : html`<span class="muted">현재 규칙 없음</span>`}
+            ${i.no_data.length ? html`<div class="tag-bad" style="font-size:var(--fs-sm)">데이터 없음: ${i.no_data.join(', ')}</div>` : ''}</td>
           <td class="r num">${fmtNum(i.alerts)}</td>
           <td class="r num">${fmtNum(i.resolved)}</td>
           <td class="r num ${i.unresolved ? 'tag-bad' : ''}">${fmtNum(i.unresolved)}</td>

@@ -98,9 +98,9 @@ export async function mountInspections(root) {
         ${r.issues.length ? html` <span class="tag-bad">부적정 ${r.issues.length}개</span>` : ''}</p>
       ${r.rejected && editable ? html`<div class="hint-box">반려됨 (${r.rejected.author}): ${r.rejected.note}</div>` : ''}
       ${r.items.map((it) => html`<section class="card"><div class="card-body">
-        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${it.label}</b><span class="muted" style="font-size:var(--fs-12)">${it.basis}</span></div>
-        <p class="muted" style="font-size:var(--fs-13);margin:6px 0">${it.summary}</p>
-        ${it.evidence?.problems?.length > 3 ? html`<details style="font-size:var(--fs-12);margin-bottom:6px"><summary>기간 중 문제 ${it.evidence.problem_count ?? it.evidence.problems.length}건 ${(it.evidence.problem_count ?? 0) > it.evidence.problems.length ? `중 ${it.evidence.problems.length}건(빈 구간 우선)` : '모두'} 보기</summary>
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${it.label}</b><span class="muted" style="font-size:var(--fs-sm)">${it.basis}</span></div>
+        <p class="muted" style="font-size:var(--fs-base);margin:6px 0">${it.summary}</p>
+        ${it.evidence?.problems?.length > 3 ? html`<details style="font-size:var(--fs-sm);margin-bottom:6px"><summary>기간 중 문제 ${it.evidence.problem_count ?? it.evidence.problems.length}건 ${(it.evidence.problem_count ?? 0) > it.evidence.problems.length ? `중 ${it.evidence.problems.length}건(빈 구간 우선)` : '모두'} 보기</summary>
           <ul class="ref-list">${it.evidence.problems.map((p) => html`<li>${fmtTime(p.at, { seconds: false })} · ${p.text}</li>`)}</ul></details>` : ''}
         ${editable ? html`<div class="toolbar" style="flex-wrap:wrap;gap:6px">
             <select class="input" data-result="${it.key}" aria-label="${it.label} 결과"><option value="">결과 선택</option>
@@ -108,20 +108,20 @@ export async function mountInspections(root) {
             <input class="input" data-note="${it.key}" maxlength="2000" placeholder="조치·의견 (부적정은 필수)" value="${it.result?.note || ''}" style="flex:1;min-width:180px" aria-label="${it.label} 조치">
             <button class="btn sm" data-save="${it.key}">저장</button></div>`
           : it.result ? html`<div><b>${RESULT_LABEL[it.result.result]}</b>${it.result.note ? html` · ${it.result.note}` : ''}</div>` : html`<span class="muted">결과 없음</span>`}
-        ${it.result ? html`<div class="muted" style="font-size:var(--fs-12);margin-top:4px">${it.result.author} · ${fmtTime(it.result.at, { seconds: false })}</div>` : ''}
+        ${it.result ? html`<div class="muted" style="font-size:var(--fs-sm);margin-top:4px">${it.result.author} · ${fmtTime(it.result.at, { seconds: false })}</div>` : ''}
       </div></section>`)}
       <div class="section-title">결재</div>
       ${r.status === 'open' ? html`<div class="toolbar" style="flex-wrap:wrap">
           <input class="input" data-sign-note maxlength="2000" placeholder="점검 의견 (선택)" style="flex:1;min-width:200px">
           <button class="btn primary" data-sign ${r.missing.length ? 'disabled' : ''}>점검 완료 서명</button></div>
-          ${r.missing.length ? html`<p class="muted" style="font-size:var(--fs-12)">결과 미입력 항목 ${r.missing.length}개</p>` : ''}`
+          ${r.missing.length ? html`<p class="muted" style="font-size:var(--fs-sm)">결과 미입력 항목 ${r.missing.length}개</p>` : ''}`
         : r.status === 'signed' ? html`<p>${r.signed.author} 서명 · ${fmtTime(r.signed.at, { seconds: false })}${r.signed.note ? ` · ${r.signed.note}` : ''}</p>
           ${signedByMe ? html`<p class="muted">서명한 본인은 승인·반려할 수 없습니다.</p>` : html`<div class="toolbar" style="flex-wrap:wrap">
             <input class="input" data-approve-note maxlength="2000" placeholder="의견 (반려는 필수)" style="flex:1;min-width:200px">
             <button class="btn primary" data-approve>승인</button><button class="btn" data-reject>반려</button></div>`}`
         : html`<p>${r.signed?.author} 서명 → <b>${r.approved.author}</b> 승인 · ${fmtTime(r.approved.at, { seconds: false })}${r.approved.note ? ` · ${r.approved.note}` : ''}</p>`}
       <div class="section-title">기록</div>
-      <ul class="ref-list" style="font-size:var(--fs-12)">${r.entries.slice().reverse().map((e) => html`<li>${fmtTime(e.at)} · ${e.author} · <b>${ENTRY_LABEL[e.kind]}</b>
+      <ul class="ref-list" style="font-size:var(--fs-sm)">${r.entries.slice().reverse().map((e) => html`<li>${fmtTime(e.at)} · ${e.author} · <b>${ENTRY_LABEL[e.kind]}</b>
         ${e.item ? ` ${r.items.find((i) => i.key === e.item)?.label ?? e.item} → ${RESULT_LABEL[e.result]}` : ''}${e.note ? html` <span class="muted">· ${e.note}</span>` : ''}</li>`)}</ul>`;
     if (scroll) body.scrollTop = scroll;
 

@@ -127,7 +127,7 @@ export async function showMfaSetup({ forced = false } = {}) {
       <li>휴대폰에서 인증 앱(Google Authenticator, Microsoft Authenticator 등)을 엽니다.</li>
       <li>'설정 키 입력'(키 직접 입력)을 선택하고 계정 이름에 <b>${me?.username ?? ''}</b>, 키에 아래 값을 입력합니다. 키 유형은 시간 기준입니다.
         <div class="mfa-secret mono" data-secret>${grouped}</div>
-        <details class="muted" style="font-size:var(--fs-12)"><summary>등록 주소 (otpauth)</summary><code style="word-break:break-all">${setup.uri}</code></details></li>
+        <details class="muted" style="font-size:var(--fs-sm)"><summary>등록 주소 (otpauth)</summary><code style="word-break:break-all">${setup.uri}</code></details></li>
       <li>앱에 표시된 6자리 코드를 입력합니다.</li>
     </ol>
     <form class="auth-form">

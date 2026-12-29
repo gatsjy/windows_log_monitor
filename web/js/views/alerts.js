@@ -281,7 +281,7 @@ export async function mount(root, params, sub) {
     const items = [...data.items].sort((a, b) => order[a.state] - order[b.state] || new Date(b.starts_at) - new Date(a.starts_at));
     el.innerHTML = html`<section class="card">
       <div class="rule-toolbar">
-        <p class="muted" style="margin:0;font-size:var(--fs-13);flex:1 1 320px">무음 중 발생한 알림은 이력에만 남고 전송되지 않습니다.
+        <p class="muted" style="margin:0;font-size:var(--fs-base);flex:1 1 320px">무음 중 발생한 알림은 이력에만 남고 전송되지 않습니다.
           끝 시각은 지금부터 ${data.max_days}일 이내로 지정하세요.</p>
         ${handler ? html`<button class="btn primary" data-new>무음 추가</button>` : ''}
       </div>
@@ -293,10 +293,10 @@ export async function mount(root, params, sub) {
             <td class="nowrap"><span class="status ${cls}"><span class="dot"></span>${label}</span></td>
             <td><b>${silenceScope(m)}</b></td>
             <td class="nowrap"><span>${ts(m.starts_at, { seconds: false })} ~ ${ts(m.ends_at, { seconds: false })}</span>
-              ${m.ended_by ? html`<div class="muted" style="font-size:var(--fs-12)">조기 해제: ${m.ended_by}</div>` : ''}</td>
+              ${m.ended_by ? html`<div class="muted" style="font-size:var(--fs-sm)">조기 해제: ${m.ended_by}</div>` : ''}</td>
             <td class="ink-2">${m.reason}</td>
             <td class="r num">${fmtNum(m.suppressed)}</td>
-            <td class="nowrap">${m.created_by}<div class="muted" style="font-size:var(--fs-12)">${fmtRelative(m.created_at)}</div></td>
+            <td class="nowrap">${m.created_by}<div class="muted" style="font-size:var(--fs-sm)">${fmtRelative(m.created_at)}</div></td>
             <td class="r">${handler && m.state !== 'ended' ? html`<button class="btn sm" data-end="${m.id}">${m.state === 'active' ? '해제' : '취소'}</button>` : ''}</td>
           </tr>`;
         })}</tbody></table></div>`
@@ -340,10 +340,10 @@ export async function mount(root, params, sub) {
         <label class="field"><span>시작</span><input class="input" type="datetime-local" data-start value="${toInput(start)}"></label>
         <label class="field"><span>끝</span><input class="input" type="datetime-local" data-end value="${toInput(new Date(start.getTime() + 3600e3))}"></label>
       </div>
-      <div class="toolbar" data-quick><span class="muted" style="font-size:var(--fs-12)">시작부터</span>${SILENCE_DURATIONS.map(([sec, label]) => html`
+      <div class="toolbar" data-quick><span class="muted" style="font-size:var(--fs-sm)">시작부터</span>${SILENCE_DURATIONS.map(([sec, label]) => html`
         <button type="button" class="btn sm" data-sec="${sec}">${label}</button>`)}</div>
       <label class="field"><span>사유 <em>*</em></span><input class="input" data-reason maxlength="500" placeholder="예: 정기 패치 작업 (변경 요청 CR-1234)"></label>
-      <p class="muted" style="margin:0;font-size:var(--fs-12)">모든 규칙·모든 대상으로 지정하면 해당 기간에 알림을 보내지 않습니다. 감사 로그에 기록됩니다.</p>
+      <p class="muted" style="margin:0;font-size:var(--fs-sm)">모든 규칙·모든 대상으로 지정하면 해당 기간에 알림을 보내지 않습니다. 감사 로그에 기록됩니다.</p>
       <div class="toolbar"><button class="btn primary" data-save>무음 걸기</button></div>
       <div data-msg></div></div>`;
     const startEl = body.querySelector('[data-start]');
@@ -543,10 +543,10 @@ export async function mount(root, params, sub) {
                 : matchText(r.match)}</div>
                 <div class="muted rule-crit">${criteria(r)}</div>${coverageBadge(r)}</td>
               <td class="ink-2">${r.notify.join(', ')}${r.unknown_notify.length
-                ? html`<div class="tag-bad" style="font-size:var(--fs-12)">없는 대상: ${r.unknown_notify.join(', ')}</div>` : ''}</td>
+                ? html`<div class="tag-bad" style="font-size:var(--fs-sm)">없는 대상: ${r.unknown_notify.join(', ')}</div>` : ''}</td>
               <td class="nowrap" data-run="${r.name}">${runChip(r)}</td>
               <td class="r nowrap"><span class="num">${fmtNum(r.fired)}</span>
-                ${r.last_fired_at ? html`<div class="muted" style="font-size:var(--fs-12)">${fmtRelative(r.last_fired_at)}</div>` : ''}${qualityLine(r.quality)}</td>
+                ${r.last_fired_at ? html`<div class="muted" style="font-size:var(--fs-sm)">${fmtRelative(r.last_fired_at)}</div>` : ''}${qualityLine(r.quality)}</td>
             </tr>`)}</tbody></table></div>`
           : html`<div class="empty">${config.rules.length ? '조건에 맞는 규칙이 없습니다.' : '규칙이 없습니다. \'규칙 추가\'로 만드세요.'}</div>`}
         <p class="muted rule-foot">발생 수는 선택한 기간(${RANGES.find(([v]) => v === since)?.[1]}) 기준입니다.
@@ -624,7 +624,7 @@ export async function mount(root, params, sub) {
     const parts = [];
     if (judged) parts.push(html`<span class="${q.fp_rate >= 0.5 && judged >= 5 ? 'tag-bad' : ''}">오탐 ${Math.round(q.fp_rate * 100)}%</span> <span class="muted">(${fmtNum(judged)}건 중)</span>`);
     if (q.mttr_sec != null) parts.push(html`<span class="muted">평균 해결 시간 ${fmtDuration(q.mttr_sec)}</span>`);
-    return parts.length ? html`<div style="font-size:var(--fs-12)" title="최근 90일: 발생 ${fmtNum(q.n)} · 정탐 ${fmtNum(q.tp)} · 오탐 ${fmtNum(q.fp)} · 판단 불가 ${fmtNum(q.undetermined)} · 자동 해소 ${fmtNum(q.auto)}">${parts.map((p, i) => html`${i ? html`<br>` : ''}${p}`)}</div>` : '';
+    return parts.length ? html`<div style="font-size:var(--fs-sm)" title="최근 90일: 발생 ${fmtNum(q.n)} · 정탐 ${fmtNum(q.tp)} · 오탐 ${fmtNum(q.fp)} · 판단 불가 ${fmtNum(q.undetermined)} · 자동 해소 ${fmtNum(q.auto)}">${parts.map((p, i) => html`${i ? html`<br>` : ''}${p}`)}</div>` : '';
   }
 
   async function toggle(names, enabled, sw) {
@@ -647,7 +647,7 @@ export async function mount(root, params, sub) {
       <p class="hint-box" style="margin:0 0 10px">여러 규칙을 한 번에 옮기거나 주석을 수정할 때 사용합니다.</p>
       <textarea class="input editor" spellcheck="false" data-yaml>${config?.yaml ?? ''}</textarea>
       <div class="toolbar" style="margin:10px 0"><button class="btn primary" data-save>검증 후 저장</button>
-        <span class="muted" style="font-size:var(--fs-12)">오류가 있으면 저장되지 않습니다.</span></div>
+        <span class="muted" style="font-size:var(--fs-sm)">오류가 있으면 저장되지 않습니다.</span></div>
       <div data-msg></div>`;
     const msg = body.querySelector('[data-msg]');
     const save = async (confirmed) => {
@@ -671,11 +671,11 @@ export async function mount(root, params, sub) {
     const h = n.health || {};
     const waiting = h.queued ? ` · 대기 ${fmtNum(h.queued)}건` : '';
     if (h.state === 'failing') {
-      return html`<div class="tag-bad" style="font-size:var(--fs-12);margin-top:4px">${icon('alert')} 실패 중 · ${fmtRelative(h.failing_since).replace(/ 전$/, '')}째${waiting}
+      return html`<div class="tag-bad" style="font-size:var(--fs-sm);margin-top:4px">${icon('alert')} 실패 중 · ${fmtRelative(h.failing_since).replace(/ 전$/, '')}째${waiting}
         <div class="muted" style="font-weight:400">마지막 오류: ${h.last_error ?? ''}</div></div>`;
     }
     if (h.state === 'error') return '';   // 설정 오류는 아래 상자에
-    return html`<div class="${h.state === 'ok' ? 'tag-good' : 'muted'}" style="font-size:var(--fs-12);margin-top:4px">${icon(h.state === 'ok' ? 'check' : 'minus')} ${h.state === 'ok'
+    return html`<div class="${h.state === 'ok' ? 'tag-good' : 'muted'}" style="font-size:var(--fs-sm);margin-top:4px">${icon(h.state === 'ok' ? 'check' : 'minus')} ${h.state === 'ok'
       ? `정상 · 마지막 전송 ${fmtRelative(h.last_ok_at)}` : '서버 시작 후 전송 없음'}${waiting}</div>`;
   }
 
@@ -689,18 +689,18 @@ export async function mount(root, params, sub) {
       <section class="card"><div class="card-body notifier">
         <div class="notifier-top"><b>${n.name}</b><span class="type-tag">${TYPE_LABELS[n.type] ?? n.type}</span>
           ${can('alerts.manage') ? html`<button class="btn sm" data-test="${n.name}">테스트 발송</button>` : ''}</div>
-        <div class="muted mono" style="font-size:var(--fs-12);overflow-wrap:anywhere">${n.target || '–'}</div>
-        <div class="muted" style="font-size:var(--fs-12);margin-top:4px">${n.used_by.length ? `규칙 ${n.used_by.length}개에서 사용: ${n.used_by.slice(0, 4).join(', ')}${n.used_by.length > 4 ? ' …' : ''}` : '사용하는 규칙 없음'}</div>
+        <div class="muted mono" style="font-size:var(--fs-sm);overflow-wrap:anywhere">${n.target || '–'}</div>
+        <div class="muted" style="font-size:var(--fs-sm);margin-top:4px">${n.used_by.length ? `규칙 ${n.used_by.length}개에서 사용: ${n.used_by.slice(0, 4).join(', ')}${n.used_by.length > 4 ? ' …' : ''}` : '사용하는 규칙 없음'}</div>
         ${targetLine(n)}
         ${n.error ? html`<div class="error-box" style="margin-top:6px">${n.error}</div>` : ''}
         <div data-result="${n.name}"></div>
       </div></section>`)}</div>
-      <p class="muted" style="font-size:var(--fs-12);margin:12px 2px 0">수신자·수신 그룹·메신저·Oracle·메일 서버는 ${can('settings.manage')
+      <p class="muted" style="font-size:var(--fs-sm);margin:12px 2px 0">수신자·수신 그룹·메신저·Oracle·메일 서버는 ${can('settings.manage')
         ? html`<a href="#/settings/groups">환경설정</a>` : '환경설정(관리자)'}에서 관리합니다.</p>`;
     el.querySelectorAll('[data-test]').forEach((b) => b.addEventListener('click', async () => {
       const out = el.querySelector(`[data-result="${b.dataset.test}"]`);
       b.disabled = true;
-      out.innerHTML = html`<div class="muted" style="font-size:var(--fs-12);margin-top:6px">전송 중…</div>`;
+      out.innerHTML = html`<div class="muted" style="font-size:var(--fs-sm);margin-top:6px">전송 중…</div>`;
       try {
         await api.send('POST', `/api/alerts/test/${encodeURIComponent(b.dataset.test)}`);
         out.innerHTML = html`<div class="hint-box" style="margin-top:6px">${icon('check')} 전송했습니다. 받는 곳에서 확인하세요.</div>`;
@@ -716,7 +716,7 @@ export async function mount(root, params, sub) {
   function renderExceptions(data) {
     const el = root.querySelector('[data-tab]');
     el.innerHTML = html`<div class="toolbar" style="margin:14px 0;gap:12px;flex-wrap:wrap">
-        <p class="muted" style="margin:0;font-size:var(--fs-13);flex:1 1 320px">규칙에서 제외할 조건을 사유와 함께 등록합니다.
+        <p class="muted" style="margin:0;font-size:var(--fs-base);flex:1 1 320px">규칙에서 제외할 조건을 사유와 함께 등록합니다.
           만료를 지정하지 않으면 계속 적용되므로 검토일을 지정하세요.</p>
         <button class="btn primary" data-new>예외 추가</button></div>
       ${data.items.length ? html`<section class="card"><div class="table-wrap"><table class="table"><thead><tr>
@@ -727,7 +727,7 @@ export async function mount(root, params, sub) {
           <td class="nowrap">${e.expires_at ? ts(e.expires_at, { seconds: false }) : html`<span class="muted">없음</span>`}</td>
           <td class="nowrap">${e.review_at ? ts(e.review_at, { seconds: false }) : '–'}</td>
           <td class="r">${e.state === 'active' ? html`<button class="btn sm" data-end="${e.id}">끝내기</button>`
-            : e.ended_by ? html`<span class="muted" style="font-size:var(--fs-12)">${e.ended_by}</span>` : ''}</td></tr>`)}</tbody></table></div></section>`
+            : e.ended_by ? html`<span class="muted" style="font-size:var(--fs-sm)">${e.ended_by}</span>` : ''}</td></tr>`)}</tbody></table></div></section>`
         : html`<div class="empty">규칙 예외가 없습니다.</div>`}`;
     el.querySelector('[data-new]').addEventListener('click', () => exceptionForm(data.rules));
     el.querySelectorAll('[data-end]').forEach((b) => b.addEventListener('click', async () => {
@@ -763,7 +763,7 @@ export async function mount(root, params, sub) {
       <div class="toolbar" style="gap:12px;flex-wrap:wrap">
         <label class="field"><span>만료 (선택)</span><input class="input" type="date" data-expires></label>
         <label class="field"><span>검토일 (선택)</span><input class="input" type="date" data-review></label></div>
-      <div data-effect class="muted" style="font-size:var(--fs-13);margin:6px 0 10px"></div>
+      <div data-effect class="muted" style="font-size:var(--fs-base);margin:6px 0 10px"></div>
       <div class="toolbar"><button class="btn" data-preview>미리보기 (최근 24시간)</button><button class="btn primary" data-save>예외 추가</button></div>
     </div>`;
     body.querySelector('[data-term]').value = preset.term || '';

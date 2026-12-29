@@ -1,0 +1,148 @@
+/* 탐지 — 알림 이력·상세·처리 기록, 규칙 목록·편집, 알림 대상·무음·예외. 토큰은 tokens.css, 공용 부품은 app.css */
+
+/* ------------------------------------------------------------------ 알림 */
+.rule-coverage { margin-top: 3px; font-size: var(--fs-sm); color: var(--muted); }
+.rule-coverage.gap { color: var(--warn-ink); }
+.rule-coverage.gap::before { content: '! '; font-weight: 600; }
+.note-count { font-size: var(--fs-sm); }
+/* 일괄 처리 막대: 긴 목록을 내려도 보이게 — 넓은 화면은 표 위에 붙고, 좁은 화면은 화면 아래에 떠 있다 */
+.bulk-bar { position: sticky; top: var(--mast-h); z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; margin: 10px 12px 0; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.bulk-bar[hidden] { display: none; }
+@media (max-width: 999px) {
+  .bulk-bar { position: fixed; top: auto; left: 12px; right: 12px; bottom: 12px; z-index: 39; margin: 0; box-shadow: var(--shadow); }
+  .card:has(> .bulk-bar:not([hidden])) { padding-bottom: 130px; } /* 마지막 행이 떠 있는 막대에 가리지 않게 */
+}
+.bulk-bar .input { flex: 1 1 220px; min-width: 0; }
+.bulk-done { margin: 0 0 10px; }
+/* 알림 상세: 처리 상자, 처리 기록 */
+.handle-box { border-radius: var(--radius); background: var(--fill); padding: 14px 16px; margin: 0 0 18px; display: flex; flex-direction: column; gap: 12px; }
+.handle-box .seg { background: var(--surface); }   /* 면 위에 면을 겹치면 글자 대비가 4.5 아래로 내려간다 */
+.handle-state { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.handle-box .inline-form { border-top: 1px solid var(--border); padding-top: 12px; }
+.note-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.note-form textarea { flex: 1 1 260px; min-width: 0; }
+.notifier { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.notifier:last-child { border-bottom: 0; padding-bottom: 0; }
+.notifier-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
+.notifier-top .btn { margin-left: auto; }
+.status-strip { padding: 11px 16px; flex-direction: row; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.card.status-strip + .card { margin-top: 0; }
+/* 문제가 있을 때만 색을 띤다 — 정상과 똑같은 회색 카드라 '알림 멈춤'을 지나쳤다 */
+.status-strip:has(.status-problems) { border-color: color-mix(in srgb, var(--warning) 30%, transparent); background: color-mix(in srgb, var(--warning) 7%, var(--surface)); }
+.status-strip:has(.status.down) { border-color: color-mix(in srgb, var(--critical) 30%, transparent); background: color-mix(in srgb, var(--critical) 8%, var(--surface)); }
+.status-strip > .status { font-weight: 600; }
+.status-problems { flex: 1 1 100%; list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 6px; line-height: 1.6; color: var(--ink-2); }
+.status-problems li { display: flex; gap: 8px; }
+.status-problems li::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 8px; border-radius: 50%; background: var(--warning); }
+.status-problems li.bad { color: var(--bad-ink); }
+.status-problems li.bad::before { background: var(--critical); }
+/* ---------------------------------------------------- 알림 규칙 관리 */
+.rules-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; align-items: start; }
+.rule-groups { position: sticky; top: calc(var(--mast-h) + 20px); }
+.group-list { display: flex; flex-direction: column; gap: 1px; padding: 8px; }
+.group-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); text-align: left; cursor: pointer; transition: background-color 0.12s; }
+.group-item:hover { background: var(--hover); color: var(--ink); }
+.group-item.on { background: var(--accent-wash); color: var(--ink); font-weight: 500; }
+.group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-count { font-size: var(--fs-sm); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rule-toolbar { --ctl-sm: var(--ctl); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; }   /* 32px 단추 옆의 고르기 칸도 32px */
+.rule-toolbar > .btn.ghost:last-child { margin-right: -10px; }
+.rule-toolbar .input[type="search"] { flex: 0 1 200px; }
+.pick-all-narrow { display: none; align-items: center; gap: 6px; cursor: pointer; }
+.rules-table td { vertical-align: top; }   /* 줄마다 높이가 달라 가운데로 맞추면 스위치·이름·조건이 서로 다른 높이에 놓인다 */
+.rules-table td > .switch { margin-top: 1px; }
+.rules-table td[data-run], .rules-table .run-chip { white-space: normal; max-width: 112px; }   /* '학습 중 (n일 남음)' 이 길어 표가 옆으로 넘쳤다 */
+.rules-table tr.rule-off td { color: var(--muted); }
+.rule-cell { width: 44%; min-width: 200px; }
+.rule-title { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.rule-sid { margin-left: auto; font-size: var(--fs-sm); }   /* 번호는 칸의 오른쪽 끝에 세로로 맞춘다 — 따로 칸을 두면 설명이 서너 줄로 접혔다 */
+.rule-desc { color: var(--ink-2); font-size: var(--fs-sm); margin-top: 2px; max-width: 60ch; text-wrap: pretty; }
+.rules-table tr.rule-off .rule-desc { color: var(--muted); }
+.rule-tags .type-tag { color: var(--muted); }   /* 규정·기법 번호는 참고 값 — 설명보다 물러나게 */
+.rule-tags { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+.rule-cond { min-width: 218px; max-width: 300px; overflow-wrap: anywhere; }
+.rule-crit { font-size: var(--fs-sm); margin-top: 2px; }
+.rule-foot { font-size: var(--fs-sm); margin: 0; padding: 12px 16px; }
+.target-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.target-grid .notifier { border-bottom: 0; padding-bottom: 0; }
+
+/* 규칙 편집기 (ruleform.js) */
+.rule-preview { position: sticky; top: -18px; z-index: 2; margin: -18px -24px 18px; padding: 16px 24px 14px; background: var(--surface); }
+/* 스크롤되는 곳 안의 줄은 글과 같은 폭으로 — 끝까지 긋는 줄은 스크롤 막대에서 10px 끊겼다 */
+.rule-preview::after { bottom: 0; }
+.sig { font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.6; background: var(--page); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 130px; overflow: auto; }
+.rule-sentence { margin: 10px 0 0; line-height: 1.6; }
+/* 조사 플레이북 (B-66) */
+.pb-steps { margin: 0; padding-left: 20px; display: grid; gap: 14px; }
+.pb-why { font-size: var(--fs-base); margin-top: 2px; }
+.pb-run { margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.pb-run code { overflow-wrap: anywhere; }
+.pb-top { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+.pb-events { list-style: none; margin: 6px 0 0; padding: 0; font-size: var(--fs-base); display: grid; gap: 2px; }
+.pb-events li { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pb-events li:hover { background: var(--hover); }
+/* 관련 알림 (B-67) — 상세 패널은 좁아 표 대신 두 줄 목록. 개체 칩은 글자 그대로 이어 붙인다 */
+.entity-chips { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; }
+.entity-chip { color: var(--ink); text-decoration: none; }
+.entity-chip:hover { background: var(--fill-2); }
+.rel-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.rel-list li { padding: 9px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.rel-list li:hover { background: var(--hover); }
+.rel-head { display: flex; gap: 4px 8px; align-items: center; flex-wrap: wrap; }
+.rel-head .rel-status { margin-left: auto; }
+.tactic-steps { margin: -6px 0 10px; padding-left: 20px; display: grid; gap: 2px; }
+.rule-tactics { margin-left: 2px; font-size: var(--fs-sm); }
+.rel-meta { margin-top: 3px; font-size: var(--fs-base); display: flex; gap: 2px 8px; align-items: center; flex-wrap: wrap; }
+.pb-answer { margin-top: 6px; display: flex; gap: 6px; }
+.pb-answer .input { flex: 1; min-width: 0; }
+/* 규칙 시험기 (B-52) */
+.rule-test-fail td { background: color-mix(in srgb, var(--critical) 8%, transparent); }
+.cond-list { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.cond-row { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) auto; gap: 6px; align-items: center; width: 100%; }
+.sentence-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.unit-input { display: inline-flex; gap: 4px; }
+.unit-input .input { width: 78px; }
+.unit-input .select { width: 82px; }
+.preview-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.preview-stats > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--fill); }
+.preview-stats b { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; }
+.preview-stats span { font-size: var(--fs-sm); color: var(--muted); }
+/* 규칙 관리: 1280px 미만이면 규칙 묶음을 표 위의 줄로 (표에 폭을 준다) */
+@media (max-width: 1279px) {
+  .rules-layout { grid-template-columns: 1fr; gap: 12px; }
+  .rule-groups { position: static; }
+  .rule-groups .card-head { display: none; }
+  .group-list { flex-direction: row; overflow-x: auto; gap: 4px; }
+  .group-item { width: auto; flex: none; }
+  .group-name { overflow: visible; }
+}
+/* 옆에 선 묶음 목록: '전체' 줄에는 스위치가 없어 숫자가 혼자 오른쪽으로 나갔다 (작은 스위치 28 + 간격 10) */
+@media (min-width: 1280px) { .group-list:has(.switch) > .group-item:not(:has(.switch)) .group-count { margin-right: 38px; } }
+
+/* ---- 좁은 화면·손가락 화면 */
+@media (max-width: 699px) {
+  /* 알림 한 건이 화면의 1/3 을 차지했다 — 무엇인지 바로 아는 칸은 이름을 빼고 모은다 (칸 순서는 views/alerts.js 의 알림 이력 표) */
+  .alert-table.stack tr:has(> .pick) { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pick sev rule rule" "tgt tgt tgt n" "st st st time" "dlv dlv dlv dlv"; align-items: center; gap: 6px 8px; }
+  .alert-table.stack .pick ~ td::before, .alert-table.stack .pick::before { content: none; }
+  .alert-table.stack .pick { grid-area: pick; }
+  .alert-table.stack .pick ~ td:nth-child(2) { grid-area: time; font-size: var(--fs-sm); color: var(--muted); }
+  .alert-table.stack .pick ~ td:nth-child(3) { grid-area: sev; }
+  .alert-table.stack .pick ~ td:nth-child(4) { grid-area: rule; }
+  .alert-table.stack .pick ~ td:nth-child(5) { grid-area: tgt; }
+  .alert-table.stack .pick ~ td:nth-child(6) { grid-area: n; flex-direction: row; align-items: baseline; gap: 6px; }
+  .alert-table.stack .pick ~ td:nth-child(6)::before { content: attr(data-label); }
+  .alert-table.stack .pick ~ td:nth-child(7) { grid-area: st; display: block; }
+  .alert-table.stack .pick ~ td:nth-child(8) { grid-area: dlv; display: block; }
+  /* 규칙 카드: 스위치는 이름과 같은 줄의 오른쪽 끝에, 짧은 칸 셋은 한 줄에 */
+  .rules-table.stack tr { position: relative; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rules-table.stack td:nth-child(-n+2)::before { content: none; }
+  .rules-table.stack td:first-child { position: absolute; top: 14px; right: 16px; }
+  .rules-table.stack .rule-title { padding-right: 48px; }
+  .rules-table.stack :is(.rule-cell, .rule-cond) { grid-column: 1 / -1; }
+  .rules-table.stack td:last-child { grid-column: auto; }
+  .rule-preview { margin: -16px -16px 16px; padding: 14px 16px 12px; top: -16px; }
+  .form-actions { margin: 8px -16px -40px; padding: 12px 16px 16px; bottom: -40px; }
+  .rule-preview::after, .form-actions::before { left: 16px; right: 16px; }
+  .rule-toolbar .input[type="search"] { flex: 1 1 100%; }
+  .rules-table .rule-cell, .rules-table .rule-cond { min-width: 0; max-width: none; }
+}

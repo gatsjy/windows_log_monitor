@@ -27,7 +27,7 @@ function showTempPassword(body, username, password, title) {
     <p><b>${username}</b> 계정의 임시 비밀번호입니다. 사용자에게 안전한 방법으로 전달하세요.</p>
     <div class="temp-password">${password}</div>
     <div class="toolbar"><button class="btn" data-copy>복사</button><button class="btn primary" data-done>확인</button></div>
-    <p class="muted" style="font-size:var(--fs-12)">이 창을 닫으면 다시 볼 수 없습니다. 첫 로그인 때 비밀번호를 변경해야 합니다.</p>`;
+    <p class="muted" style="font-size:var(--fs-sm)">이 창을 닫으면 다시 볼 수 없습니다. 첫 로그인 때 비밀번호를 변경해야 합니다.</p>`;
   body.querySelector('[data-copy]').addEventListener('click', async (e) => {
     try { await navigator.clipboard.writeText(password); e.target.textContent = '복사됨'; } catch { e.target.textContent = '복사 실패'; }
   });
@@ -226,10 +226,10 @@ async function mountGroups(root) {
     }
     el.innerHTML = html`<div class="group-cards">${data.items.map((g) => html`
       <section class="card group-card" data-id="${g.id}" role="button" tabindex="0">
-        <div class="card-head"><h2 class="card-title" style="color:var(--ink);font-size:var(--fs-15)">${g.name}</h2>
-          <span class="muted num" style="font-size:var(--fs-12)">${g.member_ids.length}명</span></div>
+        <div class="card-head"><h2 class="card-title" style="color:var(--ink);font-size:var(--fs-md)">${g.name}</h2>
+          <span class="muted num" style="font-size:var(--fs-sm)">${g.member_ids.length}명</span></div>
         <div class="card-body">
-          ${g.description ? html`<p class="muted" style="margin:0 0 10px;font-size:var(--fs-13)">${g.description}</p>` : ''}
+          ${g.description ? html`<p class="muted" style="margin:0 0 10px;font-size:var(--fs-base)">${g.description}</p>` : ''}
           <div class="kv" style="margin:0">
             <dt>기능 권한</dt><dd style="flex-wrap:wrap;gap:4px">${g.permissions.length ? g.permissions.map((p) => html`<span class="type-tag">${(data.permissions[p] || p).split(' (')[0]}</span>`) : html`<span class="muted">조회만</span>`}</dd>
             <dt>조회 범위</dt><dd>${scopeText(g)}</dd>
@@ -259,13 +259,13 @@ async function mountGroups(root) {
       </section>
       <section class="form-section">
         <h3>기능 권한</h3>
-        <p class="muted" style="margin:0;font-size:var(--fs-13)">선택하지 않으면 조회만 할 수 있습니다.</p>
+        <p class="muted" style="margin:0;font-size:var(--fs-base)">선택하지 않으면 조회만 할 수 있습니다.</p>
         <div class="check-list tall" style="max-height:none">${Object.entries(data.permissions).map(([k, label]) => html`
           <label><input type="checkbox" data-perm="${k}" ${g.permissions.has(k) ? 'checked' : ''}>${label}</label>`)}</div>
       </section>
       <section class="form-section">
         <h3>조회 범위</h3>
-        <p class="muted" style="margin:0;font-size:var(--fs-13)">둘 다 비우면 전체를 조회합니다. 둘 다 지정하면 분류와 PC가 모두 일치하는 로그만 조회합니다.</p>
+        <p class="muted" style="margin:0;font-size:var(--fs-base)">둘 다 비우면 전체를 조회합니다. 둘 다 지정하면 분류와 PC가 모두 일치하는 로그만 조회합니다.</p>
         <div class="field"><span>분류</span><div class="chips">${Object.keys(data.categories).map((c) => html`
           <button type="button" class="chip ${g.cats.has(c) ? 'on' : ''}" data-cat="${c}">${categoryLabel(c)}</button>`)}</div></div>
         <label class="field"><span>PC 이름 (쉼표로 구분, * 사용 가능)</span><input class="input" data-hosts value="${g.hosts}" placeholder="예: MED-*, DB-01"></label>
@@ -274,7 +274,7 @@ async function mountGroups(root) {
         <h3>구성원</h3>
         <div class="check-list tall">${users.map((u) => html`
           <label><input type="checkbox" data-member="${u.id}" ${g.members.has(u.id) ? 'checked' : ''}>${u.display_name || u.username}
-            <span class="muted" style="font-size:var(--fs-12)">${u.username} · ${u.role_label}${u.is_active ? '' : ' · 비활성'}</span></label>`)}</div>
+            <span class="muted" style="font-size:var(--fs-sm)">${u.username} · ${u.role_label}${u.is_active ? '' : ' · 비활성'}</span></label>`)}</div>
       </section>
       <div data-msg></div>
       <div class="form-actions">
@@ -439,30 +439,30 @@ async function mountReviews(root) {
             ${u.now_active === null ? html`<div class="muted">삭제된 계정</div>` : ''}</td>
           <td>${u.role_label}${u.groups.length ? html`<div>${u.groups.map((g) => html`<span class="type-tag" style="margin-right:4px">${g}</span>`)}</div>` : ''}
             ${u.scoped ? html`<div class="muted">조회 범위 제한</div>` : ''}</td>
-          <td style="font-size:var(--fs-12)">${u.permissions.length ? u.permissions.join(', ') : html`<span class="muted">조회만</span>`}${u.mfa ? html`<div class="muted">2단계 인증 사용</div>` : ''}</td>
+          <td style="font-size:var(--fs-sm)">${u.permissions.length ? u.permissions.join(', ') : html`<span class="muted">조회만</span>`}${u.mfa ? html`<div class="muted">2단계 인증 사용</div>` : ''}</td>
           <td class="nowrap muted">${u.last_used ? fmtRelative(u.last_used) : '없음'}</td>
           <td>${u.is_active && open ? html`<div class="toolbar" style="flex-wrap:wrap;gap:6px">
               <select class="input" data-decision="${u.id}" aria-label="${u.username} 결정">
                 <option value="">선택</option>${DECISIONS.map(([v, l]) => html`<option value="${v}" ${u.decision?.decision === v ? 'selected' : ''}>${l}</option>`)}</select>
               <input class="input" data-note="${u.id}" maxlength="1000" placeholder="사유 (회수·조정은 필수)" value="${u.decision?.note || ''}" aria-label="${u.username} 사유">
               <button class="btn sm" data-save="${u.id}">저장</button></div>
-              ${u.decision ? html`<div class="muted" style="font-size:var(--fs-12)">${u.decision.author} · ${fmtTime(u.decision.at, { seconds: false })}</div>` : ''}`
+              ${u.decision ? html`<div class="muted" style="font-size:var(--fs-sm)">${u.decision.author} · ${fmtTime(u.decision.at, { seconds: false })}</div>` : ''}`
             : u.decision ? html`<b>${DECISION_LABEL[u.decision.decision]}</b> ${u.decision.note ? html`<span class="muted">· ${u.decision.note}</span>` : ''}
-              <div class="muted" style="font-size:var(--fs-12)">${u.decision.author} · ${fmtTime(u.decision.at, { seconds: false })}</div>` : html`<span class="muted">–</span>`}
+              <div class="muted" style="font-size:var(--fs-sm)">${u.decision.author} · ${fmtTime(u.decision.at, { seconds: false })}</div>` : html`<span class="muted">–</span>`}
             ${u.decision?.decision === 'revoke' && u.now_active ? html`<div><button class="btn sm danger" data-disable="${u.id}" data-name="${u.username}">비활성화</button></div>` : ''}</td>
         </tr>`)}</tbody></table></div>
       <div class="section-title">결재</div>
       ${r.status === 'open' ? html`<div class="toolbar" style="flex-wrap:wrap">
           <input class="input" data-sign-note maxlength="1000" placeholder="점검 의견 (선택)" style="flex:1;min-width:200px">
           <button class="btn primary" data-sign ${r.missing.length ? 'disabled' : ''}>점검 완료 서명</button></div>
-          ${r.missing.length ? html`<p class="muted" style="font-size:var(--fs-12)">미결정 계정 ${r.missing.length}개: ${r.missing.slice(0, 5).join(', ')}${r.missing.length > 5 ? ' …' : ''}</p>` : ''}`
+          ${r.missing.length ? html`<p class="muted" style="font-size:var(--fs-sm)">미결정 계정 ${r.missing.length}개: ${r.missing.slice(0, 5).join(', ')}${r.missing.length > 5 ? ' …' : ''}</p>` : ''}`
         : r.status === 'signed' ? html`<p>${r.signed.author} 서명 · ${fmtTime(r.signed.at, { seconds: false })}${r.signed.note ? ` · ${r.signed.note}` : ''}</p>
           ${signedByMe ? html`<p class="muted">본인이 서명한 검토입니다. 다른 관리자가 승인하거나 반려해야 합니다.</p>` : html`<div class="toolbar" style="flex-wrap:wrap">
             <input class="input" data-approve-note maxlength="1000" placeholder="의견 (반려는 필수)" style="flex:1;min-width:200px">
             <button class="btn primary" data-approve>승인</button><button class="btn" data-reject>반려</button></div>`}`
         : html`<p>${r.signed?.author} 서명 → <b>${r.approved.author}</b> 승인 · ${fmtTime(r.approved.at, { seconds: false })}${r.approved.note ? ` · ${r.approved.note}` : ''}</p>`}
       <div class="section-title">기록</div>
-      <ul class="ref-list" style="font-size:var(--fs-12)">${r.entries.slice().reverse().map((e) => html`<li>${fmtTime(e.at)} · ${e.author} · <b>${ENTRY_LABEL[e.kind]}</b>
+      <ul class="ref-list" style="font-size:var(--fs-sm)">${r.entries.slice().reverse().map((e) => html`<li>${fmtTime(e.at)} · ${e.author} · <b>${ENTRY_LABEL[e.kind]}</b>
         ${e.username ? ` ${e.username} → ${DECISION_LABEL[e.decision]}` : ''}${e.note ? html` <span class="muted">· ${e.note}</span>` : ''}</li>`)}</ul>`;
     if (scroll) body.scrollTop = scroll;   // 저장한 뒤 같은 줄 근처를 계속 보게
 

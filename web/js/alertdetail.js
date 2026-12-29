@@ -63,7 +63,7 @@ function lifecycle(alert, p) {
       lines.push(`지연 수신된 로그 포함 · 발생 시각 ${fmtTime(p.first_event_at)} ~ ${fmtTime(p.last_event_at)}. 전송 지연과 PC 시계를 확인하세요.`);
     }
   }
-  return lines.length ? html`<div class="hint-box" style="margin:-6px 0 14px;font-size:var(--fs-12)">${lines.map((l) => html`<div>${l}</div>`)}</div>` : '';
+  return lines.length ? html`<div class="hint-box" style="margin:-6px 0 14px;font-size:var(--fs-sm)">${lines.map((l) => html`<div>${l}</div>`)}</div>` : '';
 }
 
 export function deliveryChips(deliveries = []) {
@@ -147,7 +147,7 @@ function correlationBlock(c) {
       <div class="rel-head">${severityBadge(a.severity)}<b>${a.rule}</b>${a.group_key ? html`<span class="muted">· ${a.group_key}</span>` : ''}</div>
       <div class="rel-meta"><span class="num muted">${fmtTime(a.fired_at)}</span>${(a.tactics ?? []).map((t) => html`<span class="type-tag">${t}</span>`)}</div>
     </li>`)}</ul>` : ''}
-    ${(c.count ?? items.length) > items.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:var(--fs-12)">외 ${fmtNum(c.count - items.length)}건. 전체 목록은 개체 페이지에서 확인하세요.</p>` : ''}`;
+    ${(c.count ?? items.length) > items.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:var(--fs-sm)">외 ${fmtNum(c.count - items.length)}건. 전체 목록은 개체 페이지에서 확인하세요.</p>` : ''}`;
 }
 
 function termsBlock(t) {
@@ -155,7 +155,7 @@ function termsBlock(t) {
   if (t.items) {
     return html`<div class="table-wrap" style="margin:-6px 0 14px"><table class="table no-stack"><thead><tr>${fields.map((k) => html`<th>${termName(k)}</th>`)}<th>처음 본 시각</th></tr></thead>
       <tbody>${t.items.map((i) => html`<tr>${i.values.map((v) => html`<td>${v}</td>`)}<td class="nowrap">${i.first_ts ? ts(i.first_ts) : '–'}</td></tr>`)}</tbody></table></div>
-      ${t.count > t.items.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:var(--fs-12)">외 ${fmtNum(t.count - t.items.length)}개. 전체 목록은 이벤트 검색에서 확인하세요.</p>` : ''}`;
+      ${t.count > t.items.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:var(--fs-sm)">외 ${fmtNum(t.count - t.items.length)}개. 전체 목록은 이벤트 검색에서 확인하세요.</p>` : ''}`;
   }
   return html`<dl class="kv" style="margin:-6px 0 14px">${fields.map((k, i) => html`<dt>${termName(k)}</dt><dd><b>${t.values?.[i] ?? ''}</b></dd>`)}
     ${t.first_ts ? html`<dt>처음 본 시각</dt><dd>${fmtTime(t.first_ts)}</dd>` : ''}${t.host ? html`<dt>PC</dt><dd>${t.host}</dd>` : ''}</dl>`;
@@ -218,12 +218,12 @@ async function relatedSection(box, alert, onChange) {
   }
   const e = res.entities;
   if (!e.host.length && !e.account.length && !e.ip.length) {
-    box.innerHTML = html`<p class="muted" style="font-size:var(--fs-13)">이 알림에는 PC·계정·IP 값이 없습니다.</p>`;
+    box.innerHTML = html`<p class="muted" style="font-size:var(--fs-base)">이 알림에는 PC·계정·IP 값이 없습니다.</p>`;
     return;
   }
   box.innerHTML = res.items.length ? html`${relatedList(res.items)}
-    ${res.truncated ? html`<p class="muted" style="font-size:var(--fs-12)">관련도가 높은 ${fmtNum(res.items.length)}건만 표시합니다. 전체 목록은 개체 페이지에서 확인하세요.</p>` : ''}`
-    : html`<p class="muted" style="font-size:var(--fs-13)">앞뒤 ${fmtDuration(res.window_sec)} 안에 PC·계정·IP가 같은 다른 알림이 없습니다.</p>`;
+    ${res.truncated ? html`<p class="muted" style="font-size:var(--fs-sm)">관련도가 높은 ${fmtNum(res.items.length)}건만 표시합니다. 전체 목록은 개체 페이지에서 확인하세요.</p>` : ''}`
+    : html`<p class="muted" style="font-size:var(--fs-base)">앞뒤 ${fmtDuration(res.window_sec)} 안에 PC·계정·IP가 같은 다른 알림이 없습니다.</p>`;
   bindAlertRows(box, onChange);
 }
 
@@ -287,7 +287,7 @@ export async function openAlert(id, { onChange } = {}) {
       ${lifecycle(alert, p)}
       ${p.kind === 'new_terms' ? termsBlock(p.terms ?? {}) : ''}
       ${p.kind === 'correlation' ? correlationBlock(p.correlation ?? {}) : ''}
-      ${p.distinct_values?.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:var(--fs-12)">${p.distinct_values.join(', ')}${p.distinct_count > p.distinct_values.length ? ` … 외 ${fmtNum(p.distinct_count - p.distinct_values.length)}` : ''}</p>` : ''}
+      ${p.distinct_values?.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:var(--fs-sm)">${p.distinct_values.join(', ')}${p.distinct_count > p.distinct_values.length ? ` … 외 ${fmtNum(p.distinct_count - p.distinct_values.length)}` : ''}</p>` : ''}
 
       <div class="handle-box">
         <div class="handle-state">${statusChip(alert)}
@@ -309,7 +309,7 @@ export async function openAlert(id, { onChange } = {}) {
       ${builtin ? (configLines.length ? html`<div class="hint-box" style="margin-bottom:14px;white-space:pre-line">${configLines.join('\n')}</div>` : '')
         : p.description ? html`<div class="hint-box" style="margin-bottom:14px">${p.description}</div>` : ''}
       ${p.tags?.length ? html`<div style="margin:-6px 0 12px">${p.tags.map((t) => html`<span class="type-tag" style="margin-right:4px">${t}</span>`)}</div>` : ''}
-      ${p.routes?.length ? html`<div class="muted" style="margin:-6px 0 12px;font-size:var(--fs-12)">받는 곳 경로: ${p.routes.join(' → ')}</div>` : ''}
+      ${p.routes?.length ? html`<div class="muted" style="margin:-6px 0 12px;font-size:var(--fs-sm)">받는 곳 경로: ${p.routes.join(' → ')}</div>` : ''}
       <dl class="kv">
         <dt>발생 시각</dt><dd>${fmtTime(alert.fired_at)} <span class="muted">(${fmtRelative(alert.fired_at)})</span></dd>
         ${alert.first_event_at ? html`<dt>이벤트 시각</dt><dd>${fmtTime(alert.first_event_at)} ~ ${fmtTime(alert.last_event_at, { date: false })}</dd>` : ''}
@@ -344,7 +344,7 @@ export async function openAlert(id, { onChange } = {}) {
       <div data-msg></div>
 
       <div class="section-title">전송 상태</div>
-      ${!alert.deliveries.length ? html`<p class="muted" style="margin:0 0 8px;font-size:var(--fs-13)">전송 기록이 없습니다. 받는 곳이 없거나 무음·관찰 중에 발생한 알림입니다.</p>` : html`
+      ${!alert.deliveries.length ? html`<p class="muted" style="margin:0 0 8px;font-size:var(--fs-base)">전송 기록이 없습니다. 받는 곳이 없거나 무음·관찰 중에 발생한 알림입니다.</p>` : html`
       <div class="table-wrap"><table class="table">
         <thead><tr><th>알림 대상</th><th>상태</th><th class="r">시도</th><th>전송 시각</th><th>마지막 오류</th></tr></thead>
         <tbody>${alert.deliveries.map((d) => html`<tr>
@@ -423,7 +423,7 @@ async function playbookSection(box, alert, noted) {
     return;
   }
   if (!pb.available) {
-    box.innerHTML = html`<p class="muted" style="font-size:var(--fs-13)">이 규칙의 플레이북이 없습니다. 추가하려면 <code>config/playbooks/&lt;규칙 번호&gt;.yaml</code> 파일을 만드세요.</p>`;
+    box.innerHTML = html`<p class="muted" style="font-size:var(--fs-base)">이 규칙의 플레이북이 없습니다. 추가하려면 <code>config/playbooks/&lt;규칙 번호&gt;.yaml</code> 파일을 만드세요.</p>`;
     return;
   }
   if (pb.error) { box.innerHTML = errorBox(new Error(pb.error)); return; }
@@ -498,7 +498,7 @@ function silenceForm(box, alert, done) {
   // 처음 보는 값(B-47)은 대상 이름이 값 조합 — 그 PC 의 점검이면 PC 로 거는 것을 먼저(PC 범위 사용자는 PC 로만 걸 수 있다)
   const pc = alert.terms_host || '';
   box.innerHTML = html`<div class="inline-form">
-    <p class="muted" style="margin:0;font-size:var(--fs-12)">무음 중 발생한 알림은 이력에만 남고 보내지 않습니다. 무음이 끝난 뒤 새 로그가 들어오면 다시 알립니다.</p>
+    <p class="muted" style="margin:0;font-size:var(--fs-sm)">무음 중 발생한 알림은 이력에만 남고 보내지 않습니다. 무음이 끝난 뒤 새 로그가 들어오면 다시 알립니다.</p>
     <div class="field"><span>범위</span><div class="seg" data-scope>
       ${pc ? html`<button type="button" data-v="pc" class="on">이 규칙 · PC ${pc}</button>` : ''}
       ${hasKey ? html`<button type="button" data-v="one" class="${pc ? '' : 'on'}">이 규칙 · ${alert.group_key}</button>` : ''}

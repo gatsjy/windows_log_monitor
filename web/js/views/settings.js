@@ -52,12 +52,12 @@ function usedBy(list, report) {
 
 function usedNote(t) {
   const parts = [t?.used_by?.length ? `규칙 ${t.used_by.join(', ')}` : '', t?.report_target ? '점검 보고서' : ''].filter(Boolean);
-  return parts.length ? html`<p class="muted" style="margin:0;font-size:var(--fs-12)">사용 중: ${parts.join(' · ')}. 이름을 변경하거나 삭제하려면 해당 설정에서 먼저 제외하세요.</p>` : '';
+  return parts.length ? html`<p class="muted" style="margin:0;font-size:var(--fs-sm)">사용 중: ${parts.join(' · ')}. 이름을 변경하거나 삭제하려면 해당 설정에서 먼저 제외하세요.</p>` : '';
 }
 
 async function run(button, out, fn) {
   button.disabled = true;
-  out.innerHTML = '<div class="muted" style="font-size:var(--fs-12)">처리 중…</div>';
+  out.innerHTML = '<div class="muted" style="font-size:var(--fs-sm)">처리 중…</div>';
   try {
     await fn();
   } catch (err) {
@@ -113,14 +113,14 @@ async function contacts(body) {
         <tbody>${items.map((c) => html`<tr class="${c.is_active ? '' : 'muted'}">
           <td class="nowrap"><b>${c.name}</b></td>
           <td class="nowrap">${c.department || '–'}</td>
-          <td class="nowrap mono" style="font-size:var(--fs-12)">${c.email || html`<span class="tag-bad">없음</span>`}</td>
+          <td class="nowrap mono" style="font-size:var(--fs-sm)">${c.email || html`<span class="tag-bad">없음</span>`}</td>
           <td class="nowrap">${c.phone || '–'}</td>
           <td>${c.groups.length ? c.groups.map((g) => html`<span class="dlv">${g}</span>`) : html`<span class="muted">없음</span>`}</td>
           <td class="nowrap">${c.is_active ? '받음' : '받지 않음'}</td>
           <td class="nowrap r"><button class="btn sm" data-edit="${c.id}">수정</button></td>
         </tr>`)}</tbody></table></div>` : html`<div class="empty">등록된 수신자가 없습니다.</div>`}</div>
     </section>
-    <p class="muted" style="font-size:var(--fs-12)">수신자는 로그인 계정과 별개입니다. <b>수신 그룹</b>에 속한 수신자만 메일을 받습니다.</p>`;
+    <p class="muted" style="font-size:var(--fs-sm)">수신자는 로그인 계정과 별개입니다. <b>수신 그룹</b>에 속한 수신자만 메일을 받습니다.</p>`;
 
   const edit = (c) => {
     const drawer = openDrawer({ title: c ? `수신자 수정: ${c.name}` : '수신자 추가' });
@@ -186,7 +186,7 @@ async function groups(body) {
       <div class="card-body flush"><div class="table-wrap"><table class="table">
         <thead><tr><th>그룹</th><th>구성원</th><th class="r">메일 받는 인원</th><th>받을 최소 수준</th><th>사용</th><th></th></tr></thead>
         <tbody>${items.map((g) => html`<tr>
-          <td class="nowrap"><b>${g.name}</b>${g.description ? html`<div class="muted" style="font-size:var(--fs-12)">${g.description}</div>` : ''}</td>
+          <td class="nowrap"><b>${g.name}</b>${g.description ? html`<div class="muted" style="font-size:var(--fs-sm)">${g.description}</div>` : ''}</td>
           <td>${g.member_ids.length ? g.member_ids.map((id) => html`<span class="dlv">${byId[id]?.name ?? id}</span>`) : html`<span class="muted">없음</span>`}</td>
           <td class="r num ${g.deliverable ? '' : 'tag-bad'}">${fmtNum(g.deliverable)}</td>
           <td class="nowrap">${MIN_LABEL[g.min_severity]}</td>
@@ -194,7 +194,7 @@ async function groups(body) {
           <td class="nowrap r"><button class="btn sm" data-edit="${g.id}">수정</button></td>
         </tr>`)}</tbody></table></div></div>
     </section>
-    <p class="muted" style="font-size:var(--fs-12)"><a href="#/alerts">알림 규칙</a>의 <code>notify</code>에 그룹 이름을 지정합니다. 예: <code>notify: [운영팀, 보안팀]</code><br>
+    <p class="muted" style="font-size:var(--fs-sm)"><a href="#/alerts">알림 규칙</a>의 <code>notify</code>에 그룹 이름을 지정합니다. 예: <code>notify: [운영팀, 보안팀]</code><br>
       메일 받는 인원은 '알림 받음'이고 이메일이 있는 구성원 수입니다.</p>`;
 
   const edit = (g) => {
@@ -264,9 +264,9 @@ async function channels(body, meta) {
         <thead><tr><th>이름</th><th>종류</th><th>대상</th><th>받을 최소 수준</th><th>사용</th><th>변경</th><th></th></tr></thead>
         <tbody>${items.map((c) => html`<tr class="${c.is_active ? '' : 'muted'}">
           <td class="nowrap"><b>${c.name}</b>${c.is_active ? '' : html` <span class="type-tag">사용 안 함</span>`}
-            ${c.description ? html`<div class="muted" style="font-size:var(--fs-12)">${c.description}</div>` : ''}</td>
+            ${c.description ? html`<div class="muted" style="font-size:var(--fs-sm)">${c.description}</div>` : ''}</td>
           <td class="nowrap">${c.type === 'oracle' ? `Oracle · ${meta.oracle_modes[c.config.mode] ?? ''}` : '웹훅'}</td>
-          <td class="mono" style="font-size:var(--fs-12);overflow-wrap:anywhere">${c.error ? html`<span class="tag-bad">${c.error}</span>` : c.target}</td>
+          <td class="mono" style="font-size:var(--fs-sm);overflow-wrap:anywhere">${c.error ? html`<span class="tag-bad">${c.error}</span>` : c.target}</td>
           <td class="nowrap">${MIN_LABEL[c.min_severity]}</td>
           <td class="nowrap">${usedBy(c.used_by, c.report_target)}</td>
           <td class="nowrap muted" title="${fmtTime(c.updated_at)}">${fmtRelative(c.updated_at)} · ${c.updated_by || ''}</td>
@@ -274,9 +274,9 @@ async function channels(body, meta) {
         </tr>`)}</tbody></table></div>` : html`<div class="empty">등록된 외부 연동이 없습니다.</div>`}</div>
     </section>
     <section class="card">
-      <div class="card-head"><h2 class="card-title">Oracle tnsnames.ora</h2><span class="muted mono" style="font-size:var(--fs-12)">${tns.path}</span></div>
+      <div class="card-head"><h2 class="card-title">Oracle tnsnames.ora</h2><span class="muted mono" style="font-size:var(--fs-sm)">${tns.path}</span></div>
       <div class="card-body">
-        <p class="muted" style="margin:0 0 8px;font-size:var(--fs-12)">접속 방식 'TNS 이름'에 사용합니다. Oracle 클라이언트의 tnsnames.ora 내용을 붙여 넣으세요.
+        <p class="muted" style="margin:0 0 8px;font-size:var(--fs-sm)">접속 방식 'TNS 이름'에 사용합니다. Oracle 클라이언트의 tnsnames.ora 내용을 붙여 넣으세요.
           별칭: ${tns.aliases.length ? tns.aliases.join(', ') : '없음'}</p>
         <textarea class="input editor" style="min-height:180px" data-tns spellcheck="false" placeholder="ERP_PROD =\n  (DESCRIPTION =\n    (ADDRESS = (PROTOCOL = TCP)(HOST = db.corp.local)(PORT = 1521))\n    (CONNECT_DATA = (SID = ORCL)))">${tns.text}</textarea>
         <div class="toolbar" style="margin-top:8px"><button class="btn" data-save-tns>저장</button><span data-tns-msg></span></div>
@@ -371,10 +371,10 @@ function editWebhook(c, meta, done) {
       ${formats.map((f) => html`<option value="${f.key}" ${f.key === current ? 'selected' : ''}>${f.label}</option>`)}
     </select></label>
     <div class="error-box" data-url-warning hidden></div>
-    <div class="muted" data-format-hint style="font-size:var(--fs-12);margin-top:-6px"></div>
+    <div class="muted" data-format-hint style="font-size:var(--fs-sm);margin-top:-6px"></div>
     <div class="hint-box" data-format-note hidden></div>
     <div class="toolbar"><button class="btn sm" type="button" data-preview>예시 미리보기</button>
-      <span class="muted" style="font-size:var(--fs-12)">전송하지 않고 본문만 표시합니다.</span></div>
+      <span class="muted" style="font-size:var(--fs-sm)">전송하지 않고 본문만 표시합니다.</span></div>
     <div data-preview-box></div>
     <label>추가 헤더 (한 줄에 하나)
       <textarea class="input mono" name="headers" rows="3" placeholder="${c?.has_headers ? '저장됨. 변경할 때만 입력, 모두 삭제하려면 - 입력' : '예: Authorization: Bearer 토큰'}"></textarea></label>
@@ -437,7 +437,7 @@ function editWebhook(c, meta, done) {
   form.querySelector('[data-preview]').addEventListener('click', (e) => run(e.target, previewBox, async () => {
     const res = await api.send('POST', '/api/settings/webhook-preview', { format: form.format.value });
     const extra = Object.entries(res.headers).filter(([k]) => !['Content-Type', 'User-Agent'].includes(k));
-    previewBox.innerHTML = html`${extra.length ? html`<div class="muted" style="font-size:var(--fs-12);margin-bottom:6px">함께 보내는 헤더: ${
+    previewBox.innerHTML = html`${extra.length ? html`<div class="muted" style="font-size:var(--fs-sm);margin-bottom:6px">함께 보내는 헤더: ${
       extra.map(([k, v]) => `${k}: ${v}`).join(', ')}</div>` : ''}<div data-json style="max-height:340px;overflow:auto"></div>`;
     jsonView(previewBox.querySelector('[data-json]'), res.body);
   }));
@@ -473,7 +473,7 @@ function editOracle(c, meta, aliases, done) {
     <div data-mode-fields="tns">
       <label>TNS 이름 (tnsnames.ora 별칭)<input class="input" name="tns_alias" list="tns-aliases" value="${cfg.tns_alias ?? ''}" placeholder="ERP_PROD"></label>
       <datalist id="tns-aliases">${aliases.map((a) => html`<option value="${a}">`)}</datalist>
-      <p class="muted" style="margin:4px 0 0;font-size:var(--fs-12)">${aliases.length ? `등록된 별칭: ${aliases.join(', ')}` : '등록된 별칭이 없습니다. tnsnames.ora를 먼저 저장하세요.'}</p>
+      <p class="muted" style="margin:4px 0 0;font-size:var(--fs-sm)">${aliases.length ? `등록된 별칭: ${aliases.join(', ')}` : '등록된 별칭이 없습니다. tnsnames.ora를 먼저 저장하세요.'}</p>
     </div>
     <div data-mode-fields="sid service"><div class="form-row">
       <label style="flex:2">호스트<input class="input" name="host" value="${cfg.host ?? ''}" placeholder="db.corp.local"></label>
@@ -485,18 +485,18 @@ function editOracle(c, meta, aliases, done) {
       <label style="flex:1">계정<input class="input" name="user" value="${cfg.user ?? ''}" autocomplete="off"></label>
       <label style="flex:1">비밀번호<input class="input" name="password" type="password" autocomplete="new-password" placeholder="${c?.has_secret ? SECRET_HINT : ''}"></label>
     </div>
-    <div class="toolbar"><button class="btn" type="button" data-probe>연결 시험</button><span class="muted" style="font-size:var(--fs-12)">입력한 값으로 접속만 확인합니다. 저장되지 않습니다.</span></div>
+    <div class="toolbar"><button class="btn" type="button" data-probe>연결 시험</button><span class="muted" style="font-size:var(--fs-sm)">입력한 값으로 접속만 확인합니다. 저장되지 않습니다.</span></div>
     <div data-probe-out></div>
 
     <div class="section-title" style="margin:10px 0 0">알림 SQL</div>
     <textarea class="input editor mono" name="sql" style="min-height:150px" spellcheck="false">${cfg.sql ?? meta.oracle_default_sql}</textarea>
-    <p class="muted" style="margin:0;font-size:var(--fs-12)">바인드 변수: ${meta.oracle_binds.map((b) => html`<code>:${b}</code> `)}
+    <p class="muted" style="margin:0;font-size:var(--fs-sm)">바인드 변수: ${meta.oracle_binds.map((b) => html`<code>:${b}</code> `)}
       · 시각: UTC TIMESTAMP · 프로시저 호출: <code>BEGIN 프로시저(:rule_name, :host); END;</code> · 기본 테이블 DDL: docs/oracle_alerts.sql</p>
 
     <div class="section-title" style="margin:10px 0 0">생존 신호 SQL <span class="muted" style="font-weight:400">(선택 · 1분마다 실행)</span></div>
     <textarea class="input editor mono" name="heartbeat_sql" style="min-height:70px" spellcheck="false"
       placeholder="MERGE INTO LOGMON_HEARTBEAT h USING dual ON (h.ID = 1) WHEN MATCHED THEN UPDATE SET h.AT = :at, h.STATUS = :status">${cfg.heartbeat_sql ?? ''}</textarea>
-    <p class="muted" style="margin:0;font-size:var(--fs-12)">DB 감시에서 이 행의 갱신 중단을 확인해 서버 장애를 감지합니다.
+    <p class="muted" style="margin:0;font-size:var(--fs-sm)">DB 감시에서 이 행의 갱신 중단을 확인해 서버 장애를 감지합니다.
       바인드 변수: ${(meta.oracle_heartbeat_binds || []).map((b) => html`<code>:${b}</code> `)} · status 값: ok, warn, down · 테이블 예시: docs/oracle_alerts.sql</p>
     <div data-error></div>
     <div class="toolbar"><button class="btn primary" type="submit">저장</button>
@@ -506,7 +506,7 @@ function editOracle(c, meta, aliases, done) {
   </form>
   ${c ? html`<div class="section-title">조회 쿼리 실행 <span class="muted" style="font-weight:400">(SELECT 전용 · 최대 200행 · 감사 로그에 기록)</span></div>
     <textarea class="input editor mono" data-query style="min-height:90px" spellcheck="false">SELECT * FROM LOGMON_ALERTS ORDER BY FIRED_AT DESC FETCH FIRST 20 ROWS ONLY</textarea>
-    <div class="toolbar" style="margin:8px 0"><button class="btn" data-run>실행</button><span class="muted" data-query-meta style="font-size:var(--fs-12)"></span></div>
+    <div class="toolbar" style="margin:8px 0"><button class="btn" data-run>실행</button><span class="muted" data-query-meta style="font-size:var(--fs-sm)"></span></div>
     <div data-query-out></div>` : ''}`;
 
   const form = drawer.querySelector('[data-oracle]');
@@ -576,7 +576,7 @@ function editOracle(c, meta, aliases, done) {
       drawer.querySelector('[data-query-meta]').textContent = `${fmtNum(r.rows.length)}행${r.truncated ? ' (200행까지 표시)' : ''} · ${r.elapsed_ms}ms`;
       qOut.innerHTML = r.columns.length ? html`<div class="table-wrap query-result"><table class="table">
         <thead><tr>${r.columns.map((col) => html`<th>${col}</th>`)}</tr></thead>
-        <tbody>${r.rows.map((row) => html`<tr>${row.map((v) => html`<td class="mono" style="font-size:var(--fs-12)">${v === null ? html`<span class="muted">NULL</span>` : String(v).slice(0, 300)}</td>`)}</tr>`)}</tbody>
+        <tbody>${r.rows.map((row) => html`<tr>${row.map((v) => html`<td class="mono" style="font-size:var(--fs-sm)">${v === null ? html`<span class="muted">NULL</span>` : String(v).slice(0, 300)}</td>`)}</tr>`)}</tbody>
       </table></div>` : '<div class="empty">조회 결과가 없습니다.</div>';
     });
   });
@@ -607,7 +607,7 @@ async function reportSettings(body) {
         <div class="field"><span>받는 곳</span>
           ${s.targets.length ? html`<div class="check-list">${s.targets.map((t) => html`
             <label><input type="checkbox" data-target="${t}" ${c.targets.includes(t) ? 'checked' : ''}>${t}</label>`)}</div>
-            <span class="muted" style="font-size:var(--fs-12)">수신 그룹에는 전체 내용을 메일로, 웹훅에는 요약과 링크를 보냅니다.</span>`
+            <span class="muted" style="font-size:var(--fs-sm)">수신 그룹에는 전체 내용을 메일로, 웹훅에는 요약과 링크를 보냅니다.</span>`
             : html`<span class="muted">등록된 수신 그룹이나 웹훅이 없습니다. '수신 그룹' 또는 '외부 연동' 탭에서 먼저 추가하세요.</span>`}
           ${gone.length ? html`<div class="error-box" style="margin-top:6px">등록되지 않은 받는 곳에는 전송되지 않습니다: ${gone.join(', ')}. 저장하면 목록에서 제외됩니다.</div>` : ''}</div>
         <div data-error></div>
@@ -654,7 +654,7 @@ async function smtp(body) {
         <label>보내는 사람<input class="input" name="sender" value="${v.sender ?? ''}" placeholder="${s.env.sender}"></label>
         <div data-error></div>
         <div class="toolbar"><button class="btn primary" type="submit">저장</button>
-          ${s.updated_at ? html`<span class="muted" style="font-size:var(--fs-12)">마지막 변경 ${fmtTime(s.updated_at)} · ${s.updated_by}</span>` : ''}</div>
+          ${s.updated_at ? html`<span class="muted" style="font-size:var(--fs-sm)">마지막 변경 ${fmtTime(s.updated_at)} · ${s.updated_by}</span>` : ''}</div>
       </form>
       <div class="section-title">테스트 메일</div>
       <div class="toolbar"><input class="input" data-to type="email" placeholder="받는 주소" style="width:260px"><button class="btn" data-test>보내기</button></div>
@@ -719,20 +719,20 @@ function backupCard(b) {
   const counts = (c) => (c ? Object.entries(c).map(([k, n]) => `${k} ${fmtNum(n)}`).join(' · ') : '');
   return html`<section class="card"><div class="card-body">
     <div class="section-title">DB 백업 · 복구 시험</div>
-    <p class="muted" style="font-size:var(--fs-12);margin:0 0 10px">매일 ${sch.time}(${sch.tz})에 백업하고 최근 ${sch.keep}개를 보관합니다.
+    <p class="muted" style="font-size:var(--fs-sm);margin:0 0 10px">매일 ${sch.time}(${sch.tz})에 백업하고 최근 ${sch.keep}개를 보관합니다.
       ${sch.verify_day ? `매주 ${sch.verify_day}요일에 임시 DB로 복구 시험을 합니다.` : '자동 복구 시험은 꺼져 있습니다.'}</p>
     ${b.problems.length ? b.problems.map((t) => html`<div class="error-box" style="margin-bottom:8px">${t}</div>`)
       : html`<div class="hint-box" style="margin-bottom:10px">${icon('check')} ${verifyNote(b)}</div>`}
     <dl class="kv" style="margin-bottom:10px">
       <dt>마지막 백업</dt><dd style="flex-wrap:wrap">${last ? html`${fmtTime(last.at)} <span class="muted">(${fmtRelative(last.at)} · ${mb(last.bytes)} · ${fmtNum(last.seconds)}초)</span>` : '기록 없음'}</dd>
-      ${last ? html`<dt>파일</dt><dd class="mono" style="font-size:var(--fs-12)" title="SHA-256 ${last.sha256}">backups/${last.file}</dd>` : ''}
+      ${last ? html`<dt>파일</dt><dd class="mono" style="font-size:var(--fs-sm)" title="SHA-256 ${last.sha256}">backups/${last.file}</dd>` : ''}
       <dt>복구 시험</dt><dd style="flex-wrap:wrap">${v ? html`${fmtTime(v.at)} ${v.ok ? html`<span class="tag-good">성공</span> <span class="muted">(${v.file} · ${counts(v.counts)})</span>`
         : html`<span class="tag-bad">실패</span> <span class="muted">${v.file} · ${v.reason ?? ''}</span>`}` : '기록 없음'}</dd>
       ${b.last_restore ? html`<dt>복원</dt><dd style="flex-wrap:wrap">${fmtTime(b.last_restore.at)} · ${b.last_restore.file}
         ${b.last_restore.safety_dump ? html`<span class="muted">(복원 전 DB: backups/${b.last_restore.safety_dump})</span>` : ''}</dd>` : ''}
       <dt>외부 저장소 복제</dt><dd style="flex-wrap:wrap">${replicaLine(b.replica)}</dd>
     </dl>
-    <p class="muted" style="font-size:var(--fs-12);margin:0">수동 실행: 백업 <code>docker compose exec backup backup.sh backup</code> ·
+    <p class="muted" style="font-size:var(--fs-sm);margin:0">수동 실행: 백업 <code>docker compose exec backup backup.sh backup</code> ·
       복구 시험 <code>docker compose exec backup backup.sh verify</code> · 복제 <code>docker compose exec backup backup.sh replicate</code><br>
       암호화 키가 있는 <code>.env</code>는 백업과 따로 보관하세요.</p>
   </div></section>`;
@@ -759,7 +759,7 @@ function retentionKinds(p) {
         <td class="r num">${min ? `${fmtNum(min)}일` : '–'}</td>
         <td><code>${env}</code></td>
         <td class="muted">${note}</td></tr>`)}</tbody></table></div>
-    ${!L.sensitive && p.retention_days < L.sensitive_log_days ? html`<p class="muted" style="font-size:var(--fs-12);margin:8px 0 0">민감정보(진료정보) 처리 시스템의 접속기록은
+    ${!L.sensitive && p.retention_days < L.sensitive_log_days ? html`<p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">민감정보(진료정보) 처리 시스템의 접속기록은
       <code>WLM_SENSITIVE_ACCESS_LOG=on</code>과 <code>WLM_RETENTION_DAYS</code> ${fmtNum(L.sensitive_log_days)} 이상으로 설정하거나,
       해당 로그만 보관 등급으로 ${fmtNum(L.sensitive_log_days)}일 이상 보관하세요(개인정보의 안전성 확보조치 기준 제8조).</p>` : ''}
     ${retentionTiers(p)}`;
@@ -774,14 +774,14 @@ function retentionTiers(p) {
     ${p.tiers.length ? html`<div class="table-wrap"><table class="table">
       <thead><tr><th>등급</th><th>검색 문장</th><th class="r">보관</th></tr></thead>
       <tbody>${p.tiers.map((t) => html`<tr>
-        <td>${t.name} <span class="muted mono" style="font-size:var(--fs-12)">${t.id}</span></td>
+        <td>${t.name} <span class="muted mono" style="font-size:var(--fs-sm)">${t.id}</span></td>
         <td><code>${t.query}</code></td>
         <td class="r num">${fmtNum(t.keep_days)}일</td></tr>`)}
         <tr><td class="muted">기본 (등급에 해당하지 않는 로그)</td><td class="muted">–</td><td class="r num">${fmtNum(p.retention_days)}일</td></tr>
       </tbody></table></div>
       ${p.tier_notes.map((t) => html`<div class="warn-box" style="margin-top:8px">${t}</div>`)}`
-    : html`<p class="muted" style="font-size:var(--fs-12);margin:0">설정된 등급이 없습니다. 모든 로그를 ${fmtNum(p.retention_days)}일 보관합니다.</p>`}
-    <p class="muted" style="font-size:var(--fs-12);margin:8px 0 0">여러 등급에 해당하는 로그는 가장 긴 기간을 적용합니다. 기간을 늘리면 기존 보관 파일에도 적용되고, 줄이면 새로 만드는 파일부터 적용됩니다.<br>
+    : html`<p class="muted" style="font-size:var(--fs-sm);margin:0">설정된 등급이 없습니다. 모든 로그를 ${fmtNum(p.retention_days)}일 보관합니다.</p>`}
+    <p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">여러 등급에 해당하는 로그는 가장 긴 기간을 적용합니다. 기간을 늘리면 기존 보관 파일에도 적용되고, 줄이면 새로 만드는 파일부터 적용됩니다.<br>
       설정 파일: <code>${p.tier_file}</code></p>`;
 }
 
@@ -793,7 +793,7 @@ function integrityCard(g) {
   const tone = { bad: 'error-box', warn: 'warn-box' };
   return html`<section class="card"><div class="card-body">
     <div class="section-title">감사 로그 위·변조 증명</div>
-    <p class="muted" style="font-size:var(--fs-12);margin:0 0 10px">감사 로그를 SHA-256 해시 체인으로 연결하고 매일 검증합니다.
+    <p class="muted" style="font-size:var(--fs-sm);margin:0 0 10px">감사 로그를 SHA-256 해시 체인으로 연결하고 매일 검증합니다.
       마지막 번호와 해시(앵커)는 보관 폴더의 <code>integrity-*.json</code>과 점검 보고서 메일에도 기록합니다.</p>
     ${(g.notices || []).map((n) => html`<div class="${tone[n.level] || 'warn-box'}" style="margin-bottom:8px">${n.text}</div>`)}
     ${v && !d.ok ? (d.problems || []).slice(1).map((t) => html`<div class="error-box" style="margin-bottom:8px">${t}</div>`) : ''}
@@ -802,12 +802,12 @@ function integrityCard(g) {
         <span class="muted">(${fmtNum(d.rows ?? 0)}행 · 앵커 ${fmtNum(d.anchors_checked ?? 0)}개 대조${d.anchors_expired ? ` · 보관기간이 지난 앵커 ${fmtNum(d.anchors_expired)}개` : ''}${d.events_hours ? ` · 수집 로그 다이제스트 ${fmtNum(d.events_hours)}시간` : ''})</span>` : '기록 없음. 매일 자동 실행됩니다.'}</dd>
       ${d.superseded?.length ? html`<dt>DB 복원</dt><dd style="flex-wrap:wrap"><span class="muted">DB 복원으로 무효가 된 앵커 ${fmtNum(d.superseded.length)}개를 대조에서 제외했습니다.
         복원 기록: 감사 로그 #${d.superseded[0].restore_id}</span></dd>` : ''}
-      <dt>체인 머리</dt><dd class="mono" style="font-size:var(--fs-12);overflow-wrap:anywhere">${g.head ? `#${g.head.last_id} · ${g.head.last_hash}` : '없음'}</dd>
+      <dt>체인 머리</dt><dd class="mono" style="font-size:var(--fs-sm);overflow-wrap:anywhere">${g.head ? `#${g.head.last_id} · ${g.head.last_hash}` : '없음'}</dd>
       <dt>앵커</dt><dd style="flex-wrap:wrap">${fmtNum(g.anchors)}개 ${g.last_anchor ? html`<span class="muted">(마지막 ${fmtTime(g.last_anchor.at)})</span>` : ''}
         ${g.replica ? '' : html`<span class="muted">외부 저장소 복제가 꺼져 있어 이 서버 디스크에만 있습니다.</span>`}</dd>
     </dl>
     <div class="toolbar"><button class="btn sm" type="button" data-chain-verify>지금 검증</button>
-      <span class="muted" style="font-size:var(--fs-12)">서버 명령: <code>python -m app.cli verify-chain</code> · 복제본 앵커 대조: <code>--anchors 폴더</code></span></div>
+      <span class="muted" style="font-size:var(--fs-sm)">서버 명령: <code>python -m app.cli verify-chain</code> · 복제본 앵커 대조: <code>--anchors 폴더</code></span></div>
   </div></section>`;
 }
 
@@ -830,7 +830,7 @@ async function tlsSettings(body) {
           ${row('HSTS', t.hsts_max_age == null ? '보내지 않음' : `max-age=${t.hsts_max_age}`)}` : ''}
       </dl>
       ${t.ca_download ? html`<div class="toolbar" style="margin-top:10px"><button class="btn" data-ca>CA 인증서 내려받기</button>
-        <span class="muted" style="font-size:var(--fs-12)">사내 PC와 브라우저에 신뢰할 CA로 배포할 때 사용합니다.</span></div>` : ''}
+        <span class="muted" style="font-size:var(--fs-sm)">사내 PC와 브라우저에 신뢰할 CA로 배포할 때 사용합니다.</span></div>` : ''}
     </div></section>
     <section class="card"><div class="card-body">
       <div class="section-title">평문으로 보내는 PC <span class="muted">최근 7일 · 전체 ${fmtNum(t.pcs)}대</span></div>
@@ -872,7 +872,7 @@ async function retention(body) {
         <span class="arrow">${icon('right')}</span>
         <div><b>삭제</b><span>${p.retention_days}일 후${p.max_keep_days > p.retention_days ? ' (등급별 기간 적용)' : ''}</span><small>감사 로그에 기록</small></div>
       </div>
-      <p class="muted" style="font-size:var(--fs-12);margin:10px 0 0">1시간마다 자동 실행되며 월 단위로 처리합니다. 기간은 서버 <code>.env</code>의
+      <p class="muted" style="font-size:var(--fs-sm);margin:10px 0 0">1시간마다 자동 실행되며 월 단위로 처리합니다. 기간은 서버 <code>.env</code>의
         <code>WLM_DB_RETENTION_DAYS</code>, <code>WLM_RETENTION_DAYS</code>로 설정합니다.<br>보관 파일 위치(백업 대상): <code>${p.archive_dir}</code></p>
       ${retentionKinds(p)}
       <div class="toolbar" style="margin-top:10px"><button class="btn" data-rotate>지금 실행</button>
@@ -883,7 +883,7 @@ async function retention(body) {
         <div class="card-body flush"><div class="table-wrap"><table class="table">
           <thead><tr><th>파티션</th><th>기간</th><th class="r">건수(추정)</th><th class="r">크기</th><th></th></tr></thead>
           <tbody>${s.partitions.map((x) => html`<tr>
-            <td class="nowrap mono" style="font-size:var(--fs-12)">${x.name}</td>
+            <td class="nowrap mono" style="font-size:var(--fs-sm)">${x.name}</td>
             <td class="nowrap">${day(x.from)} ~</td>
             <td class="r num">${fmtNum(x.rows_estimate)}</td>
             <td class="r num">${mb(x.bytes)}</td>
@@ -893,12 +893,12 @@ async function retention(body) {
         <div class="card-body flush">${s.archives.length ? html`<div class="table-wrap"><table class="table">
           <thead><tr><th>파일</th><th>등급</th><th class="r">건수</th><th class="r">크기</th><th>만료</th><th>SHA-256</th><th></th></tr></thead>
           <tbody>${s.archives.map((a, i) => html`<tr>
-            <td class="nowrap mono" style="font-size:var(--fs-12)" title="${day(a.from)} ~ ${day(a.to)} · 생성 ${fmtTime(a.created_at)}">${a.file}${a.exists ? '' : html` <span class="tag-bad">파일 없음</span>`}</td>
+            <td class="nowrap mono" style="font-size:var(--fs-sm)" title="${day(a.from)} ~ ${day(a.to)} · 생성 ${fmtTime(a.created_at)}">${a.file}${a.exists ? '' : html` <span class="tag-bad">파일 없음</span>`}</td>
             <td class="nowrap">${a.tier ? html`${a.tier_name || a.tier}` : html`<span class="muted">기본</span>`}</td>
             <td class="r num">${fmtNum(a.rows)}</td>
             <td class="r num">${mb(a.bytes)}</td>
             <td class="nowrap num" title="${fmtNum(a.keep_days)}일">${a.expires_at ? day(a.expires_at) : '–'}</td>
-            <td class="mono muted" style="font-size:var(--fs-12)" title="${a.sha256}">${a.sha256.slice(0, 12)}…</td>
+            <td class="mono muted" style="font-size:var(--fs-sm)" title="${a.sha256}">${a.sha256.slice(0, 12)}…</td>
             <td class="nowrap r">${s.archives.findIndex((b) => b.partition === a.partition) === i
               ? html`<button class="btn sm" data-restore="${a.partition}" title="같은 달의 등급별 보관 파일도 함께 복원합니다.">복원</button>` : ''}</td>
           </tr>`)}</tbody></table></div>` : html`<div class="empty">보관 파일이 없습니다. DB 보관기간이 지난 달부터 자동 생성됩니다.</div>`}</div></section>

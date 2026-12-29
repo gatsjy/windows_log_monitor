@@ -93,7 +93,7 @@ export function openSavedSearches(ctx) {
           <label><input type="checkbox" data-edit-shared ${s.shared ? 'checked' : ''}> 모두에게 공유</label>
           ${isAdmin() ? html`<label><input type="checkbox" data-edit-protected ${s.protected ? 'checked' : ''}> 보호</label>` : ''}
         </div>
-        ${s.used_by.length ? html`<p class="muted" style="font-size:var(--fs-12);margin:0">알림 규칙에서 사용 중: ${s.used_by.join(', ')}. 검색 문장을 바꾸면 규칙의 조건도 바뀌며 관리자에게 알립니다.</p>` : ''}
+        ${s.used_by.length ? html`<p class="muted" style="font-size:var(--fs-sm);margin:0">알림 규칙에서 사용 중: ${s.used_by.join(', ')}. 검색 문장을 바꾸면 규칙의 조건도 바뀌며 관리자에게 알립니다.</p>` : ''}
         <div class="toolbar"><button class="btn primary" data-edit-save>저장</button><button class="btn ghost" data-edit-cancel>취소</button></div>
       </div></li>`;
     }

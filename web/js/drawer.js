@@ -140,7 +140,7 @@ function contextLogs(body, ev) {
     const rows = [...[...state.before].reverse(), { ...ev, base: true }, ...state.after];
     const edge = (direction, label, none) => (state.more[direction]
       ? html`<button class="btn sm" type="button" data-ctx-more="${direction}">${label}</button>`
-      : html`<span class="muted" style="font-size:var(--fs-12)">${none}</span>`);
+      : html`<span class="muted" style="font-size:var(--fs-sm)">${none}</span>`);
     box.innerHTML = html`<div style="margin:4px 0 6px">${edge('before', `이전 ${CONTEXT_PAGE}건 더 보기`, '이전 로그가 없습니다.')}</div>
       <div class="table-wrap"><table class="table ctx-table"><tbody>${rows.map((r) => html`<tr class="${r.base ? 'ctx-base' : ''}"
           ${r.base ? '' : html`data-ctx-id="${r.id}" title="상세 보기"`}>
@@ -192,7 +192,7 @@ async function lockoutCause(box, ev) {
     box.innerHTML = errorBox(err);
     return;
   }
-  box.innerHTML = res.items.length ? html`<p class="muted" style="font-size:var(--fs-12);margin:0 0 6px">
+  box.innerHTML = res.items.length ? html`<p class="muted" style="font-size:var(--fs-sm);margin:0 0 6px">
       실패 횟수가 많은 순입니다. 이전 비밀번호가 저장된 메일 앱, 네트워크 드라이브, 예약 작업, 서비스 계정을 확인하세요.</p>
     <div class="table-wrap"><table class="table ctx-table"><thead><tr><th>접속지 IP</th><th>기록 PC</th><th>이벤트</th>
       <th class="r">횟수</th><th>처음</th><th>마지막</th></tr></thead>

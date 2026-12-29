@@ -59,7 +59,7 @@ export function renderTest(res) {
     ${res.checks.length ? html`<div class="table-wrap"><table class="table ctx-table rule-test">
       <thead><tr><th>조건</th><th>기대 값</th><th>로그 값</th><th></th></tr></thead>
       <tbody>${res.checks.map((c) => html`<tr class="${c.ok ? '' : 'rule-test-fail'}">
-        <td class="nowrap">${label(c.key)}${c.op === 'group_key' ? ' (묶음 기준)' : c.op === 'term_field' ? ' (볼 값)' : ''}${c.exception ? html`<div class="muted" style="font-size:var(--fs-12)">규칙 예외 '${c.exception}'</div>` : ''}</td>
+        <td class="nowrap">${label(c.key)}${c.op === 'group_key' ? ' (묶음 기준)' : c.op === 'term_field' ? ' (볼 값)' : ''}${c.exception ? html`<div class="muted" style="font-size:var(--fs-sm)">규칙 예외 '${c.exception}'</div>` : ''}</td>
         <td>${expected(c)}</td>
         <td class="ctx-msg">${actual(c)}</td>
         <td class="nowrap ${c.ok ? 'tag-good' : 'tag-bad'}">${icon(c.ok ? 'check' : 'close')} ${c.ok ? '일치' : '불일치'}</td></tr>`)}</tbody></table></div>` : ''}`;

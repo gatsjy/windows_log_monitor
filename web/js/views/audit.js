@@ -63,7 +63,7 @@ export async function mount(root, params) {
           <td class="nowrap mono ink-2">${r.actor_ip || '–'}</td>
           <td class="nowrap ${BAD.has(r.action) ? 'tag-bad' : ''}" title="${r.action}">${labels[r.action] || r.action}</td>
           <td class="nowrap">${r.target || ''}</td>
-          <td class="msg mono" title="${detailText(r.detail)}" style="font-size:var(--fs-12)">${detailText(r.detail)}</td>
+          <td class="msg mono" title="${detailText(r.detail)}" style="font-size:var(--fs-sm)">${detailText(r.detail)}</td>
         </tr>`)}</tbody></table></div>`;
     } catch (err) {
       table.innerHTML = errorBox(err);

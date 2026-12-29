@@ -44,10 +44,10 @@ export async function openAddToDashboard({ query = '', extra = {}, since = '', k
       <label data-field-row ${kind === 'top' ? '' : 'hidden'}>필드<select class="select" name="field">${TOP_FIELDS.map(([k, l]) => html`
         <option value="${k}" ${k === field ? 'selected' : ''}>${l}</option>`)}</select></label>
       <label>제목<input class="input" name="title" maxlength="80" required value="${query ? Array.from(query).slice(0, 60).join('') : '전체 로그'}"></label>
-      <p class="muted" style="font-size:var(--fs-12);margin:0">조건: <code>${query || (Object.keys(extra).length ? '' : '모든 로그')}</code>
+      <p class="muted" style="font-size:var(--fs-sm);margin:0">조건: <code>${query || (Object.keys(extra).length ? '' : '모든 로그')}</code>
         ${Object.entries(extra).map(([k, v]) => html` <span class="chip on">${k} = ${v}</span>`)}</p>
       ${relative ? html`<label class="check"><input type="checkbox" name="keep"> 기간 고정: ${since} (해제 시 대시보드 기간 사용)</label>`
-        : since ? html`<p class="muted" style="font-size:var(--fs-12);margin:0">대시보드 기간을 사용합니다. 선택한 구간은 저장되지 않습니다.</p>` : ''}
+        : since ? html`<p class="muted" style="font-size:var(--fs-sm);margin:0">대시보드 기간을 사용합니다. 선택한 구간은 저장되지 않습니다.</p>` : ''}
       <div class="toolbar"><button class="btn primary" type="submit">추가</button></div>
       <div data-msg></div>
     </form>`;

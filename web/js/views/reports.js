@@ -126,7 +126,7 @@ export async function mount(root, params, sub) {
       <div class="toolbar" style="margin:0 0 8px">
         <a class="btn sm" href="/api/reports/${r.id}/html?print=1" target="_blank" rel="noopener">인쇄용으로 열기</a>
         ${sendButton}
-        <span class="muted" style="font-size:var(--fs-12)" title="${r.sha256}">내용 해시 ${r.sha256.slice(0, 12)}… · 전송 ${r.deliveries.length ? '' : '없음'}</span>
+        <span class="muted" style="font-size:var(--fs-sm)" title="${r.sha256}">내용 해시 ${r.sha256.slice(0, 12)}… · 전송 ${r.deliveries.length ? '' : '없음'}</span>
         ${r.deliveries.length ? deliveries(r.deliveries) : ''}
       </div>
       <iframe class="report-frame" sandbox="allow-same-origin" title="보고서 내용" src="/api/reports/${r.id}/html"></iframe>`;

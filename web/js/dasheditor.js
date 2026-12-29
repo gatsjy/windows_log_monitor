@@ -35,7 +35,7 @@ const REFERENCE = html`
     <li><code>variables</code> 변수(5개까지): <code>[{"name":"host", "key":"host", "label":"PC", "default":""}]</code>. 주소의 <code>?var-host=EMR-DB-01</code> 은
       위젯 조건에 <code>host:EMR-DB-01</code> 로 추가됩니다.</li>
   </ul>
-  <p class="muted" style="font-size:var(--fs-12)">파일 위치: <code>config/dashboards/&lt;이름&gt;.json</code></p>`;
+  <p class="muted" style="font-size:var(--fs-sm)">파일 위치: <code>config/dashboards/&lt;이름&gt;.json</code></p>`;
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const option = (value, label, current) => html`<option value="${value}" ${value === current ? 'selected' : ''}>${label}</option>`;
@@ -78,7 +78,7 @@ export async function openDashboardEditor({ name, onSaved }) {
     <div data-pane></div>
     <div data-problems></div>
     <div class="toolbar" style="margin:14px 0;position:sticky;bottom:-48px;background:var(--surface);padding:10px 0">
-      <button class="btn primary" data-save>저장</button><span class="muted" data-status style="font-size:var(--fs-12)"></span>
+      <button class="btn primary" data-save>저장</button><span class="muted" data-status style="font-size:var(--fs-sm)"></span>
     </div>
     <div data-msg></div>
     <div data-ref hidden>${REFERENCE}</div>`;
@@ -99,7 +99,7 @@ export async function openDashboardEditor({ name, onSaved }) {
         </div>
       </section>
       <section class="form-section">
-        <h3>변수 <span class="muted" style="font-weight:500;font-size:var(--fs-12)">입력한 값이 위젯 조건에 추가됩니다.</span></h3>
+        <h3>변수 <span class="muted" style="font-weight:500;font-size:var(--fs-sm)">입력한 값이 위젯 조건에 추가됩니다.</span></h3>
         <datalist id="dash-var-keys">${VAR_KEYS.map((k) => html`<option value="${k}">`)}<option value="f.EventData.LogonType"></datalist>
         ${(d.variables || []).map((v, i) => html`<div class="form-row dw-var" data-vi="${i}">
           <label class="field"><span>이름 (주소 var-이름)</span><input class="input" data-v="name" value="${v.name ?? ''}" placeholder="host"></label>
@@ -111,7 +111,7 @@ export async function openDashboardEditor({ name, onSaved }) {
         ${(d.variables || []).length < 5 ? html`<button type="button" class="btn sm" data-var-add>변수 추가</button>` : ''}
       </section>
       <section class="form-section">
-        <h3>위젯 <span class="muted" style="font-weight:500;font-size:var(--fs-12)"><span data-count>${(d.widgets || []).length}</span>개. 손잡이를 끌어 순서를 바꿉니다.</span></h3>
+        <h3>위젯 <span class="muted" style="font-weight:500;font-size:var(--fs-sm)"><span data-count>${(d.widgets || []).length}</span>개. 손잡이를 끌어 순서를 바꿉니다.</span></h3>
         <ol class="dw-list" data-widgets>${(d.widgets || []).map((w, i) => itemHtml(w, i))}</ol>
         <div class="toolbar" style="gap:6px">
           <select class="select" data-add-type aria-label="추가할 위젯 종류">${WIDGET_TYPES.map((t) => option(t, TYPE_LABELS[t], 'timeseries'))}</select>
@@ -157,7 +157,7 @@ export async function openDashboardEditor({ name, onSaved }) {
       <label class="field"><span>제목</span><input class="input" data-k="title" value="${f.title}" maxlength="200"></label>
       ${takesQuery(w) || f.query || legacy.length || f.since ? html`
         <div class="field"><span>조건 (검색 문장, 비우면 모든 로그)</span><div data-qb></div>
-          ${legacy.length ? html`<div class="chips" style="margin-top:4px"><span class="muted" style="font-size:var(--fs-12)">이전 형식 조건 (AND):</span>
+          ${legacy.length ? html`<div class="chips" style="margin-top:4px"><span class="muted" style="font-size:var(--fs-sm)">이전 형식 조건 (AND):</span>
             ${legacy.map(([k, v]) => html`<span class="chip on">${k} = ${String(v)}<button type="button" class="btn ghost x" data-legacy-del="${k}" aria-label="${k} 조건 삭제">${icon('close')}</button></span>`)}</div>` : ''}</div>
         <label class="field"><span>기간</span><select class="select" data-k="since">${options(ranges, f.since, '대시보드 기간 사용')}</select></label>` : ''}
       ${w.type === 'stat' ? html`<div class="form-row">
@@ -178,7 +178,7 @@ export async function openDashboardEditor({ name, onSaved }) {
       ${['events', 'alerts'].includes(w.type) ? html`<label class="field" style="max-width:200px"><span>개수</span>
         <input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="${w.type === 'events' ? 20 : 10}"></label>` : ''}
       ${w.type === 'text' ? html`<label class="field"><span>안내문</span><textarea class="input" data-k="text" rows="4">${f.text}</textarea></label>` : ''}
-      <div class="tag-bad" data-item-errors style="font-size:var(--fs-12)"></div>`;
+      <div class="tag-bad" data-item-errors style="font-size:var(--fs-sm)"></div>`;
   }
 
   function mountQuery(i) {

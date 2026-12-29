@@ -10,7 +10,7 @@ const WEB = new URL('../../../web/', import.meta.url);
 const read = (path) => readFileSync(new URL(path, WEB), 'utf8').replaceAll('\r', '');
 const SOURCES = readdirSync(new URL('js/', WEB), { recursive: true }).map((f) => String(f).replaceAll('\\', '/')).filter((f) => f.endsWith('.js')).map((f) => [f, read(`js/${f}`)]);
 const INDEX = read('index.html');
-const CSS = read('css/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+const CSS = readdirSync(new URL('css/', WEB)).filter((f) => f.endsWith('.css')).map((f) => read(`css/${f}`)).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('icon(): 선 1.5 · currentColor · 채우지 않음 · 화면 읽기에서 뺌', () => {
   for (const size of [16, 18]) {

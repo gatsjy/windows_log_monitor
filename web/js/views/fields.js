@@ -56,7 +56,7 @@ export async function mount(root, params) {
       <tbody>${rows.map((f) => {
         const key = `${f.source}|${f.path}`;
         return html`<tr class="clickable field-row ${key === selected ? 'sel' : ''}" data-key="${key}">
-          <td class="field-name"><span class="mono">${f.path}</span>${source ? '' : html` <span class="muted" style="font-size:var(--fs-12)">${sourceLabel(f.source)}</span>`}</td>
+          <td class="field-name"><span class="mono">${f.path}</span>${source ? '' : html` <span class="muted" style="font-size:var(--fs-sm)">${sourceLabel(f.source)}</span>`}</td>
           <td><span class="type-tag">${f.json_type}</span></td>
           <td class="r num nowrap">${fmtCompact(f.seen)}</td>
           <td class="nowrap muted">${fmtRelative(f.last_seen)}</td>
@@ -77,8 +77,8 @@ export async function mount(root, params) {
     const doc = fieldDoc(field.source, field.path);
     detailEl.innerHTML = html`
       <div class="toolbar" style="justify-content:space-between;margin-bottom:10px">
-        <div><div class="mono" style="font-size:var(--fs-15)">${field.path}</div>
-          <div class="muted" style="font-size:var(--fs-12)">${sourceLabel(field.source)} · <span class="type-tag">${field.json_type}</span></div></div>
+        <div><div class="mono" style="font-size:var(--fs-md)">${field.path}</div>
+          <div class="muted" style="font-size:var(--fs-sm)">${sourceLabel(field.source)} · <span class="type-tag">${field.json_type}</span></div></div>
         <div class="seg" data-since>${[['1h', '1시간'], ['24h', '24시간'], ['7d', '7일']].map(([v, l]) =>
           html`<button data-v="${v}" class="${v === since ? 'on' : ''}">${l}</button>`)}</div>
       </div>

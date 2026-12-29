@@ -137,7 +137,7 @@ export async function mount(root, params, sub) {
         ${doc.variables.map((v) => html`<label class="field-inline"><span class="muted">${v.label || v.name}</span>
           <input class="input" data-var="${v.name}" list="var-list-${v.name}" value="${vars[v.name] || ''}" placeholder="전체" style="width:170px"
             aria-label="${v.label || v.name}"><datalist id="var-list-${v.name}"></datalist></label>`)}
-        <span data-var-error class="tag-bad" style="font-size:var(--fs-12)"></span></div>` : ''}
+        <span data-var-error class="tag-bad" style="font-size:var(--fs-sm)"></span></div>` : ''}
       <div class="grid">${(doc.widgets || []).map((w, i) => html`
         <section class="card ${w.type === 'stat' ? 'stat-card' : ''}" style="grid-column: span ${Math.min(12, Math.max(1, w.w || 12))}">
           ${w.title ? html`<div class="card-head"><h2 class="card-title">${iconFor(w)}${w.title}</h2></div>` : ''}

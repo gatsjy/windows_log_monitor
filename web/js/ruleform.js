@@ -244,7 +244,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
             <span class="muted">=</span><input class="input" data-fv="${i}" value="${v}" placeholder="예: 10">
             <button type="button" class="btn ghost sm" data-fdel="${i}" aria-label="조건 삭제">${icon('close')}</button></div>`)}
             <button type="button" class="btn sm" data-fadd>+ 조건 추가</button></div></div>
-        ${['source', 'channel', 'provider'].some((k) => r.match[k]) ? html`<p class="muted" style="font-size:var(--fs-12);margin:0">
+        ${['source', 'channel', 'provider'].some((k) => r.match[k]) ? html`<p class="muted" style="font-size:var(--fs-sm);margin:0">
           그 밖의 조건: ${['source', 'channel', 'provider'].filter((k) => r.match[k]).map((k) => `${k}=${r.match[k]}`).join(', ')}</p>` : ''}
       </section>
 
@@ -270,7 +270,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
         <div class="sentence-row"><span>서로 다른 값 수</span>
           <select class="select" data-dfield><option value="">사용 안 함</option>${DISTINCT.filter(([k]) => k !== r.group_by).map(([k, l]) => html`<option value="${k}" ${r.distinct?.field === k ? 'selected' : ''}>${l}</option>`)}</select>
           ${r.distinct?.field ? html`<input class="input num" type="number" min="2" data-dmin value="${r.distinct.min}" style="width:80px"><span>개 이상일 때만</span>`
-            : html`<span class="muted" style="font-size:var(--fs-12)">예: 한 출발지 IP에서 서로 다른 사용자 10개 (패스워드 스프레이)</span>`}</div>
+            : html`<span class="muted" style="font-size:var(--fs-sm)">예: 한 출발지 IP에서 서로 다른 사용자 10개 (패스워드 스프레이)</span>`}</div>
         <div class="sentence-row"><span>같은 대상은</span>${unitInput('cooldown_sec', r.cooldown_sec)}<span>동안 다시 알리지 않음</span></div>
       </section>`}`}
 
@@ -280,7 +280,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
           <option value="manual" ${resolveOf(r) === 'manual' ? 'selected' : ''}>담당자가 확인 후 해결</option>
           <option value="auto" ${resolveOf(r) === 'auto' ? 'selected' : ''} ${(r.kind === 'count' && r.distinct?.field) || r.kind === 'new_terms' || r.kind === 'correlation' ? 'disabled' : ''}>${SILENT.has(r.kind) ? '수신이 재개되면' : '조건이 해소되면'} 자동으로 해결하고 해소 통지</option>
         </select></div>
-        <p class="muted" style="font-size:var(--fs-12);margin:6px 0 0">${SILENT.has(r.kind) ? '해소 통지는 알림을 받은 곳에만 보냅니다.'
+        <p class="muted" style="font-size:var(--fs-sm);margin:6px 0 0">${SILENT.has(r.kind) ? '해소 통지는 알림을 받은 곳에만 보냅니다.'
           : r.distinct?.field ? '서로 다른 값 수를 기준으로 하는 규칙은 자동 해결을 사용할 수 없습니다.'
           : r.kind === 'correlation' ? '상관 알림은 자동 해결을 사용할 수 없습니다. 묶인 알림은 각각 따로 처리하세요.'
           : '자동 해결은 건수가 오르내리는 운영 규칙에만 권장합니다. 보안 규칙과 단발성 이벤트(서비스 종료 등)는 담당자가 확인해야 합니다.'}</p>
@@ -292,24 +292,24 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
           <option value="active" ${r.mode !== 'observe' ? 'selected' : ''}>바로 보냄</option>
           <option value="observe" ${r.mode === 'observe' ? 'selected' : ''}>관찰: 기록만 하고 보내지 않음</option>
         </select></div>
-        <p class="muted" style="font-size:var(--fs-12);margin:6px 0 10px">새 규칙은 관찰로 며칠간 오탐을 확인한 뒤 규칙 목록의 '관찰 끝내기'로 전환하는 것을 권장합니다. 사용 중인 규칙을 관찰로 바꾸면 다른 관리자에게 알립니다.</p>`}
+        <p class="muted" style="font-size:var(--fs-sm);margin:6px 0 10px">새 규칙은 관찰로 며칠간 오탐을 확인한 뒤 규칙 목록의 '관찰 끝내기'로 전환하는 것을 권장합니다. 사용 중인 규칙을 관찰로 바꾸면 다른 관리자에게 알립니다.</p>`}
         ${config.notifiers.length ? html`<div class="check-list">${config.notifiers.map((n) => html`
           <label><input type="checkbox" data-notify="${n.name}" ${r.notify.includes(n.name) ? 'checked' : ''}>${n.name}
-            <span class="muted" style="font-size:var(--fs-12)">${n.type === 'email' ? '메일' : n.type}</span></label>`)}</div>`
+            <span class="muted" style="font-size:var(--fs-sm)">${n.type === 'email' ? '메일' : n.type}</span></label>`)}</div>`
           : html`<p class="hint-box">알림 대상이 없습니다. 환경설정에서 수신 그룹이나 외부 연동을 추가하세요.</p>`}
         <label class="field"><span>태그 (쉼표로 구분)</span><input class="input" data-tags value="${r.tags.join(', ')}" placeholder="예: MITRE T1110, ISMS 2.11.3"></label>
       </section>
 
       <section class="form-section">
         <h3>미리보기</h3>
-        <p class="muted" style="margin:0 0 8px;font-size:var(--fs-13)">최근 24시간 ${r.kind === 'correlation' ? '알림' : '로그'}에 이 규칙을 적용했을 때의 예상 결과입니다(근사치).</p>
+        <p class="muted" style="margin:0 0 8px;font-size:var(--fs-base)">최근 24시간 ${r.kind === 'correlation' ? '알림' : '로그'}에 이 규칙을 적용했을 때의 예상 결과입니다(근사치).</p>
         <button type="button" class="btn" data-preview>최근 24시간으로 시험</button>
         <div data-preview-out style="margin-top:10px"></div>
       </section>
 
       ${NO_LOG_TEST.has(r.kind) ? '' : html`<section class="form-section">
         <h3>로그 하나로 시험</h3>
-        <p class="muted" style="margin:0 0 8px;font-size:var(--fs-13)">로그 한 건이 조건에 맞는지 조건별로 표시합니다. 건수·기간은 확인하지 않습니다.</p>
+        <p class="muted" style="margin:0 0 8px;font-size:var(--fs-base)">로그 한 건이 조건에 맞는지 조건별로 표시합니다. 건수·기간은 확인하지 않습니다.</p>
         <div class="toolbar" style="flex-wrap:wrap"><input class="input" data-test-id inputmode="numeric" placeholder="이벤트 번호" style="max-width:160px" value="${test.id}">
           <button type="button" class="btn" data-test-run>시험</button></div>
         <details style="margin-top:8px" ${test.open ? 'open' : ''}><summary class="muted">원본 JSON 붙여넣기 (이벤트 상세의 원본 JSON 탭에서 복사)</summary>
@@ -346,7 +346,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
       <label class="field"><span>계정·IP로만 묶는 서버 (쉼표로 구분, 도메인 컨트롤러 권장)</span>
         <input class="input" data-hub-hosts value="${r.hub_hosts.join(', ')}" placeholder="예: DC-*, AD01"></label>
       <details style="margin-top:6px"><summary class="muted">전술 태그가 있는 규칙 ${fmtNum(withTactics.length)}개 / 사용 중 ${fmtNum(fed.length)}개</summary>
-        <ul class="muted" style="font-size:var(--fs-12);margin:6px 0 0;padding-left:18px">${withTactics.map((x) => html`<li>${x.name}: ${x.tactics.join(' · ')}</li>`)}</ul></details>
+        <ul class="muted" style="font-size:var(--fs-sm);margin:6px 0 0;padding-left:18px">${withTactics.map((x) => html`<li>${x.name}: ${x.tactics.join(' · ')}</li>`)}</ul></details>
       ${unknown.length ? html`<p class="hint-box" style="margin-top:6px">전술을 알 수 없어 집계하지 않는 MITRE 태그: ${unknown.map((x) => `${x.name} (${x.unknown_tactic_tags.join(', ')})`).join(', ')}</p>` : ''}
     </section>`;
   }
@@ -523,7 +523,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
           </table></div>` : ''}
           ${p.new > p.burst ? html`<p class="hint-box" style="margin-top:8px">새 조합이 하루 ${fmtNum(p.new)}개로 많습니다(묶음 기준 ${fmtNum(p.burst)}개). 조건을 좁히거나 볼 값을 줄이세요.</p>` : ''}
           ${p.total > p.max_terms * 0.8 ? html`<p class="hint-box" style="margin-top:8px">조합 수가 상한에 가깝습니다. 상한을 넘으면 새 값을 저장하지 못하고 규칙 오류가 발생합니다.</p>` : ''}
-          <p class="muted" style="font-size:var(--fs-12);margin:8px 0 0">이전 ${p.lookback_days}일을 학습한 것으로 가정한 근사치입니다. 실제로는 처음 ${fmtSec(r.learn_sec)}이 학습 기간입니다.</p>`;
+          <p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">이전 ${p.lookback_days}일을 학습한 것으로 가정한 근사치입니다. 실제로는 처음 ${fmtSec(r.learn_sec)}이 학습 기간입니다.</p>`;
         return;
       }
       if (p.kind === 'correlation') {
@@ -538,9 +538,9 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
             <thead><tr><th>개체</th><th>전술</th><th class="r">알림</th><th>처음 ~ 마지막</th></tr></thead>
             <tbody>${p.items.map((i) => html`<tr><td>${i.key}</td><td>${i.tactics.join(' → ')}</td><td class="r num">${fmtNum(i.alerts)}</td>
               <td class="nowrap">${ts(i.first, { seconds: false })} ~ ${ts(i.last, { seconds: false, date: false })}</td></tr>`)}</tbody>
-          </table></div>` : html`<p class="muted" style="font-size:var(--fs-12);margin:8px 0 0">최근 ${p.hours}시간에 기준에 해당하는 개체가 없습니다.</p>`}
+          </table></div>` : html`<p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">최근 ${p.hours}시간에 기준에 해당하는 개체가 없습니다.</p>`}
           ${unknown.length ? html`<p class="hint-box" style="margin-top:8px">전술을 알 수 없어 집계하지 않는 MITRE 태그: ${unknown.map((x) => `${x.name} (${x.unknown.join(', ')})`).join(', ')}</p>` : ''}
-          <p class="muted" style="font-size:var(--fs-12);margin:8px 0 0">개체별로 ${fmtSec(r.window_sec)} 구간을 이동하며 집계한 근사치입니다. 관찰 모드·무음 중 알림은 제외합니다.</p>`;
+          <p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">개체별로 ${fmtSec(r.window_sec)} 구간을 이동하며 집계한 근사치입니다. 관찰 모드·무음 중 알림은 제외합니다.</p>`;
         return;
       }
       if (p.kind === 'agent_silent') {
@@ -560,7 +560,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
           <tbody>${p.groups.map((g) => html`<tr><td>${g.key || '(전체)'}</td><td class="r num">${fmtNum(g.fires)}</td><td class="r num">${fmtNum(g.max)}</td></tr>`)}</tbody>
         </table></div>` : ''}
         ${p.fires > 50 ? html`<p class="hint-box" style="margin-top:8px">예상 알림이 하루 ${fmtNum(p.fires)}회로 많습니다. 기준 건수를 높이거나 기간·조건을 좁히세요.</p>` : ''}
-        ${p.matched === 0 ? html`<p class="muted" style="font-size:var(--fs-12);margin:8px 0 0">최근 24시간에 조건에 맞는 로그가 없습니다. 필드 이름과 값을 확인하세요.</p>` : ''}`;
+        ${p.matched === 0 ? html`<p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">최근 24시간에 조건에 맞는 로그가 없습니다. 필드 이름과 값을 확인하세요.</p>` : ''}`;
     } catch (err) {
       out.innerHTML = errorBox(err);
     }

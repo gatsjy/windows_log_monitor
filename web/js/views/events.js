@@ -97,7 +97,7 @@ export async function mount(root, params) {
     </section>
     <section class="card ws-pane ws-scroll" data-stats hidden>
       <div class="card-body">
-        <p class="muted" style="font-size:var(--fs-12);margin:0 0 10px">선택한 필드로 묶어 건수를 집계합니다. 행을 누르면 해당 조건의 목록이 열립니다.</p>
+        <p class="muted" style="font-size:var(--fs-sm);margin:0 0 10px">선택한 필드로 묶어 건수를 집계합니다. 행을 누르면 해당 조건의 목록이 열립니다.</p>
         <div class="toolbar" style="flex-wrap:wrap;gap:8px">
           ${[0, 1, 2].map((i) => html`<input class="input" list="stats-fields" data-by="${i}" placeholder="${i ? '추가 필드 (선택)' : '기준 필드 (예: 사용자)'}" style="width:170px">`)}
           <input class="input" list="stats-fields" data-distinct placeholder="서로 다른 값 수 (선택)" style="width:190px">
@@ -109,15 +109,15 @@ export async function mount(root, params) {
     </section>
     <section class="card ws-pane ws-scroll" data-fields hidden>
       <div class="card-body">
-        <p class="muted" style="font-size:var(--fs-12);margin:0 0 10px" data-fields-note></p>
+        <p class="muted" style="font-size:var(--fs-sm);margin:0 0 10px" data-fields-note></p>
         <div class="field-grid" data-fields-out></div>
       </div>
     </section>
     <section class="card ws-pane ws-scroll" data-sessions hidden>
       <div class="card-body">
-        <p class="muted" style="font-size:var(--fs-12);margin:0 0 10px">Windows 로그온(4624)과 로그오프(4634·4647)를 로그온 ID로 연결합니다. 검색 문장에 다른 이벤트 ID 조건이 있으면 결과가 없습니다.</p>
+        <p class="muted" style="font-size:var(--fs-sm);margin:0 0 10px">Windows 로그온(4624)과 로그오프(4634·4647)를 로그온 ID로 연결합니다. 검색 문장에 다른 이벤트 ID 조건이 있으면 결과가 없습니다.</p>
         <div class="toolbar" style="gap:8px;flex-wrap:wrap">
-          <label class="muted" style="font-size:var(--fs-13)">로그오프 조회 범위 <select class="select" data-sess-hours>
+          <label class="muted" style="font-size:var(--fs-base)">로그오프 조회 범위 <select class="select" data-sess-hours>
             <option value="24">1일</option><option value="72">3일</option><option value="168">7일</option></select></label>
           <button class="btn primary sm" type="button" data-sess-run>조회</button></div>
         <div data-sess-out style="margin-top:12px"></div>
@@ -647,7 +647,7 @@ export async function mount(root, params) {
         <datalist id="col-raw-fields">${known.slice(0, 300).map((p) => html`<option value="${p}"></option>`)}</datalist>
         ${picked.filter((c) => RAW_COL.test(c)).length ? html`<ul class="ref-list">${picked.filter((c) => RAW_COL.test(c)).map((c) => html`
           <li>${c} <button class="btn ghost sm" type="button" data-raw-remove="${c}">제거</button></li>`)}</ul>` : ''}
-        <p class="muted" style="font-size:var(--fs-12)">${picked.length}/${MAX_COLS}개 선택. 선택한 순서로 표시됩니다.</p>
+        <p class="muted" style="font-size:var(--fs-sm)">${picked.length}/${MAX_COLS}개 선택. 선택한 순서로 표시됩니다.</p>
         <div class="toolbar"><button class="btn primary" type="button" data-apply>적용</button><button class="btn ghost" type="button" data-clear>모두 제거</button></div>`;
       body.querySelectorAll('[data-col]').forEach((c) => c.addEventListener('change', () => {
         picked = c.checked ? [...picked, c.dataset.col] : picked.filter((x) => x !== c.dataset.col);
@@ -700,7 +700,7 @@ export async function mount(root, params) {
           ${it.keys.map((k) => html`<td class="nowrap">${k ?? html`<span class="muted">(없음)</span>`}</td>`)}
           <td class="r num"><b>${fmtNum(it.n)}</b></td>${it.distinct.map((d) => html`<td class="r num">${fmtNum(d)}</td>`)}
           <td class="nowrap">${ts(it.first_ts)}</td><td class="nowrap">${ts(it.last_ts)}</td></tr>`)}</tbody></table></div>
-      ${res.truncated ? html`<p class="muted" style="font-size:var(--fs-12)">상위 ${fmtNum(res.limit)}개 조합만 표시합니다. 조건을 좁히거나 CSV(최대 1천 행)로 내보내세요.</p>` : ''}`
+      ${res.truncated ? html`<p class="muted" style="font-size:var(--fs-sm)">상위 ${fmtNum(res.limit)}개 조합만 표시합니다. 조건을 좁히거나 CSV(최대 1천 행)로 내보내세요.</p>` : ''}`
       : html`<p class="muted">조건에 맞는 로그가 없습니다.</p>`;
     statsOut.querySelectorAll('[data-stats-row]').forEach((tr) => tr.addEventListener('click', () => {
       // 그 조합으로 좁힌 목록: 값이 있는 칸만 조건으로 (빈 값을 고르는 문장은 아직 없다 — B-29)
@@ -797,7 +797,7 @@ export async function mount(root, params) {
           <td class="nowrap">${s.end_ts ? html`${ts(s.end_ts)} <span class="muted">${s.end_event === 4647 ? '사용자가 로그오프' : ''}</span>`
             : html`<span class="muted">로그오프 기록 없음</span>`}</td>
           <td class="r num">${s.duration_sec == null ? '–' : fmtDuration(s.duration_sec)}</td></tr>`)}</tbody></table></div>
-      ${res.truncated ? html`<p class="muted" style="font-size:var(--fs-12)">최근 로그온 ${fmtNum(res.limit)}건만 표시합니다. 기간이나 조건을 좁히세요.</p>` : ''}`
+      ${res.truncated ? html`<p class="muted" style="font-size:var(--fs-sm)">최근 로그온 ${fmtNum(res.limit)}건만 표시합니다. 기간이나 조건을 좁히세요.</p>` : ''}`
       : html`<p class="muted">조건에 맞는 로그온(4624)이 없습니다.</p>`;
     sessOut.querySelectorAll('[data-sess-row]').forEach((tr) => tr.addEventListener('click', () => openEvent(res.items[Number(tr.dataset.sessRow)].id)));
   }
