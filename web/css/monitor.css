@@ -269,7 +269,7 @@ tr:hover .cell-link { text-decoration: underline; text-decoration-color: var(--b
   .packed.stack .pk-line { flex: 1 0 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .packed.stack tr:has(> .pick) { padding-left: 44px; }
   .packed.stack .pick { position: absolute; left: var(--pad); top: 10px; }
-  .packed.stack .pk-del { position: absolute; right: 2px; top: 2px; }
+  .packed.stack .pk-del { position: absolute; right: var(--pad); top: 6px; padding: 0; }
   .packed.stack .pk-del .btn { border-color: transparent; background: transparent; color: var(--muted); }
   .packed .field-name { flex: 1 0 100%; }
   /* 최근 알림: 심각도·처리 상태와 시각, 규칙, 대상 */

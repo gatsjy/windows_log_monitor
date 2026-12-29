@@ -139,7 +139,7 @@
 :is(.rule-run-error, .rule-issue) > .ico { flex: none; margin-top: 1px; }
 .rules-table .rule-off td { color: var(--muted); }
 .rules-table .rule-off :is(.q-view, .q-view i, .run-chip) { color: var(--muted); }
-.rules-table .rule-off :is(.tag, .lvl) { opacity: 0.7; }
+.rules-table .rule-off :is(.tag, .lvl) { color: var(--muted); border-color: var(--border); background: transparent; }   /* 흐리게 비치면 글자가 읽히지 않는다 — 색만 뺀다 */
 @container rules (min-width: 900px) {   /* 기법과 항목을 나란히 — 위아래로 쌓으면 한 규칙이 두 줄을 넘는다 */
   .r-tags { width: 142px; }
   .r-name { width: 24%; } .r-run { width: 96px; } .r-n { width: 70px; }

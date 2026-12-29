@@ -91,15 +91,15 @@ export async function mount(root, params, sub) {
     for (const k of ['count', 'warn']) root.querySelector(`[data-n="${k}"]`).textContent = '…';
     root.querySelector('[data-note="alerts"]').textContent = open ? `미해결 ${fmtNum(open)}건` : '';
     // 로그 쪽은 서로 기다리지 않는다 — 하나가 시간 초과여도 나머지는 그린다
-    const part = async (fn, box) => {
-      try { await fn(); } catch (err) { if (!stale() && box) box.innerHTML = errorBox(err); }
+    const part = async (fn, box, failed) => {
+      try { await fn(); } catch (err) { if (!stale() && box) { box.innerHTML = errorBox(err); failed?.(); } }
     };
     part(async () => {
       const [all, warn] = await Promise.all([api.get('/api/stats/count', q), api.get('/api/stats/count', { ...q, query: `${data.query} level:심각,오류,경고` })]);
       if (stale()) return;
       put('count', all.current, '건');
       put('warn', warn.current, '건');
-    }, root.querySelector('[data-n="count"]'));
+    }, root.querySelector('[data-n="count"]'), () => { root.querySelector('[data-n="warn"]').textContent = '–'; });
     part(async () => {
       const series = await api.get('/api/stats/timeseries', { ...q, group: 'level', buckets: 48, tz_offset: tzOffset() });
       if (stale()) return;

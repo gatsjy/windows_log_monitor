@@ -113,7 +113,7 @@ async function mountInstall(root) {
     <details class="card pkg-manual"><summary class="card-head"><span class="card-title">네트워크 장비 syslog, 수동 설치</span>${icon('chevron')}</summary>
       <dl class="card-body pkg-files">
         <dt>네트워크 장비</dt><dd>서버에서 <code>docker compose --profile syslog up -d</code>를 실행한 뒤 장비의 syslog 대상을 <code>${opt.server || '<서버IP>'}:514</code>(UDP/TCP)로 지정하세요.</dd>
-        <dt>Windows</dt><dd><code>install.ps1 -ServerHost ${opt.server || '<서버IP>'} -ApiKey &lt;키&gt;${tls ? html` -CaFile ca.crt -TlsServerName ${opt.name}` : ''}</code> (기본 포트 ${opt.port})</dd>
+        <dt>Windows</dt><dd><code>install.ps1 -ServerHost ${opt.server || '<서버IP>'} -ServerPort ${opt.port} -ApiKey &lt;키&gt;${tls ? html` -CaFile ca.crt -TlsServerName ${opt.name}` : ''}</code></dd>
         <dt>Linux</dt><dd><code>sudo ${tls ? html`TLS_CA_FILE=ca.crt TLS_SERVER_NAME=${opt.name} ` : ''}./install.sh ${opt.server || '<서버IP>'} ${opt.port} &lt;키&gt;</code></dd>
       </dl></details>`;
 
@@ -146,6 +146,7 @@ async function mountInstall(root) {
     });
     $('[data-name]')?.addEventListener('change', (e) => { opt.name = e.target.value.trim(); drawInfo(); });
     $('[data-port]').addEventListener('input', (e) => { opt.port = Number(e.target.value) || info.port; $('[data-port-text]').textContent = opt.port; });
+    $('[data-port]').addEventListener('change', drawInfo);
     $('[data-iis]')?.addEventListener('change', (e) => { opt.iis = e.target.checked; });
     $('[data-mssql]')?.addEventListener('change', (e) => { opt.mssql = e.target.checked; });
     $('[data-download]').addEventListener('click', async (e) => {

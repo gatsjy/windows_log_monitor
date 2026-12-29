@@ -886,7 +886,7 @@ export async function mount(root, params, sub) {
         else if (view === 'groups') renderGroups(silences, c);
         else renderHistory(history.items, c);
       });
-      setPage({ count: tab ? '' : `${fmtNum(status ? c[status] : c.open + c.acked + c.resolved)}건` });
+      if (tab !== 'rules') setPage({ count: tab ? '' : `${fmtNum(status ? c[status] : c.open + c.acked + c.resolved)}건` });   // 규칙 수는 renderRules 가 적는다
     } catch (err) {
       const box = root.querySelector('[data-tab]');
       if (box) box.innerHTML = errorBox(err); // 세션 만료로 로그인 화면이 화면을 갈아 끼운 뒤 끝난 요청이면 무시

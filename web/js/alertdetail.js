@@ -42,8 +42,10 @@ export function statusChip(a) {
   const kind = a.status === 'resolved' && !auto && RESOLUTIONS[a.resolution] ? ` · ${RESOLUTIONS[a.resolution][1]}` : '';
   return html`<span class="ast ${a.status}" title="${who ? `${who} · ${fmtTime(a.status === 'resolved' ? a.resolved_at : a.acked_at)}${RESOLUTIONS[a.resolution] ? ` · ${RESOLUTIONS[a.resolution][0]}` : ''}` : ''}">${ALERT_STATUS[a.status] ?? a.status}${auto ? ' (자동)' : ''}${kind}</span>${
     a.silence_id ? html` <span class="tag dashed" title="무음 #${a.silence_id}: 알림을 보내지 않음">${icon('bellOff')}무음</span>` : ''}${
-    a.observed ? html` <span class="tag dashed" title="관찰 모드 규칙: 기록만 하고 보내지 않음">${icon('eye')}관찰</span>` : ''}`;
+    a.observed ? html` ${observedTag()}` : ''}`;
 }
+
+function observedTag() { return html`<span class="tag dashed" title="관찰 모드 규칙: 기록만 하고 보내지 않음">${icon('eye')}관찰</span>`; }
 
 /** 무음 범위 문구: "로그온 실패 · PC-01" / "모든 규칙 · 모든 대상" */
 export function silenceScope(s) {
@@ -327,9 +329,13 @@ export async function openAlert(id, { onChange } = {}) {
   // 메모를 남기면 원장만 다시 그린다 — 통째로 그리면 펼친 플레이북과 다른 칸에 적던 답이 사라졌다
   async function refreshLedger(id) {
     onChange?.();
-    const alert = await api.get(`/api/alerts/${id}`);
-    const log = body.querySelector('[data-log]');
-    if (log) log.innerHTML = ledger(alert);
+    try {
+      const alert = await api.get(`/api/alerts/${id}`);
+      const log = body.querySelector('[data-log]');
+      if (log) log.innerHTML = ledger(alert);
+    } catch (err) {   // 저장은 이미 끝났다 — 저장 실패로 보이면 다시 눌러 고칠 수 없는 기록이 두 번 남는다(검토에서 재현)
+      toast(`기록은 저장했습니다. 처리 기록을 새로 불러오지 못했습니다: ${err.message}`, { type: 'warning', duration: 8000 });
+    }
   }
 
   function render(alert) {
@@ -350,7 +356,7 @@ export async function openAlert(id, { onChange } = {}) {
       : hash ? html`<a class="btn sm" data-link href="${hash}">${icon(silent ? 'monitor' : 'search')}${silent ? '수집 PC 화면 열기' : '이 알림의 이벤트 검색'}</a>` : '';
 
     body.closest('.drawer').querySelector('.drawer-title').innerHTML = html`<div class="ad-top">${severityBadge(alert.severity)}
-        <span class="mono muted">#${alert.id}</span>${(p.tags ?? []).map(ruleTag)}</div>
+        ${alert.observed ? observedTag() : ''}<span class="mono muted">#${alert.id}</span>${(p.tags ?? []).map(ruleTag)}</div>
       <h2>${alert.rule}${alert.group_key ? html` <span class="ad-target mono">${alert.group_key}</span>` : ''}</h2>`;
 
     body.innerHTML = html`
@@ -533,9 +539,9 @@ ${pb.false_positive}</div>` : ''}`;
     b.disabled = true;
     try {
       await api.send('POST', `/api/alerts/${alert.id}/notes`, { text: `[조사] ${pb.steps[i].question} 답: ${answer}` });
-      await noted();
       input.value = '';
       toast('조사 결과를 처리 기록에 남겼습니다.', { type: 'success' });
+      await noted();
     } catch (err) {
       box.insertAdjacentHTML('beforeend', String(errorBox(err)));
     }

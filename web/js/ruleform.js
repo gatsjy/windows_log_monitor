@@ -159,6 +159,7 @@ export function qualityText(q) {
   if (!q) return '';
   const judged = q.tp + q.fp;
   return [`최근 90일 발생 ${fmtNum(q.n)}건`, judged ? `오탐 ${Math.round(q.fp_rate * 100)}% (분류한 ${fmtNum(judged)}건 중)` : '',
+    q.n ? `정탐 ${fmtNum(q.tp)}, 오탐 ${fmtNum(q.fp)}, 판단 불가 ${fmtNum(q.undetermined)}, 자동 해소 ${fmtNum(q.auto)}` : '',
     q.mttr_sec != null ? `평균 해결 ${fmtDuration(q.mttr_sec)}` : ''].filter(Boolean).join(' · ');
 }
 
@@ -406,7 +407,11 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
   let saving = false;   // 저장 요청 중에는 문장을 고쳐도 단추를 다시 켜지 않는다
   function mountQuery() {
     const el = body.querySelector('[data-rule-query]');
-    if (!el) return;
+    if (!el) {   // 문장을 쓰지 않는 규칙(수신 끊김) — 앞에서 적던 틀린 문장이 저장을 막지 않게
+      queryValid = true;
+      body.querySelectorAll('[data-save], [data-preview]').forEach((b) => { b.disabled = saving && b.hasAttribute('data-save'); b.title = ''; });
+      return;
+    }
     queryBox(el, {
       value: r.match.query ?? '',
       label: '규칙 검색 문장',
@@ -495,6 +500,8 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
         r.cooldown_sec = Math.max(r.cooldown_sec, 3600);
       }
       render();
+      Object.assign(forecast, { state: 'idle', data: null, error: null, seq: forecast.seq + 1 });   // 세는 것이 달라졌다 — 앞 방식의 결과와 안내를 남기지 않는다
+      drawForecast();
     }));
     body.querySelectorAll('[data-term]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.term;
@@ -521,6 +528,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
       const v = b.getAttribute(attr);
       set.has(v) ? set.delete(v) : set.add(v);
       b.classList.toggle('on', set.has(v));
+      b.setAttribute('aria-pressed', String(set.has(v)));
       setMatch(key, [...set].sort().join(','));
       refresh();
     }));
@@ -563,7 +571,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
     if (p.kind === 'agent_silent' || p.kind === 'stream_silent') {
       const pc = p.kind === 'agent_silent';
       return { n: p.silent.length, unit: pc ? '대' : '개', title: pc ? '현재 수신이 끊긴 PC' : '현재 수신이 끊긴 채널',
-        text: p.silent.length ? html`<span class="mono">${p.silent.slice(0, 20).map((s) => (pc ? s.host : `${s.host} ${s.channel}`)).join(', ')}</span>${p.silent.length > 20 ? ` 외 ${fmtNum(p.silent.length - 20)}` : ''}`
+        text: p.silent.length ? html`<span class="mono">${(pc ? p.silent.map((s) => s.host) : p.silent.slice(0, 20).map((s) => `${s.host} ${s.channel}`)).join(', ')}</span>${!pc && p.silent.length > 20 ? ` 외 ${fmtNum(p.silent.length - 20)}` : ''}`
           : pc ? '모든 대상 PC에서 수신 중입니다.' : '모든 대상 채널에서 수신 중입니다.' };
     }
     if (p.kind === 'new_terms') {
