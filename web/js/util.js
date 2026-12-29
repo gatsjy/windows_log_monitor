@@ -50,6 +50,18 @@ export function fmtTime(value, { seconds = true, date = true } = {}) {
 /** 표에 쓰는 시각 — 고정폭 숫자·같은 색으로 줄끼리 자리가 맞는다 (app.css .ts). 문장 안의 시각은 fmtTime 그대로 */
 export const ts = (value, opt) => (value ? html`<time class="ts">${fmtTime(value, opt)}</time>` : '–');
 
+/** 규칙 태그 하나를 고리 배지로: 'MITRE T1110' → T1110(기법 색), 'ISMS 2.11.5' → 2.11.5(항목 색), 그 밖은 글 그대로. 전체 글은 title 로 */
+export function ruleTag(tag) {
+  const [, kind, id] = /^(MITRE|ISMS(?:-P)?)\s+(\S+)$/i.exec(tag) ?? [];
+  if (!kind) return html`<span class="tag">${tag}</span>`;
+  const mitre = kind.toUpperCase() === 'MITRE';
+  return html`<span class="tag ${mitre ? 'mitre' : 'isms'}" title="${mitre ? `MITRE ATT&CK ${id}` : `ISMS-P ${id}`}">${id}</span>`;
+}
+
+/** 처리 단계 (처리 안 됨 → 확인 → 해결, 작성 → 서명 → 승인). now = 지금 단계의 번호, 앞 단계는 지난 것으로 그린다.
+ *  @param {{label: string, note?: unknown}[]} steps note = 누가·언제 (한 줄) */
+export const stepper = (steps, now, tone = '') => html`<ol class="steps ${tone}">${steps.map((st, i) => html`<li class="${i < now ? 'past' : i === now ? 'now' : ''}" ${i === now ? html`aria-current="step"` : ''}><b>${st.label}</b>${st.note ? html`<span>${st.note}</span>` : ''}</li>`)}</ol>`;
+
 let locks = 0;
 /** 뒤 화면의 스크롤을 잠근다(수정 패널·확인 창). 돌려준 함수를 부르면 풀린다 — 패널 위에 확인 창이 겹쳐도 마지막 것이 닫힐 때.
  *  막대가 사라진 폭(--sbw)을 채워 뒤 화면이 옆으로 튀지 않게 한다 */

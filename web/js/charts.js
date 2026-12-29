@@ -134,10 +134,10 @@ export function columnChart(el, opt) {
   observeWidth(el, (width) => {
     const n = buckets.length;
     const totals = buckets.map((_, i) => series.reduce((a, s) => a + (s.values[i] || 0), 0));
-    const { step, top } = niceScale(Math.max(...totals), opt.ticks);
+    const { step, top } = niceScale(Math.max(...totals), opt.ticks ?? (height < 180 ? 3 : 4));   // 낮은 차트는 눈금도 적게
     const labels = [];
     for (let v = 0; v <= top + 1e-9; v += step) labels.push(fmtCompact(v));
-    const M = { top: 10, right: 0, bottom: 24, left: axisWidth(labels) };
+    const M = { top: 7, right: 0, bottom: 20, left: axisWidth(labels) };
     const pw = width - M.left - M.right;
     const ph = height - M.top - M.bottom;
     const y = (v) => M.top + ph - (v / top) * ph;
@@ -162,13 +162,15 @@ export function columnChart(el, opt) {
     const maxLabels = Math.max(2, Math.floor(pw / 90));
     const every = Math.ceil(n / maxLabels);
     for (let i = 0; i < n; i += every) {
-      s += html`<text class="tick" x="${M.left + i * band + band / 2}" y="${height - 6}" text-anchor="middle">${tickLabel(buckets[i], intervalSec, spanSec)}</text>`;
+      const label = tickLabel(buckets[i], intervalSec, spanSec);
+      const half = label.length * 3.4;   // 날짜까지 적은 마지막 눈금이 카드 밖으로 나가지 않게 (11px 숫자 한 글자 약 6.8px)
+      s += html`<text class="tick" x="${Math.round(Math.min(M.left + i * band + band / 2, width - half))}" y="${height - 4}" text-anchor="middle">${label}</text>`;
     }
     buckets.forEach((_, i) => {
       s += html`<rect class="hit" data-i="${i}" x="${M.left + i * band}" y="${M.top}" width="${band}" height="${ph}"/>`;
     });
 
-    el.innerHTML = html`<svg class="chart${onSelect ? ' selectable' : ''}" width="${width}" height="${height}" role="img">${raw(s)}</svg>`;   // s 는 위의 html`` 조각뿐
+    el.innerHTML = html`<svg class="chart${onSelect ? ' selectable' : ''}" width="${width}" height="${height}" role="img" aria-label="시간대별 건수, 합계 ${fmtNum(totals.reduce((a, b) => a + b, 0))}건">${raw(s)}</svg>`;   // s 는 위의 html`` 조각뿐
     const svg = el.firstElementChild;
     const hoverBand = svg.querySelector('.hover-band');
 
@@ -184,7 +186,7 @@ export function columnChart(el, opt) {
         <div class="tt-title">${fmtTime(start, { seconds: false })} – ${fmtTime(end, { seconds: false, date: false })}</div>
         ${rows.map((se) => html`<div class="tt-row"><span class="sw" style="background:${se.color}"></span>${se.label}<span class="v">${fmtNum(se.values[i])}</span></div>`)}
         <div class="tt-row tt-total">합계<span class="v">${fmtNum(totals[i])}</span></div>
-        ${onSelect ? html`<div class="muted" style="margin-top:4px">클릭하여 이 시간대 검색</div>` : ''}
+        ${onSelect ? html`<div class="muted tt-hint">클릭하여 이 시간대 검색</div>` : ''}
       `, ev.clientX, ev.clientY);
     });
     svg.addEventListener('mouseleave', () => { hoverBand.setAttribute('visibility', 'hidden'); tooltip.hide(); });
@@ -240,6 +242,7 @@ export function legend(items) {
 
 // ------------------------------------------------------------ 가로 막대 목록
 /**
+ * 한 줄 = 이름 … 건수, 줄의 밑선 위에 비율만큼 진한 선 (막대가 칸을 따로 차지하지 않아 이름이 덜 잘린다)
  * @param {{label, sub?, value:number, color?:string, title?:string}[]} rows
  * @param {(row, index) => void} onClick
  */
@@ -250,7 +253,7 @@ export function barList(el, rows, onClick) {
   }
   const max = Math.max(...rows.map((r) => r.value), 1);
   el.innerHTML = html`<div class="barlist">${rows.map((r, i) => html`
-    <button class="bl-row" data-i="${i}" title="${r.title ?? ''}">
+    <button type="button" class="bl-row" data-i="${i}" data-key="${r.key ?? i}" title="${r.title ?? ''}">
       <span class="bl-label">${r.label}${r.sub ? html`<span class="sub">${r.sub}</span>` : ''}</span>
       <span class="bl-track"><span class="bl-bar" style="width:${(r.value / max) * 100}%"></span></span>
       <span class="bl-value">${fmtNum(r.value)}</span>

@@ -1,19 +1,20 @@
-// 로그 작업 화면(첫 화면): 도구 줄(실시간·기간·내보내기) → PC 탭 → 지표 넷 → 검색 문장 → 시간대별 오류·경고 → 칩 → 결과 표 | 통계 | 세션 | 필드.
+// 로그 작업 화면(첫 화면): 검색 문장·기간·내보내기 → PC 탭·수준 → 건수와 시간대별 막대 → 보기 탭·빠른 조건 → 결과 표 | 통계 | 세션 | 필드.
+// 위쪽을 네 줄로 접어 첫 화면에 로그가 스물일곱 줄쯤 들어온다. 실시간 상태·일시정지와 건수는 헤더에 있다 (pagebar.js).
 // 실시간: SSE(/api/live)는 '조건에 맞는 새 로그가 왔다'는 신호로만 쓰고, 행은 목록 API(follow=<초>)에서 받아 번호로 이어 붙인다 —
 // SSE 의 로그에는 번호가 없어 앞뒤 로그·코드 풀이를 볼 수 없고, 목록과 겹치는지도 알 수 없다. 읽는 중(행을 고름·아래로 내림)이면 알림만.
 // 옛 링크(host=…&q=a|b)로 들어오면 문장으로 접어 주소를 바꾼다 (filterState). 같은 주소 = 같은 조건.
 import * as api from '../api.js';
 import { can } from '../auth.js';
 import { openAddToDashboard } from '../dashadd.js';
-import { sparkline } from '../charts.js';
 import { closeDrawer, openDrawer, openEvent } from '../drawer.js';
-import { emptyRow, eventHead, eventRow, rowNavigator } from '../eventtable.js';
+import { emptyRow, eventHead, eventRow, rateMeter, rowNavigator } from '../eventtable.js';
 import { filterBar, filterState, levelsOf } from '../filterbar.js';
 import { exportCsv } from '../exportcsv.js';
 import { icon } from '../icons.js';
 import { categoryLabel, levelLabel, sourceLabel } from '../levels.js';
 import { mergePage } from '../livemerge.js';
 import { alignSeries, logHistogram } from '../loghist.js';
+import { setLive, setPage } from '../pagebar.js';
 import { closePopover, openPopover } from '../popover.js';
 import { addTerm, dropKey, includedValues, parseTerms, setKey, setLevels } from '../querylang.js';
 import { searchChanged, setSearchContext } from '../searchctx.js';
@@ -28,6 +29,7 @@ const STATS_FIELDS = [['user', '사용자'], ['host', 'PC'], ['ip', 'IP'], ['eve
   ['source', '소스'], ['channel', '채널'], ['provider', '공급자'], ['level', '수준']];
 const FIELD_LABEL = Object.fromEntries(STATS_FIELDS);
 const INT_FIELDS = new Set(['event_id', 'level']);
+const MONO_FIELDS = new Set(['user', 'account', 'ip', 'event_id']);
 // 목록에 더 볼 열 (B-65 3단계, URL cols=): 기본 열(수준·시각·PC·채널·이벤트 ID·공급자·메시지)에 없는 것과 원본 필드 f.<경로>. 서버도 6개까지
 const COL_CHOICES = [['user', '사용자'], ['ip', 'IP'], ['category', '분류'], ['source', '소스']];
 const MAX_COLS = 6;
@@ -37,6 +39,7 @@ const colLabel = (c) => Object.fromEntries(COL_CHOICES)[c] ?? c.replace(/^f\./, 
 const colValue = (c, v) => (v == null ? null : c === 'category' ? categoryLabel(v) : c === 'source' ? sourceLabel(v) : v);
 
 const PAGE = 100;
+const BUCKETS = 120;            // 시간대별 막대의 수 (서버가 칸 단위를 고른다)
 const MAX_ROWS = 1000;          // 실시간으로 쌓이는 행. 넘으면 아래쪽을 덜어 내고 '더 보기'가 거기서 잇는다
 const FOLLOW_MS = 1500;         // 신호가 온 뒤 모아서 한 번
 const FOLLOW_ROWS = 200;
@@ -72,57 +75,44 @@ export async function mount(root, params) {
   let token = 0;
 
   root.innerHTML = html`<div class="ws">
-    <header class="ws-bar">
-      <h1 class="ws-title">이벤트 검색 <span class="count num" data-count></span></h1>
-      <div class="toolbar">
-        <div class="live-ctl" data-live-ctl><span class="live-state" data-live-state><span class="pulse off"></span>실시간</span>
-          <button class="btn sm" type="button" data-live-toggle></button></div>
-        <div data-range></div>
-        <button class="btn sm" type="button" data-export aria-haspopup="dialog" aria-expanded="false" title="내보내기">${icon('download', 18)}<span class="lbl">내보내기</span></button>
-      </div>
-    </header>
-    <div class="srv-bar" data-servers></div>
-    <div class="kpis" data-kpis>${[0, 1, 2, 3].map(() => html`<div class="kpi"><div class="skeleton" style="height:48px"></div></div>`)}</div>
+    <h1 class="ws-title">이벤트 검색</h1>
     <div data-filter></div>
-    <div class="list-bar">
-      <div class="seg" data-tab><button type="button" data-v="list" class="on">목록</button><button type="button" data-v="stats">통계</button><button type="button" data-v="sessions">세션</button><button type="button" data-v="fields">필드</button></div>
-      <p class="kbd-hint muted"><kbd>↑</kbd><kbd>↓</kbd> 이동 <kbd>Enter</kbd> 상세 <kbd>Esc</kbd> 닫기</p>
-      <div class="toolbar">${can('dashboards.edit') ? html`<button class="btn ghost sm" type="button" data-dash-add title="대시보드에 추가">${icon('chartAdd', 18)}<span class="lbl">대시보드에 추가</span></button>` : ''}
-        <button class="btn ghost sm" type="button" data-cols title="표시할 열 선택">${icon('columns', 18)}<span class="lbl">열</span></button></div>
-    </div>
-    <section class="card ws-pane" data-list>
+    <section class="ws-pane" data-list>
       <button class="new-pill" type="button" data-new hidden></button>
       <div class="ws-scroll" data-scroll tabindex="-1"><table class="table ev-table"><thead data-head></thead><tbody data-rows></tbody></table>
         <div class="ws-foot" data-foot></div></div>
     </section>
-    <section class="card ws-pane ws-scroll" data-stats hidden>
-      <div class="card-body">
-        <p class="muted" style="font-size:var(--fs-sm);margin:0 0 10px">선택한 필드로 묶어 건수를 집계합니다. 행을 누르면 해당 조건의 목록이 열립니다.</p>
-        <div class="toolbar" style="flex-wrap:wrap;gap:8px">
-          ${[0, 1, 2].map((i) => html`<input class="input" list="stats-fields" data-by="${i}" placeholder="${i ? '추가 필드 (선택)' : '기준 필드 (예: 사용자)'}" style="width:170px">`)}
-          <input class="input" list="stats-fields" data-distinct placeholder="서로 다른 값 수 (선택)" style="width:190px">
-          <button class="btn primary sm" type="button" data-stats-run>집계</button>
-        </div>
-        <datalist id="stats-fields">${STATS_FIELDS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</datalist>
-        <div data-stats-out style="margin-top:12px"></div>
+    <section class="ws-pane ws-scroll ws-sheet" data-stats hidden>
+      <p class="muted small">선택한 필드로 묶어 건수를 집계합니다. 행을 누르면 해당 조건의 목록이 열립니다.</p>
+      <div class="toolbar">
+        ${[0, 1, 2].map((i) => html`<input class="input" list="stats-fields" data-by="${i}" placeholder="${i ? '추가 필드 (선택)' : '기준 필드 (예: 사용자)'}" aria-label="${i ? `추가 필드 ${i}` : '기준 필드'}">`)}
+        <input class="input" list="stats-fields" data-distinct placeholder="서로 다른 값 수 (선택)" aria-label="서로 다른 값 수를 셀 필드">
+        <button class="btn primary" type="button" data-stats-run>집계</button>
       </div>
+      <datalist id="stats-fields">${STATS_FIELDS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</datalist>
+      <div class="ws-out" data-stats-out></div>
     </section>
-    <section class="card ws-pane ws-scroll" data-fields hidden>
-      <div class="card-body">
-        <p class="muted" style="font-size:var(--fs-sm);margin:0 0 10px" data-fields-note></p>
-        <div class="field-grid" data-fields-out></div>
-      </div>
+    <section class="ws-pane ws-scroll ws-sheet" data-fields hidden>
+      <p class="muted small" data-fields-note></p>
+      <div class="field-grid" data-fields-out></div>
     </section>
-    <section class="card ws-pane ws-scroll" data-sessions hidden>
-      <div class="card-body">
-        <p class="muted" style="font-size:var(--fs-sm);margin:0 0 10px">Windows 로그온(4624)과 로그오프(4634·4647)를 로그온 ID로 연결합니다. 검색 문장에 다른 이벤트 ID 조건이 있으면 결과가 없습니다.</p>
-        <div class="toolbar" style="gap:8px;flex-wrap:wrap">
-          <label class="muted" style="font-size:var(--fs-base)">로그오프 조회 범위 <select class="select" data-sess-hours>
-            <option value="24">1일</option><option value="72">3일</option><option value="168">7일</option></select></label>
-          <button class="btn primary sm" type="button" data-sess-run>조회</button></div>
-        <div data-sess-out style="margin-top:12px"></div>
-      </div>
+    <section class="ws-pane ws-scroll ws-sheet" data-sessions hidden>
+      <p class="muted small">Windows 로그온(4624)과 로그오프(4634·4647)를 로그온 ID로 연결합니다. 검색 문장에 다른 이벤트 ID 조건이 있으면 결과가 없습니다.</p>
+      <div class="toolbar">
+        <label class="field-inline">로그오프 조회 범위 <select class="select" data-sess-hours>
+          <option value="24">1일</option><option value="72">3일</option><option value="168">7일</option></select></label>
+        <button class="btn primary" type="button" data-sess-run>조회</button></div>
+      <div class="ws-out" data-sess-out></div>
     </section></div>`;
+
+  // 조건 막대(filterbar.js)의 줄에 끼우는 이 화면의 도구
+  const piece = (className, content) => Object.assign(document.createElement('div'), { className, innerHTML: content });
+  const toolsEl = piece('fb-actions', html`<button class="btn sm" type="button" data-export aria-haspopup="dialog" aria-expanded="false" title="내보내기">${icon('download', 18)}<span class="lbl">내보내기</span></button>`);
+  const hostsEl = piece('srv-bar', '');
+  const leadEl = piece('fb-lead', html`<div class="seg" role="group" aria-label="보기" data-tab><button type="button" data-v="list" class="on" aria-pressed="true">목록</button><button type="button" data-v="stats" aria-pressed="false">통계</button><button type="button" data-v="sessions" aria-pressed="false">세션</button><button type="button" data-v="fields" aria-pressed="false">필드</button></div>
+    <p class="kbd-hint muted"><kbd>↑</kbd><kbd>↓</kbd> 이동 <kbd>Enter</kbd> 상세 <kbd>Esc</kbd> 닫기</p>`);
+  const tailEl = piece('fb-actions', html`<button class="btn ghost sm" type="button" data-cols title="표시할 열 선택">${icon('columns', 18)}<span class="lbl">열</span></button>
+    ${can('dashboards.edit') ? html`<button class="btn ghost sm icon" type="button" data-dash-add title="대시보드에 추가" aria-label="대시보드에 추가">${icon('chartAdd', 18)}</button>` : ''}`);
 
   const rowsEl = root.querySelector('[data-rows]');
   const footEl = root.querySelector('[data-foot]');
@@ -189,7 +179,7 @@ export async function mount(root, params) {
   }
 
   // ------------------------------------------------------------ 지표·분포
-  const count = (n) => { const el = root.querySelector('[data-count]'); if (el) el.textContent = n == null ? '' : `${fmtNum(n)}건`; };
+  const count = (n) => setPage({ count: n == null ? '' : `${fmtNum(n)}건` });
   const histEl = Object.assign(document.createElement('section'), { className: 'ws-hist' });
   histEl.setAttribute('aria-label', '시간대별 로그 수');
   const hist = logHistogram(histEl, {
@@ -201,6 +191,13 @@ export async function mount(root, params) {
       showRange();
     },
     onView: () => paintHist(),
+    onStat: (key, on) => {
+      try {
+        const q = sentence();
+        if (key === 'security') applySentence(setKey(q, 'channel', on ? '' : 'Security'));
+        else applySentence(setLevels(q, on || key === 'all' ? [] : key === 'error' ? [1, 2] : [3]));
+      } catch { toast('검색 문장의 오류를 수정하세요.', { type: 'error' }); }
+    },
     // 기간만 되돌린다 — 좁힌 뒤에 고른 PC·문장은 남긴다 (모두 되돌리는 것은 브라우저의 '뒤로')
     onBack: () => {
       const range = popRange();
@@ -213,53 +210,29 @@ export async function mount(root, params) {
   function showRange() { updateBack(); bar?.setState(state); load(); }
   updateBack();
   let histData = null;
-  const kpiEl = root.querySelector('[data-kpis]');
   let summary = null;     // { all: {수준: 값들}, sec: {수준: 값들}, shown: 화면에 걸린 조건의 건수 }
   let summaryAt = 0;
   const sentence = () => bar?.query ?? state.query ?? '';
   const sum = (values) => values.reduce((a, b) => a + b, 0);
   const bySeries = (r) => Object.fromEntries(r.series.map((s) => [s.key, s.values]));
-  const pickLevels = (map, levels) => levels.reduce((acc, lv) => (map[lv] ? acc.map((v, i) => v + (map[lv][i] || 0)) : acc), Array(Math.max(1, ...Object.values(map).map((v) => v.length))).fill(0));
+  const sumLevels = (map, levels) => levels.reduce((n, lv) => n + sum(map[lv] ?? []), 0);
 
-  function renderKpis() {
-    if (!summary) return;
+  /** 막대그래프 왼쪽의 건수 넷 — 수준 조건을 뺀 문장으로 센 것이라 하나를 눌러도 나머지 수가 그대로 보인다 */
+  function paintStats() {
+    if (!summary) { hist.setStats(null); return; }
     let terms = [];
     try { terms = parseTerms(sentence()); } catch { /* 문장이 틀리면 고른 표시만 없다 */ }
     const lv = terms.filter((x) => x.key === 'level');
     const only = (list) => lv.length === 1 && !lv[0].neg && String([...lv[0].values].sort()) === String(list);
-    const isSec = terms.some((x) => x.key === 'channel' && !x.neg && x.values.length === 1 && x.values[0] === 'Security');
-    const sec = summary.sec;   // null = 보안 감사만 세지 못함
-    const cards = [
-      { key: 'all', label: '전체 이벤트', values: pickLevels(summary.all, [1, 2, 3, 4, 5]), color: 'var(--data)', on: false, title: '전체 수준' },
-      { key: 'error', label: '심각·오류', values: pickLevels(summary.all, [1, 2]), color: 'var(--critical)', on: only([1, 2]), title: '심각·오류' },
-      { key: 'warn', label: '경고', values: pickLevels(summary.all, [3]), color: 'var(--lvl-3)', on: only([3]), title: '경고' },
-      { key: 'security', label: '보안 감사', values: sec && pickLevels(sec, [1, 2, 3, 4, 5]), color: 'var(--data)', on: isSec, title: 'Security 채널',
-        note: sec ? `실패 ${fmtNum(sum(pickLevels(sec, [1, 2, 3])))}` : '' },
-    ];
-    // 단추는 한 번만 만들고 속만 바꾼다 — 실시간으로 몇 초마다 갈아 끼우면 누르던 단추가 사라지고 키보드 초점이 풀린다
-    if (!kpiEl.querySelector('[data-kpi]')) {
-      kpiEl.innerHTML = html`${cards.map((c) => html`<button type="button" class="kpi" data-kpi="${c.key}" title="${c.title}">
-        <span class="kpi-label">${c.label}<em class="num" data-note></em></span><span class="kpi-value num"></span><span class="kpi-spark"></span></button>`)}`;
-    }
-    for (const c of cards) {
-      const b = kpiEl.querySelector(`[data-kpi="${c.key}"]`);
-      b.classList.toggle('on', c.on);
-      b.setAttribute('aria-pressed', c.on);
-      b.querySelector('[data-note]').textContent = c.note ?? '';
-      b.querySelector('.kpi-value').textContent = c.values ? fmtNum(sum(c.values)) : '–';
-      b.querySelector('.kpi-spark').innerHTML = html`${c.values ? sparkline(c.values, c.color, 32) : ''}`;
-    }
+    const { all, sec } = summary;   // sec null = 보안 감사만 세지 못함
+    hist.setStats({
+      all: { n: sumLevels(all, [1, 2, 3, 4, 5]), on: false },
+      error: { n: sumLevels(all, [1, 2]), on: only([1, 2]) },
+      warn: { n: sumLevels(all, [3]), on: only([3]) },
+      security: { n: sec && sumLevels(sec, [1, 2, 3, 4, 5]), note: sec ? `실패 ${fmtNum(sumLevels(sec, [1, 2, 3]))}` : '',
+        on: terms.some((x) => x.key === 'channel' && !x.neg && x.values.length === 1 && x.values[0] === 'Security') },
+    });
   }
-  kpiEl.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-kpi]');
-    if (!b) return;
-    const on = b.getAttribute('aria-pressed') === 'true';
-    try {
-      const q = sentence();
-      if (b.dataset.kpi === 'security') applySentence(setKey(q, 'channel', on ? '' : 'Security'));
-      else applySentence(setLevels(q, on || b.dataset.kpi === 'all' ? [] : b.dataset.kpi === 'error' ? [1, 2] : [3]));
-    } catch { toast('검색 문장의 오류를 수정하세요.', { type: 'error' }); }
-  });
 
   /** 지표(수준 조건을 뺀 문장)·보안 감사·분포(지금 문장). 수준 조건이 없으면 지표와 분포는 같은 결과라 한 번만 묻는다 */
   async function loadSummary() {
@@ -268,7 +241,7 @@ export async function mount(root, params) {
     const q = asked.query ?? '';
     const base = setLevels(q, []);
     const levelled = base !== q && parseTerms(q).some((x) => x.key === 'level');
-    const ask = (query, more) => api.get('/api/stats/timeseries', { ...asked, query, ...more, group: 'level', buckets: 60, tz_offset: tzOffset() });
+    const ask = (query, more) => api.get('/api/stats/timeseries', { ...asked, query, ...more, group: 'level', buckets: BUCKETS, tz_offset: tzOffset() });
     // 채널은 문장이 아니라 파라미터로 — 문장에 더하면 PC 를 많이 고른 긴 문장이 한도(500자)를 넘어 지표가 모두 비었다(검토에서 재현)
     const security = asked.channel ? ask(addTerm(base, { key: 'channel', values: ['Security'] })) : ask(base, { channel: 'Security' });
     const [all, sec, shown] = await Promise.all([ask(base), security.catch(() => null), levelled ? ask(q) : null]);
@@ -296,7 +269,7 @@ export async function mount(root, params) {
     if (missing.length) {
       try {
         const got = await Promise.all(missing.map(async ([k, level]) => [k, alignSeries(await api.get('/api/stats/timeseries',
-          { ...data.asked, ...(level ? { level } : {}), group: 'host', buckets: 60, tz_offset: tzOffset() }), data.buckets)]));
+          { ...data.asked, ...(level ? { level } : {}), group: 'host', buckets: BUCKETS, tz_offset: tzOffset() }), data.buckets)]));
         data.lanes = { ...data.lanes, ...Object.fromEntries(got) };
         data.laneError = false;
       } catch { data.laneError = true; }
@@ -321,17 +294,17 @@ export async function mount(root, params) {
   }
   function paintSummary() {
     count(summary?.shown);
-    renderKpis();
+    paintStats();
     bar?.setLevelCounts(summary && Object.fromEntries([1, 2, 3, 4, 5].map((lv) => [lv, sum(summary.all[lv] ?? [])])));
   }
 
   // 결과를 못 얻었을 때 이전 검색의 건수·막대가 새 조건의 결과처럼 남지 않게 비운다
   function clearResults(message = '결과를 불러오지 못했습니다.') {
-    if (!root.querySelector('[data-count]')) return;   // 세션이 끝나 로그인 화면이 화면을 갈아 끼운 뒤 끝난 요청 (콘솔 오류로 발견)
+    if (!root.querySelector('[data-list]')) return;   // 세션이 끝나 로그인 화면이 화면을 갈아 끼운 뒤 끝난 요청 (콘솔 오류로 발견)
     summary = null;
     count(null);
     bar?.setLevelCounts(null);
-    kpiEl.innerHTML = html`${['전체 이벤트', '심각·오류', '경고', '보안 감사'].map((l) => html`<div class="kpi"><span class="kpi-label">${l}</span><span class="kpi-value">–</span></div>`)}`;
+    hist.setStats(null);
     histData = null;
     hist.clear(message);
     hostCount = { key: '', at: 0 };
@@ -363,7 +336,7 @@ export async function mount(root, params) {
       return;
     }
     connect();   // 목록보다 먼저 — 그 사이 온 로그를 놓치지 않게 (겹치면 번호로 거른다)
-    footEl.innerHTML = '<div class="skeleton" style="height:120px"></div>';
+    footEl.innerHTML = '<div class="skeleton"></div>';
     // 목록은 오는 대로 먼저 보인다 — 긴 기간의 지표를 세는 동안 기다리지 않게
     loadSummary().catch((err) => {
       if (my !== token || disposed) return;
@@ -402,26 +375,28 @@ export async function mount(root, params) {
   let retryGap = RETRY_MS;
   let hideTimer = null;
   const newBtn = root.querySelector('[data-new]');
-  const liveBtn = root.querySelector('[data-live-toggle]');
+  let connected = false;   // 한 번이라도 이어졌다 — 조건을 바꿀 때마다 '연결 중'이 깜박이지 않게
+  const rate = rateMeter();
 
+  /** 헤더의 연결 상태 (pagebar.js). 건/분은 이 조건에 맞아 들어온 로그 */
   function paintLive() {
+    if (disposed) return;
     const fixed = Boolean(state.until);   // 끝이 정해진 구간에는 새 로그가 들어오지 않는다
     const on = liveOn && !fixed;
-    root.querySelector('[data-live-state]').innerHTML = html`<span class="pulse ${!on ? 'off' : liveKind === 'ok' ? 'on' : liveKind === 'error' ? 'bad' : 'off'}"></span>${
-      fixed ? '구간 고정' : !on ? '일시정지' : liveKind === 'error' ? '재연결 중' : '실시간'}`;
-    if (liveBtn.dataset.on !== String(liveOn)) {   // 누르는 중에 갈아 끼우면 클릭이 사라진다
-      liveBtn.dataset.on = String(liveOn);
-      liveBtn.innerHTML = html`${icon(liveOn ? 'pause' : 'play', 18)}<span class="lbl">${liveOn ? '일시정지' : '재개'}</span>`;
-    }
-    liveBtn.disabled = fixed;
-    liveBtn.title = fixed ? '종료 시각이 지정된 구간은 실시간으로 갱신되지 않습니다.' : liveOn ? '일시정지' : '재개';   // 상세가 붙으면 아이콘만 남는다
+    setLive({
+      kind: !on ? 'off' : liveKind === 'ok' ? 'on' : liveKind === 'error' ? 'bad' : 'off',
+      label: fixed ? '구간 고정' : !on ? '일시정지' : liveKind === 'error' ? '재연결 중' : connected ? '실시간' : '연결 중',
+      rate: on && connected ? rate.text() : '',
+      hint: fixed ? '종료 시각이 지정된 구간은 실시간으로 갱신되지 않습니다.' : '',
+      paused: !liveOn, disabled: fixed, toggle: toggleLive,
+    });
   }
-  paintLive();   // 첫 조회가 실패해도(틀린 문장의 링크) 단추가 비지 않게
+  paintLive();   // 첫 조회가 실패해도(틀린 문장의 링크) 헤더에 상태가 보이게
   function setWaiting(n) {
     waiting = n;
     paintNew();
   }
-  // 낮거나 좁은 화면에서는 표가 아니라 창이 스크롤된다 (app.css .ws-scroll) — 표의 위쪽 끝이 화면 밖인지도 본다
+  // 낮거나 좁은 화면에서는 표가 아니라 창이 스크롤된다 (logs.css .ws-scroll) — 표의 위쪽 끝이 화면 밖인지도 본다
   const scrolled = () => scrollEl.scrollTop > 24 || scrollEl.getBoundingClientRect().top < -24;
   const reading = () => !liveOn || document.hidden || tab !== 'list' || nav.selected != null || scrolled();
   // 서버가 '최근 받은 것'으로 이어 줄 수 있는 시간(10분)을 넘게 놓쳤다 — 목록을 통째로 다시 받아야 한다
@@ -452,6 +427,8 @@ export async function mount(root, params) {
     source = mine;
     mine.onopen = () => {
       liveKind = 'ok';
+      connected = true;
+      rate.start();
       retryGap = RETRY_MS;
       paintLive();
       schedule();   // 연결이 없던 사이에 온 것
@@ -470,11 +447,12 @@ export async function mount(root, params) {
     };
     mine.addEventListener('events', (e) => {
       const batch = JSON.parse(e.data);
+      rate.add(batch.length);
       if (summary) {
         summary.shown += batch.length;
         for (const ev of batch) {
           for (const map of ev.channel === 'Security' && summary.sec ? [summary.all, summary.sec] : [summary.all]) {
-            const values = map[ev.level] ??= Array(60).fill(0);
+            const values = map[ev.level] ??= [0];
             values[values.length - 1] += 1;
           }
         }
@@ -490,6 +468,7 @@ export async function mount(root, params) {
     if (source && Date.now() - beatAt > 90_000) { behind = Math.min(behind ?? Infinity, beatAt); schedule(); }
     beatAt = Date.now();
   }, 20_000);
+  const rateTimer = setInterval(paintLive, 5000);
 
   // 읽는 중이면 넣지 않는다. 다만 새 로그가 있는지 모르면(연결이 없던 사이) 한 번 물어 단추에 수를 보인다
   const due = () => behind != null && listReady && liveOn && !document.hidden && !state.until && (!reading() || !waiting);
@@ -563,7 +542,7 @@ export async function mount(root, params) {
     cursor = `${edge}|${LAST_ID}`;
   }
 
-  liveBtn.addEventListener('click', () => {
+  function toggleLive() {
     liveOn = !liveOn;
     store.set(LIVE_KEY, liveOn);
     if (liveOn) { connect(); showNew(); return; }
@@ -571,7 +550,7 @@ export async function mount(root, params) {
     disconnect();
     paintLive();
     paintNew();
-  });
+  }
   function showNew() {
     nav.clear();
     closeDrawer();
@@ -599,10 +578,13 @@ export async function mount(root, params) {
   let tab = 'list';
   let lastStats = null;   // 지금 보이는 통계의 by·distinct (CSV 가 같은 표를 받게)
   const statsOut = root.querySelector('[data-stats-out]');
-  root.querySelectorAll('[data-tab] button').forEach((b) => b.addEventListener('click', () => {
+  const tabBtns = [...leadEl.querySelectorAll('[data-tab] button')];
+  const showList = () => tabBtns[0].click();
+  tabBtns.forEach((b) => b.addEventListener('click', () => {
     tab = b.dataset.v;
-    root.querySelectorAll('[data-tab] button').forEach((x) => x.classList.toggle('on', x === b));
+    tabBtns.forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
     root.querySelector('[data-list]').hidden = tab !== 'list';
+    leadEl.querySelector('.kbd-hint').hidden = tab !== 'list';   // 줄을 옮기고 여는 키라 목록에서만 통한다
     root.querySelector('[data-stats]').hidden = tab !== 'stats';
     root.querySelector('[data-sessions]').hidden = tab !== 'sessions';
     root.querySelector('[data-fields]').hidden = tab !== 'fields';
@@ -610,7 +592,7 @@ export async function mount(root, params) {
     paintNew();
     if (due()) schedule();
   }));
-  root.querySelector('[data-export]').addEventListener('click', (e) => {
+  toolsEl.querySelector('[data-export]').addEventListener('click', (e) => {
     const stats = tab === 'stats' && lastStats;
     const pop = openPopover(e.currentTarget, html`<div class="pop-menu">
       ${stats ? html`<button type="button" class="pop-item" data-x="stats">통계 표 <span class="muted">CSV</span></button>` : ''}
@@ -626,9 +608,9 @@ export async function mount(root, params) {
       else exportCsv('/api/events', { ...state, cols: cols.join(',') }, { what: '로그 목록(최대 1만 건)', format: kind });
     });
   });
-  root.querySelector('[data-cols]').addEventListener('click', openCols);
+  tailEl.querySelector('[data-cols]').addEventListener('click', openCols);
   // 대시보드에 추가 (B-07 1단계): 목록·통계는 시간대별 막대, 필드 탭은 그 카드의 상위 값
-  root.querySelector('[data-dash-add]')?.addEventListener('click', () =>
+  tailEl.querySelector('[data-dash-add]')?.addEventListener('click', () =>
     openAddToDashboard({ query: bar?.query ?? state.query ?? '', extra: leftovers(), since: state.since, kind: tab === 'list' ? 'timeseries' : tab === 'fields' ? 'top' : 'timeseries' }));
 
   // ---- 열 고르기 (B-65 3단계)
@@ -638,16 +620,16 @@ export async function mount(root, params) {
     const known = await api.get('/api/fields').then((r) => r.items.map((f) => `f.${f.path}`)).catch(() => []);
     const draw = () => {
       body.innerHTML = html`
-        <div class="field-grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">${COL_CHOICES.map(([k, l]) => html`
+        <div class="col-choices">${COL_CHOICES.map(([k, l]) => html`
           <label><input type="checkbox" data-col="${k}" ${picked.includes(k) ? 'checked' : ''}> ${l}</label>`)}</div>
         <div class="section-title">원본 필드</div>
-        <div class="toolbar" style="gap:6px;flex-wrap:wrap">
-          <input class="input" data-raw list="col-raw-fields" placeholder="f.EventData.LogonType" style="flex:1;min-width:200px" aria-label="원본 필드 경로">
-          <button class="btn sm" type="button" data-raw-add>추가</button></div>
+        <div class="toolbar">
+          <input class="input grow mono" data-raw list="col-raw-fields" placeholder="f.EventData.LogonType" aria-label="원본 필드 경로">
+          <button class="btn" type="button" data-raw-add>추가</button></div>
         <datalist id="col-raw-fields">${known.slice(0, 300).map((p) => html`<option value="${p}"></option>`)}</datalist>
-        ${picked.filter((c) => RAW_COL.test(c)).length ? html`<ul class="ref-list">${picked.filter((c) => RAW_COL.test(c)).map((c) => html`
-          <li>${c} <button class="btn ghost sm" type="button" data-raw-remove="${c}">제거</button></li>`)}</ul>` : ''}
-        <p class="muted" style="font-size:var(--fs-sm)">${picked.length}/${MAX_COLS}개 선택. 선택한 순서로 표시됩니다.</p>
+        ${picked.filter((c) => RAW_COL.test(c)).length ? html`<ul class="col-raw">${picked.filter((c) => RAW_COL.test(c)).map((c) => html`
+          <li><span class="mono">${c}</span><button class="btn ghost sm" type="button" data-raw-remove="${c}">제거</button></li>`)}</ul>` : ''}
+        <p class="muted small">${picked.length}/${MAX_COLS}개 선택. 선택한 순서로 표시됩니다.</p>
         <div class="toolbar"><button class="btn primary" type="button" data-apply>적용</button><button class="btn ghost" type="button" data-clear>모두 제거</button></div>`;
       body.querySelectorAll('[data-col]').forEach((c) => c.addEventListener('change', () => {
         picked = c.checked ? [...picked, c.dataset.col] : picked.filter((x) => x !== c.dataset.col);
@@ -683,7 +665,7 @@ export async function mount(root, params) {
     const by = [...root.querySelectorAll('[data-by]')].map((i) => fieldOf(i.value)).filter(Boolean);
     const distinct = fieldOf(root.querySelector('[data-distinct]').value);
     if (!by.length) { statsOut.innerHTML = html`<p class="muted">기준 필드를 하나 이상 입력하세요.</p>`; return; }
-    statsOut.innerHTML = '<div class="skeleton" style="height:120px"></div>';
+    statsOut.innerHTML = '<div class="skeleton"></div>';
     let res;
     try {
       res = await api.get('/api/stats/group', { ...state, by: by.join(','), distinct, limit: 200 });
@@ -696,11 +678,11 @@ export async function mount(root, params) {
     statsOut.innerHTML = res.items.length ? html`
       <div class="table-wrap"><table class="table"><thead><tr>${res.by.map((f) => html`<th>${label(f)}</th>`)}<th class="r">건수</th>
         ${res.distinct.map((f) => html`<th class="r">서로 다른 ${label(f)}</th>`)}<th>처음</th><th>마지막</th></tr></thead>
-        <tbody>${res.items.map((it, n) => html`<tr data-stats-row="${n}" title="해당 조건의 목록 보기" style="cursor:pointer">
-          ${it.keys.map((k) => html`<td class="nowrap">${k ?? html`<span class="muted">(없음)</span>`}</td>`)}
+        <tbody>${res.items.map((it, n) => html`<tr data-stats-row="${n}" class="clickable" title="해당 조건의 목록 보기">
+          ${it.keys.map((k, i) => html`<td class="nowrap${MONO_FIELDS.has(res.by[i]) || res.by[i].startsWith('f.') ? ' mono' : ''}">${k ?? html`<span class="muted">(없음)</span>`}</td>`)}
           <td class="r num"><b>${fmtNum(it.n)}</b></td>${it.distinct.map((d) => html`<td class="r num">${fmtNum(d)}</td>`)}
           <td class="nowrap">${ts(it.first_ts)}</td><td class="nowrap">${ts(it.last_ts)}</td></tr>`)}</tbody></table></div>
-      ${res.truncated ? html`<p class="muted" style="font-size:var(--fs-sm)">상위 ${fmtNum(res.limit)}개 조합만 표시합니다. 조건을 좁히거나 CSV(최대 1천 행)로 내보내세요.</p>` : ''}`
+      ${res.truncated ? html`<p class="muted small">상위 ${fmtNum(res.limit)}개 조합만 표시합니다. 조건을 좁히거나 CSV(최대 1천 행)로 내보내세요.</p>` : ''}`
       : html`<p class="muted">조건에 맞는 로그가 없습니다.</p>`;
     statsOut.querySelectorAll('[data-stats-row]').forEach((tr) => tr.addEventListener('click', () => {
       // 그 조합으로 좁힌 목록: 값이 있는 칸만 조건으로 (빈 값을 고르는 문장은 아직 없다 — B-29)
@@ -713,7 +695,7 @@ export async function mount(root, params) {
           : { key: f, values: [INT_FIELDS.has(f) ? Number(v) : v] };
         text = addTerm(text, term);
       });
-      root.querySelector('[data-tab] button[data-v="list"]').click();
+      showList();
       applySentence(text);
     }));
   }
@@ -740,13 +722,13 @@ export async function mount(root, params) {
       const rows = full[field] ?? topOfLoaded(field);
       const total = full[field] ? null : items.length;
       return html`<div class="field-card"><div class="field-card-head"><b>${label}</b>
-          ${full[field] ? html`<span class="muted">전체 기준</span>` : html`<button type="button" class="btn ghost sm" data-full="${field}">전체 기준</button>`}
+          ${full[field] ? html`<span class="muted small">전체 기준</span>` : html`<button type="button" class="btn ghost sm" data-full="${field}">전체 기준</button>`}
           ${can('dashboards.edit') ? html`<button type="button" class="btn ghost sm" data-dash-field="${field}" title="상위 값 위젯을 대시보드에 추가">${icon('chartAdd')}대시보드</button>` : ''}</div>
         ${rows.length ? html`<ul>${rows.map((r) => html`<li><span class="field-val" title="${r.value}">${SHOW[field] ? SHOW[field](r.value) : r.value}</span>
           <span class="num muted">${fmtNum(r.n)}${total ? ` · ${Math.round((r.n / total) * 100)}%` : ''}</span>
-          <button type="button" class="btn ghost sm" data-narrow="${field}" data-v="${r.value}" aria-label="${r.value} 포함" title="조건에 추가">${icon('plus')}</button>
-          <button type="button" class="btn ghost sm" data-exclude="${field}" data-v="${r.value}" aria-label="${r.value} 제외" title="제외 조건에 추가">${icon('minus')}</button></li>`)}</ul>`
-          : html`<p class="muted" style="margin:6px 0 0">값 없음</p>`}</div>`;
+          <button type="button" class="btn ghost sm" data-narrow="${field}" data-v="${r.value}" aria-label="${r.value} 포함" title="포함">${icon('plus')}</button>
+          <button type="button" class="btn ghost sm" data-exclude="${field}" data-v="${r.value}" aria-label="${r.value} 제외" title="제외">${icon('minus')}</button></li>`)}</ul>`
+          : html`<p class="muted small">값 없음</p>`}</div>`;
     })}`;
     fieldsOut.querySelectorAll('[data-full]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
@@ -769,7 +751,7 @@ export async function mount(root, params) {
       if (value === '') return;
       const term = { key: field, values: [INT_FIELDS.has(field) ? Number(value) : value], ...(neg ? { neg: true } : {}) };
       const text = addTerm(bar?.query ?? state.query ?? '', term);
-      root.querySelector('[data-tab] button[data-v="list"]').click();
+      showList();
       applySentence(text);
     };
     fieldsOut.querySelectorAll('[data-narrow]').forEach((b) => b.addEventListener('click', () => apply(b.dataset.narrow, b.dataset.v, false)));
@@ -779,7 +761,7 @@ export async function mount(root, params) {
   // ---- 세션 탭 (B-63)
   const sessOut = root.querySelector('[data-sess-out]');
   async function runSessions() {
-    sessOut.innerHTML = '<div class="skeleton" style="height:120px"></div>';
+    sessOut.innerHTML = '<div class="skeleton"></div>';
     let res;
     try {
       res = await api.get('/api/stats/sessions', { ...state, max_hours: root.querySelector('[data-sess-hours]').value, limit: 200 });
@@ -791,19 +773,19 @@ export async function mount(root, params) {
     sessOut.innerHTML = res.items.length ? html`
       <div class="table-wrap"><table class="table"><thead><tr><th>로그온</th><th>PC</th><th>사용자</th><th>방식</th><th>출발지 IP</th>
         <th>로그오프</th><th class="r">지속 시간</th></tr></thead>
-        <tbody>${res.items.map((s, n) => html`<tr data-sess-row="${n}" title="로그온 로그 상세" style="cursor:pointer">
-          <td class="nowrap">${ts(s.ts)}</td><td class="nowrap">${s.host}</td><td class="nowrap">${s.username ?? '–'}</td>
+        <tbody>${res.items.map((s, n) => html`<tr data-sess-row="${n}" class="clickable" title="로그온 로그 상세">
+          <td class="nowrap">${ts(s.ts)}</td><td class="nowrap">${s.host}</td><td class="nowrap mono">${s.username ?? '–'}</td>
           <td class="nowrap">${kind(s.logon_type)}</td><td class="nowrap mono">${s.src_ip ?? '–'}</td>
           <td class="nowrap">${s.end_ts ? html`${ts(s.end_ts)} <span class="muted">${s.end_event === 4647 ? '사용자가 로그오프' : ''}</span>`
             : html`<span class="muted">로그오프 기록 없음</span>`}</td>
           <td class="r num">${s.duration_sec == null ? '–' : fmtDuration(s.duration_sec)}</td></tr>`)}</tbody></table></div>
-      ${res.truncated ? html`<p class="muted" style="font-size:var(--fs-sm)">최근 로그온 ${fmtNum(res.limit)}건만 표시합니다. 기간이나 조건을 좁히세요.</p>` : ''}`
+      ${res.truncated ? html`<p class="muted small">최근 로그온 ${fmtNum(res.limit)}건만 표시합니다. 기간이나 조건을 좁히세요.</p>` : ''}`
       : html`<p class="muted">조건에 맞는 로그온(4624)이 없습니다.</p>`;
     sessOut.querySelectorAll('[data-sess-row]').forEach((tr) => tr.addEventListener('click', () => openEvent(res.items[Number(tr.dataset.sessRow)].id)));
   }
   root.querySelector('[data-sess-run]').addEventListener('click', runSessions);
 
-  /** 문장을 바꿔 바로 검색 (사이드바·지표·상세 패널·통계 행이 모두 이 길로). 막대가 아직 없으면 state 로 바로 */
+  /** 문장을 바꿔 바로 검색 (사이드바·건수·상세 패널·통계 행이 모두 이 길로). 막대가 아직 없으면 state 로 바로 */
   function applySentence(text) {
     if (bar?.broken) { toast('검색 문장의 오류를 수정하세요.', { type: 'error' }); return; }   // 고치던 글을 덮지 않는다
     if (bar) { bar.applySentence(text); return; }
@@ -814,8 +796,7 @@ export async function mount(root, params) {
   }
 
   filterBar(root.querySelector('[data-filter]'), state, {
-    rangeEl: root.querySelector('[data-range]'),
-    chartEl: histEl,
+    slots: { tools: toolsEl, hosts: hostsEl, chart: histEl, lead: leadEl, tail: tailEl },
     onChange: (next) => { if (disposed) return; state = next; replaceParams('events', urlParams()); load(); searchChanged(); },
     loadedAt: () => loadedAt,
     linkParams: () => ({ cols: cols.join(',') }),
@@ -826,7 +807,7 @@ export async function mount(root, params) {
     if (summary) paintSummary();
   });
   setSearchContext({ query: sentence, apply: applySentence, broken: () => Boolean(bar?.broken) });
-  servers = serverBar(root.querySelector('[data-servers]'));
+  servers = serverBar(hostsEl);
   load();
   document.body.classList.add('ws-open');
   return () => {
@@ -841,6 +822,7 @@ export async function mount(root, params) {
     setSearchContext(null);
     document.body.classList.remove('ws-open');
     clearInterval(beat);
+    clearInterval(rateTimer);
     clearTimeout(hideTimer);
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('scroll', onScroll);

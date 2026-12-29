@@ -11,6 +11,8 @@ body {
   font: var(--fs-base)/1.44 var(--font);   /* 한 줄 18px */
   -webkit-font-smoothing: antialiased;
 }
+summary { cursor: pointer; }
+summary::marker { color: var(--muted); font-size: 0.8em; }
 ::selection { background: rgba(116, 128, 224, 0.4); }
 /* 스크롤 막대: 윈도 기본 막대는 양 끝에 화살표가 달려 표보다 눈에 띈다. 직접 그리지 못하는 브라우저(Firefox)만 가는 막대로 */
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; } }
@@ -379,6 +381,9 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .table tr.row-done td { color: var(--muted); }
 .table tr.row-done td b { font-weight: 500; }
 .table .pick { width: 1%; padding-right: 0; }
+/* 행 전체를 누를 수 있는 목록에서 키보드로 여는 자리 — 글자처럼 보인다 */
+.row-open { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+tr:hover > td .row-open, li:hover > .rel-what > .row-open { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 /* 표 위의 줄: 고른 수 + 한 번에 하는 일 */
 .table-bar { justify-content: space-between; padding: 6px var(--pad); border-bottom: 1px solid var(--border); }
 .table.tight th, .table.tight td { padding-left: 6px; padding-right: 6px; }
@@ -441,6 +446,24 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
 .tl-act.resolve, .tl-act.auto_resolve { color: var(--good-ink); }
 .tl-text { flex-basis: 100%; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* 처리 단계 (util.js stepper): 지난 단계는 채운 칸, 지금 단계는 진한 글자와 테두리, 남은 단계는 흐리게 */
+.steps { display: flex; list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
+.steps li { position: relative; flex: 1 1 0; min-width: 0; padding: 6px 10px 7px; color: var(--muted); font-size: var(--fs-sm); }
+.steps li + li { border-left: 1px solid var(--border); }
+.steps li::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: transparent; }
+.steps b { display: block; font-weight: 500; }
+.steps span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
+.steps .past { color: var(--ink-2); background: var(--fill); }
+.steps .past::before { background: var(--border-strong); }
+.steps .now { color: var(--ink); }
+.steps .now b { font-weight: 600; }
+.steps .now::before { background: var(--accent); }
+.steps.bad .now::before { background: var(--critical); }
+.steps.bad .now b { color: var(--bad-ink); }
+.steps.warn .now::before { background: var(--warning); }
+.steps.good .now::before { background: var(--good); }
+.steps.good .now b { color: var(--good-ink); }
+
 /* ---------------------------------------------------------------- 양식 */
 .inline-form { display: flex; flex-direction: column; gap: 10px; }
 .check-row { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -482,7 +505,8 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
 .tooltip .tt-hint { margin-top: 3px; }
 
 /* ----------------------------------------------------------------- 잠깐 뜨는 알림 */
-.toast-container { position: fixed; top: calc(var(--mast-h) + 10px); right: 14px; z-index: 1000; display: flex; flex-direction: column; gap: 6px; pointer-events: none; max-width: 400px; width: calc(100vw - 28px); }
+/* 왼쪽 아래: 오른쪽 위에는 화면의 도구 단추가, 오른쪽 아래에는 수정 패널의 저장 단추가 있어 몇 초 동안 가려졌다 */
+.toast-container { position: fixed; bottom: 14px; left: calc(var(--side-w) + 14px); z-index: 1000; display: flex; flex-direction: column; gap: 6px; pointer-events: none; max-width: 400px; width: calc(100vw - 28px); }
 .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; background: var(--tooltip-bg); color: var(--tooltip-ink); border: 1px solid var(--tooltip-line); border-radius: var(--radius); box-shadow: var(--shadow); line-height: 1.5; animation: pop 0.14s var(--ease); }
 .toast-out { animation: fadeOut 0.15s ease-in forwards; }
 .toast-icon { flex: none; width: 18px; height: 19px; display: grid; place-items: center; }
@@ -518,6 +542,7 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
 /* 태블릿 이하 (<1000px): 사이드바는 왼쪽에서 밀려 나온다 */
 @media (max-width: 999px) {
   .app { display: block; }
+  .toast-container { top: calc(var(--mast-h) + 8px); bottom: auto; left: auto; right: 14px; }   /* 아래에는 떠 있는 일괄 처리 막대가 있다 */
   .topbar { padding: 0 6px; }
   #nav-toggle { display: inline-flex; }
   .quick-search { width: var(--ctl); padding: 0; justify-content: center; border-color: transparent; background: transparent; }
@@ -539,6 +564,7 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
 /* 표를 카드로 (<700px) */
 @media (max-width: 699px) {
   .crumb-group, .tb-live .lbl, .tb-rate { display: none; }
+  .tb-live, .tb-live.plain { gap: 4px; padding: 0 6px; border-color: transparent; }   /* 점과 단추만 남으므로 칸을 두르지 않는다 */
   /* 일반 표: 한 행 = 한 묶음. 항목명(작게) 위·값 아래로 2열 배치, 긴 값은 한 줄 전체 (responsive.js 가 data-label·wide 를 단다) */
   .table.stack thead { display: none; }
   .table.stack, .table.stack tbody { display: block; width: 100%; }

@@ -51,18 +51,18 @@ function actual(c) {
 export function renderTest(res) {
   const failed = res.checks.filter((c) => !c.ok);
   return html`
-    <div class="hint-box ${res.matched ? '' : 'warn'}">${res.matched
-      ? html`${icon('check')} 이 로그는 <b>${res.rule}</b> 조건에 맞습니다${res.checks.length ? '' : ' (조건 없음, 모든 로그)'}. ${res.kind === 'new_terms'
+    <div class="callout ${res.matched ? 'good' : 'warn'}">${icon(res.matched ? 'check' : 'close')} ${res.matched
+      ? html`이 로그는 <b>${res.rule}</b> 조건에 맞습니다${res.checks.length ? '' : ' (조건 없음, 모든 로그)'}. ${res.kind === 'new_terms'
         ? '최근에 없던 값 조합이면 알림이 발생합니다. 학습 기간에는 발생하지 않습니다.' : '건수·기간 기준을 충족하면 알림이 발생합니다.'}`
-      : html`${icon('close')} 이 로그는 <b>${res.rule}</b> 조건에 맞지 않습니다. 조건 ${res.checks.length}개 중 ${failed.length}개 불일치.`}
+      : html`이 로그는 <b>${res.rule}</b> 조건에 맞지 않습니다. 조건 ${res.checks.length}개 중 ${failed.length}개 불일치.`}
       ${res.ingest_error ? html`<div class="tag-bad">정규화 오류: ${res.ingest_error}</div>` : ''}</div>
-    ${res.checks.length ? html`<div class="table-wrap"><table class="table ctx-table rule-test">
-      <thead><tr><th>조건</th><th>기대 값</th><th>로그 값</th><th></th></tr></thead>
-      <tbody>${res.checks.map((c) => html`<tr class="${c.ok ? '' : 'rule-test-fail'}">
-        <td class="nowrap">${label(c.key)}${c.op === 'group_key' ? ' (묶음 기준)' : c.op === 'term_field' ? ' (볼 값)' : ''}${c.exception ? html`<div class="muted" style="font-size:var(--fs-sm)">규칙 예외 '${c.exception}'</div>` : ''}</td>
-        <td>${expected(c)}</td>
-        <td class="ctx-msg">${actual(c)}</td>
-        <td class="nowrap ${c.ok ? 'tag-good' : 'tag-bad'}">${icon(c.ok ? 'check' : 'close')} ${c.ok ? '일치' : '불일치'}</td></tr>`)}</tbody></table></div>` : ''}`;
+    ${res.checks.length ? html`<div class="table-wrap"><table class="table rule-test">
+      <thead><tr><th>판정</th><th>조건</th><th>기대 값</th><th>로그 값</th></tr></thead>
+      <tbody>${res.checks.map((c) => html`<tr class="${c.ok ? '' : 'off'}">
+        <td class="nowrap ${c.ok ? 'tag-good' : 'tag-bad'}">${icon(c.ok ? 'check' : 'close')} ${c.ok ? '일치' : '불일치'}</td>
+        <td>${label(c.key)}${c.op === 'group_key' ? ' (묶음 기준)' : c.op === 'term_field' ? ' (볼 값)' : ''}${c.exception ? html`<div class="muted">규칙 예외 <span class="mono">${c.exception}</span></div>` : ''}</td>
+        <td class="mono">${expected(c)}</td>
+        <td class="mono">${actual(c)}</td></tr>`)}</tbody></table></div>` : ''}`;
 }
 
 /**
@@ -70,7 +70,7 @@ export function renderTest(res) {
  * @param {{rule?: object, name?: string, event_id?: number, sample?: object}} body
  */
 export async function runTest(out, body) {
-  out.innerHTML = '<div class="skeleton" style="height:60px"></div>';
+  out.innerHTML = '<div class="skeleton"></div>';
   try {
     out.innerHTML = renderTest(await api.send('POST', '/api/alerts/rules/test', body));
   } catch (err) {

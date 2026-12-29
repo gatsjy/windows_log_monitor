@@ -132,7 +132,7 @@
   --fs-xl: 20px;
   --font: "Pretendard Variable", "Segoe UI", "Malgun Gothic", sans-serif;
   /* 고정폭 글꼴에는 한글이 없다 — 한글 글꼴을 적어 두지 않으면 윈도가 도트 글꼴(굴림체)로 그린다 */
-  --mono: "JetBrains Mono", Consolas, "Pretendard Variable", "Malgun Gothic", monospace;
+  --mono: "JetBrains Mono", Consolas, Menlo, "Pretendard Variable", "Malgun Gothic", monospace;
 
   /* ---- 크기: 누르는 것 28·24, 로그 한 줄 24, 헤더 44, 사이드바 210 (손가락 화면은 app.css 끝에서 키운다) */
   --ctl: 28px;

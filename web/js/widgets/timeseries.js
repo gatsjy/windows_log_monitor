@@ -1,6 +1,6 @@
 // 시간대별 누적 막대.
 //   group: "level"(기본) | "channel" | "host" | "source" | "provider" | "event_id" | "none" | "f.<원본경로>"
-//   buckets: 막대 개수 목표 (기본 48), height: 높이 px (기본 200)
+//   buckets: 막대 개수 목표 (기본 48), height: 높이 px (기본 160)
 // 실시간: 새 이벤트가 오면 해당 구간 막대가 바로 자란다. 새 구간이 시작되거나 새 계열이 나타나면 전체 다시 조회.
 import * as api from '../api.js';
 import { columnChart, legend, seriesColors, seriesLabel } from '../charts.js';
@@ -9,14 +9,16 @@ import { html, tzOffset } from '../util.js';
 
 function draw(body, cfg, ctx, st) {
   const series = st.series.map((s) => ({ ...s, label: seriesLabel(st.group, s.key), color: st.colors[s.key] }));
-  body.innerHTML = html`${legend(series)}<div data-chart></div>`;
+  const key = legend(series);
+  const beside = ctx.side(body, key);   // 범례는 제목 줄 오른쪽에 — 차트 위에 줄을 따로 쓰지 않게
+  body.innerHTML = html`${beside ? '' : key}<div data-chart></div>`;
   // 수준별일 때는 심각/오류가 위에 오도록 쌓는다 (서버는 1→5 순서)
   const stack = st.group === 'level' ? [...series].reverse() : series;
   columnChart(body.querySelector('[data-chart]'), {
     buckets: st.buckets,
     intervalSec: st.intervalSec,
     series: stack,
-    height: cfg.height || 200,
+    height: cfg.height || 160,
     onSelect: (range) => ctx.drill({ ...(cfg.query || {}), ...range }),
   });
 }

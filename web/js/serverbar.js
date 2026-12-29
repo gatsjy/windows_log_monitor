@@ -45,7 +45,7 @@ export function serverBar(el) {
         ${tabs.map((h) => { const n = errorsOf(h); return html`<button type="button" class="srv-tab" data-host="${h}" aria-pressed="${on.has(h)}"
           title="${h}${n == null ? '' : `, 심각·오류 ${fmtNum(n)}건`}">${statusDot(statusOf(h))}<span class="srv-name">${h}</span>${cut.has(h) ? html`<span class="muted">제외</span>` : n ? html`<span class="srv-err num">${fmtCompact(n)}</span>` : ''}</button>`; })}
       </div>
-      <button type="button" class="btn sm" data-pick aria-haspopup="dialog" aria-expanded="false">${icon('server', 18)}PC 선택${on.size > 1 ? html`<span class="num muted">${on.size}</span>` : ''}</button>`;
+      <button type="button" class="btn ghost sm" data-pick title="PC 여러 대 선택" aria-haspopup="dialog" aria-expanded="false">${icon('server')}<span class="lbl">PC 선택</span>${on.size > 1 ? html`<span class="num muted">${on.size}</span>` : ''}</button>`;
     el.querySelector('.srv-tabs').scrollLeft = scrolled;
     const strip = JSON.stringify([tabs, [...on]]);   // PC 목록이 늦게 와 탭이 늘 때도 고른 탭이 줄 밖으로 밀려난다
     if (lastStrip !== strip) { lastStrip = strip; reveal(); }

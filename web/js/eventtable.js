@@ -2,7 +2,7 @@
 import { eventDoc } from './catalog.js';
 import { openEvent } from './drawer.js';
 import { eventBadge, sourceLabel } from './levels.js';
-import { html } from './util.js';
+import { fmtNum, html } from './util.js';
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 /** 'MM-DD HH:mm:ss.SSS'. 원본이 초까지만 주면(윈도 이벤트의 TimeCreated) 밀리초를 붙이지 않는다 — .000 은 잰 값이 아니다 */
@@ -23,6 +23,10 @@ export function eventHead(extra = []) {
 export const EVENT_HEAD = eventHead();
 const BASE_COLS = 7;
 
+const isAudit = (ev) => ev.channel === 'Security' && ev.provider === 'Microsoft-Windows-Security-Auditing';   // levels.eventBadge 와 같은 판단
+// 줄 왼쪽 끝의 가는 막대: 심각·오류·경고와 감사 실패만 (정보까지 칠하면 눈에 띄는 줄이 없다). 배지가 같은 뜻을 글자로 알린다
+const severity = (ev) => (ev.level > 3 || !ev.level ? '' : ev.level === 3 && isAudit(ev) ? ' sev-audit' : ` sev-${ev.level}`);
+
 /** extra = [{label, value}] — 더 볼 열 (B-65). 모바일 카드에 그 열 이름이 보이게 칸마다 data-label */
 export function eventRow(ev, key, { flash = false, extra = [] } = {}) {
   const doc = eventDoc(ev.event_id, ev.source);
@@ -30,12 +34,12 @@ export function eventRow(ev, key, { flash = false, extra = [] } = {}) {
   const firstLine = (ev.message || '').split(/\r?\n/, 1)[0];
   const channel = ev.channel || sourceLabel(ev.source);
   const time = shortTime(ev.ts);
-  return html`<tr class="clickable${flash ? ' flash' : ''}" data-k="${key}" id="ev-${key}">
+  return html`<tr class="clickable${severity(ev)}${flash ? ' flash' : ''}" data-k="${key}" id="ev-${key}">
     <td class="nowrap">${eventBadge(ev)}</td>
     <td class="nowrap mono ev-time">${time.slice(0, 14)}<span class="muted">${time.slice(14)}</span></td>
     <td class="nowrap ev-host">${ev.host}</td>
     <td class="ev-ch" title="${channel}">${shortName(channel)}</td>
-    <td class="nowrap mono">${ev.event_id ?? html`<span class="muted">–</span>`}</td>
+    <td class="nowrap mono ev-id">${ev.event_id ?? html`<span class="muted">–</span>`}</td>
     <td class="ev-src" title="${ev.provider ?? ''}">${ev.provider ? shortName(ev.provider) : html`<span class="muted">–</span>`}</td>
     ${extra.map((c) => html`<td class="nowrap mono ev-extra" data-label="${c.label}" title="${c.value ?? ''}">${c.value ?? html`<span class="muted">–</span>`}</td>`)}
     <td class="msg" title="${firstLine}">${ev.summary ? ev.summary : html`${doc ? html`<b class="${firstLine ? 'ev-doc' : ''}">${doc}</b> ` : ''}${firstLine}`}</td>
@@ -122,5 +126,22 @@ export function rowNavigator(rowsEl, { lookup, more }) {
     get selected() { return selected; },
     clear() { mark(null); },
     destroy() { clearTimeout(timer); rowsEl.removeEventListener('click', onClick); document.removeEventListener('keydown', onKey); },
+  };
+}
+
+/** 헤더의 분당 수신량. 연결한 지 1분이 안 됐으면 지난 시간으로 나눠 어림하고, 첫 10초는 비운다 — 그대로 세면 연결 직후마다 0건/분으로 보인다 */
+export function rateMeter() {
+  let since = 0;
+  let got = [];   // [받은 때, 건수]
+  return {
+    start() { since = Date.now(); got = []; },
+    add(n) { got.push([Date.now(), n]); },
+    text() {
+      const now = Date.now();
+      const span = Math.min(60_000, now - since);
+      if (!since || span < 10_000) return '';
+      got = got.filter(([at]) => at >= now - 60_000);
+      return `${fmtNum(Math.round((got.reduce((sum, [, n]) => sum + n, 0) * 60_000) / span))}건/분`;
+    },
   };
 }
