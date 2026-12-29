@@ -118,6 +118,7 @@ agent/windows|linux/ 에이전트 설정 + 설치 스크립트
 collector/           syslog 수신기 설정
 tools/simulate.py    가짜 PC 로그 생성기 (표준 라이브러리만)
 tools/bench/         검색 성능 벤치마크 (별도 DB, docs/PERFORMANCE.md)
+tools/lock_requirements.py  server/requirements*.txt(범위) → requirements*.lock(정확한 버전 + 해시, 이미지는 이것으로만 설치, ADR-082)
 deploy/airgap/       폐쇄망 배포: make-bundle.sh(인터넷 PC) · preflight.sh(설치 전 점검, 읽기만) · install.sh(서버 설치·업그레이드) · pgdata.sh(--pgdata: DB 데이터를 다른 디스크에, ADR-070) · move-pgdata.sh(이미 설치한 서버의 DB 옮기기) · docker-offline.sh(--install-docker: 묶음의 Docker 정적 바이너리 설치, ADR-071) — docs/AIRGAP.md
 deploy/backup/       backup.sh — compose 의 backup 서비스(postgres 이미지): 매일 백업·주간 복구 시험·복원 (ADR-031)
 deploy/db/           harden.sh — DB 역할 나누기(앱 = 일반 역할)·비밀번호 없는 접속 막기. install.sh 가 설치·업그레이드 때마다 db 컨테이너 안에서 (ADR-075)
@@ -137,6 +138,8 @@ bash tools/ci/test_airgap_pgdata.sh          # 서버 설치 install.sh --pgdata
 sudo bash tools/ci/test_airgap_move.sh       # DB 옮기기 move-pgdata.sh: 실패·끊김·전원 차단마다 예전 위치로 돌아오거나 이어서 하는지 (docker 흉내, root)
 bash tools/ci/test_airgap_docker.sh          # 서버 설치 --install-docker·preflight.sh 판단과 install.sh 를 끝까지(기동 순서·권한 나누기 실패·수신기·비밀값·config 링크), make-bundle.sh 가 넣는 파일 (임시 루트·docker 흉내 — 실제 설치·재부팅은 systemd 컨테이너 리허설, AIRGAP.md §13)
 PYTHON_IMAGE=log-monitor-api:dev bash tools/ci/test_collector.sh   # syslog 수신기를 실제로 띄워: 빈 줄·연결 여럿·서버 장애 중 재시작에도 보낸 줄이 한 번씩
+bash tools/ci/test_networks.sh               # compose 망 나누기: 수신기의 망에서 DB 에 닿지 않는지 (운영 정의로 DB 만 띄움)
+MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/repo" python:3.13-slim python /repo/tools/lock_requirements.py   # requirements*.txt 를 고쳤거나 라이브러리를 올릴 때: 잠금 파일 다시 만들기 → 이미지 빌드 → 시험
 sh tools/ci/test_db_harden.sh                # DB 권한 나누기(deploy/db/harden.sh) — postgres 컨테이너 하나로
 docker run --rm --network none --cap-add SYS_ADMIN --security-opt apparmor=unconfined -e REQUIRE_NS=1 -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" rockylinux/rockylinux:9 bash /repo/tools/ci/test_install_sh.sh   # install.sh·uninstall.sh 실행 시험 (네임스페이스 경우까지)
 docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" mcr.microsoft.com/powershell:lts-alpine-3.20 pwsh -File /repo/tools/ci/test_install_ps1.ps1 -RenderDir /render -CaSha256 $(python3 tools/ci/render_agent_configs.py --ca-sha256 tools/ci/fixtures/ci-ca.crt) -Work /tmp/w   # install.ps1 (CI 는 5.1)
@@ -391,7 +394,9 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
   - 묶음의 Docker 설치 파일 해시는 `deploy/airgap/docker-installers/*.sha256` 에 고정(받은 파일은 `.gitignore`). `*.sha256` 은 `.gitattributes` 로 LF — RHEL 9 의 `sha256sum -c` 는 CRLF 줄을 '파일 없음'으로 실패한다(윈도 PC 에서 만든 묶음). 해시 파일을 읽는 새 코드도 `tr -d '\r'` 을 거친다. Docker 정적 묶음은 공식 해시가 없다 — `DOCKER_VERSION` 을 올리면 make-bundle 이 받은 파일로 만든 `.sha256` 을 검토해 커밋한다. Compose 최소 버전(`docker-offline.sh` 의 `COMPOSE_MIN`)은 compose 파일이 쓰는 기능을 따라 올린다(`env_file.required` = 2.24).
   - 실행 중에 인터넷에서 무언가를 내려받는 코드(CDN, 외부 글꼴, pip install 등)를 넣지 않습니다.
 - **syslog 수신기(Fluent Bit 5.2)와 에이전트(4.0.14)는 판이 다르다 (ADR-078).** 수신기의 이미지·`collector/collector.yaml` 을 바꾸면 `bash tools/ci/test_collector.sh`(compose 정의 그대로 띄워 보낸 줄이 한 번씩 오는지), 판이나 `net.*` 를 바꾸면 `CONNS=400 IDLE=75` 로도. 에이전트 틀의 시험(`test_fluentbit_mssql.sh`·dry-run)은 4.0 으로 둔다.
-- 이미지 점검(Trivy)은 compose 파일의 이미지 전부(matrix)와 매주 월요일. HIGH 는 작업 로그·요약에 기록만 한다 — 실패로 바꾸는 것은 B-84(ci.yml 의 TODO).
+- 이미지 점검(Trivy)은 compose 파일의 이미지 전부(matrix)와 매주 월요일. 고칠 수 있는 CRITICAL·HIGH 는 실패한다. 실패하면 먼저 올린다(파이썬은 `tools/lock_requirements.py`). 고친 이미지가 아직 없고 쓰지 않는 기능이면 `.github/trivyignore` 에 `CVE-… exp:YYYY-MM-DD` 와 이유를 적는다(CRITICAL 은 이 목록으로 뺄 수 없음, 실행하지 않는 `gosu` 만 늘 뺌, ADR-082).
+- **파이썬 의존성은 `.txt` 와 `.lock` 을 함께 커밋한다** — 이미지는 `.lock` 만 본다(`test_requirements_lock.py` 가 어긋남을 잡음). 운영 이미지에는 pip 이 없다: 컨테이너 안에서 `pip` 을 부르는 스크립트를 만들지 않는다.
+- **DB 를 쓰는 새 서비스는 compose 에 `networks: [db]`.** `db` 망은 `internal` 이라 밖으로 나가지 못하고 포트를 게시해도 열리지 않는다 — 밖으로도 나가야 하면 `[default, db]`(지금은 api 만). 바꾸면 `tools/ci/test_networks.sh` 의 기대 배치도.
 - CI(`.github/workflows/ci.yml`)는 개발 이미지 안에서 시험한다(시험이 `/app/...` 배치를 전제). 외부 action 은 커밋 해시로 고정하고, ruff 는 `requirements-dev.txt` 에 버전을 고정한다 — 올릴 때 새 규칙 위반을 함께 고친다(ADR-034).
 - 성능을 바꾸는 변경(인덱스, 쿼리 형태)은 `tools/bench/bench.py --skip-seed` 로 전후를 재고 docs/PERFORMANCE.md 에 기록합니다.
   - 예: 수신 시각 조건을 추가한 파티션 가지치기는 오히려 10배 느려져 기각했습니다(ADR-017).

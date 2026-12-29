@@ -167,8 +167,11 @@ docker save --platform "$PLATFORM" "$API_IMAGE" $EXT_IMAGES | gzip -6 > "$STAGE/
     docker image inspect --format "{{range .RepoDigests}}{{println \"digest $image\" .}}{{end}}" "$image" | grep . || true
   done
 } > "$STAGE/images/IMAGES.txt"
-# 이미지에 들어간 파이썬·Debian 패키지 버전 (requirements.txt 는 범위만, Debian 은 빌드한 날의 보안 수정까지 → 빌드마다 다를 수 있다, 반입 기록용)
-docker run --rm --platform "$PLATFORM" --entrypoint pip "$API_IMAGE" freeze --all > "$STAGE/images/PACKAGES.txt"
+# 이미지에 들어간 파이썬·Debian 패키지 버전 (파이썬은 requirements.lock 그대로, Debian 은 빌드한 날의 보안 수정까지라 빌드마다 다를 수 있다, 반입 기록용).
+# 운영 이미지에는 pip 이 없어 표준 라이브러리로 적는다 (모양은 pip freeze 와 같게)
+docker run --rm --platform "$PLATFORM" --entrypoint python "$API_IMAGE" -c \
+  'from importlib.metadata import distributions as d; print(*sorted({f"{p.name}=={p.version}" for p in d()}, key=str.lower), sep="\n")' \
+  > "$STAGE/images/PACKAGES.txt"
 echo "  파이썬 패키지 $(wc -l < "$STAGE/images/PACKAGES.txt" | tr -d ' ')개 → images/PACKAGES.txt"
 docker run --rm --platform "$PLATFORM" --entrypoint dpkg-query "$API_IMAGE" -W > "$STAGE/images/OS-PACKAGES.txt"
 echo "  Debian 패키지 $(wc -l < "$STAGE/images/OS-PACKAGES.txt" | tr -d ' ')개 → images/OS-PACKAGES.txt"

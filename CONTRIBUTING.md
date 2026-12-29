@@ -36,6 +36,7 @@ docker compose run --rm backup selftest                    # 백업 스크립트
 - 동작이 바뀌면 `docs/PROJECT.md`, 설계 결정은 `docs/DECISIONS.md`, 사용자에게 보이는 변경은 `CHANGELOG.md` 의 다음 버전 절에 적습니다.
 - 로그로 판단하는 기본 알림 규칙을 더하거나 조건을 바꾸면 맞음·아님 표본(`server/tests/fixtures/rules/<sid>.yaml`, 형식은 그 폴더 README)도 함께 고칩니다. 표본이 없거나 규칙의 판단이 표본과 다르면 테스트가 실패합니다.
 - 성능에 영향이 있으면 `tools/bench/bench.py --skip-seed` 로 전후를 재고 `docs/PERFORMANCE.md` 에 기록합니다.
+- 파이썬 라이브러리를 더하거나 올리면 `server/requirements*.txt` 를 고치고 `tools/lock_requirements.py` 로 잠금 파일(`.lock`)을 다시 만들어 함께 커밋합니다. 이미지는 잠금 파일로만 설치합니다.
 - 컨테이너 이미지·포트·볼륨이 바뀌면 `deploy/airgap/` 스크립트와 `docs/AIRGAP.md` 를 확인합니다.
 
 ## 라이선스

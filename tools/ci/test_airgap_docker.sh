@@ -233,6 +233,7 @@ case "$1 ${2:-}" in
   "info "*) exit ;;
   "version --format") echo "27.5.1"; exit ;;
   "volume inspect") exit 1 ;;
+  "network inspect") [ ! -e "$S/no-networks" ] || exit 1; printf '172.18.0.0/16\n172.19.0.0/16\n'; exit ;;
   "load ") cat > /dev/null; exit ;;
   "inspect -f") case "$3" in *Health*) take health ;; *) take restarts ;; esac; exit ;;
   # make-bundle.sh
@@ -265,7 +266,7 @@ case "$*" in
   "up -d "*collector) [ ! -f "$S/recreate" ] || echo "running c-new" > "$S/collector"; exit "${FAKE_COLLECTOR_RC:-0}" ;;
   "up -d --no-build --pull never db") [ ! -f "$S/on-up-db" ] || . "$S/on-up-db" ;;
   "up -d "*) exit "${FAKE_UP_RC:-0}" ;;
-  "restart collector"|"start api backup") ;;
+  "restart collector") ;;
   "exec -T db sh -s") cat > "$S/harden"; [ "${FAKE_HARDEN_RC:-0}" = 0 ] || echo "DB 권한 나누기 실패: 시험" >&2; exit "${FAKE_HARDEN_RC:-0}" ;;
   "exec -T db sh -c "*pg_dump*) echo dump; exit "${FAKE_DUMP_RC:-0}" ;;
   "exec -T db sh -c "*last_login_at*) echo "${FAKE_LOGINS:-1}" ;;
@@ -323,6 +324,7 @@ in_order() {   # 이름 명령... — 처음 부른 차례대로 (--profile sysl
 STOP="stop api backup"
 UP_DB="up -d --no-build --pull never db"
 HARDEN="exec -T db sh -s"
+UP_AGAIN="up -d --no-build --pull never api backup"   # 끊겼을 때 다시 띄우기 — start 면 망이 바뀐 DB 를 찾지 못한다
 UP_ALL="up -d --no-build --pull never --remove-orphans"
 HEALTH="exec -T api python -m app.healthcheck"
 UP_COL="up -d --no-build --pull never --no-deps collector"
@@ -330,7 +332,8 @@ UP_COL="up -d --no-build --pull never --no-deps collector"
 echo "  새 설치: DB 먼저 → 권한 나누기 → 나머지, .env·archive 권한"
 fresh_state
 printf 'starting\nunhealthy\nhealthy\n' > "$ST/health"    # 복구가 길면 상태 확인이 '비정상'이 됐다가 살아난다 — 포기하지 않는다
-(umask 022; must "new install" --public-url 'http://logmon.ci.local:8080/?a=1&b=2|3')
+(umask 022; must "new install" --public-url 'http://logmon.ci.local:8080/?a=1&b=2|3'
+ says "new install" "Docker 내부 대역: 172.18.0.0/16 172.19.0.0/16 — ")
 out=$(full --public-url http://x 2>&1) && fail "a second new install must stop"
 says "second install" "이미 설치되어 있습니다"
 in_order "new install" "$STOP" "$UP_DB" "$HARDEN" "$UP_ALL" "$HEALTH"
@@ -425,15 +428,15 @@ for sig in HUP TERM INT; do
   # 0 = 설치 스크립트의 프로세스 그룹 전체 (단말이 닫힐 때처럼). 진짜 docker 는 Ctrl+C 를 받으면 신호로 죽지 않고 '실패'로 끝난다
   installed; if [ $sig = INT ]; then echo "trap '' INT; kill -INT 0; exit 1"; else echo "kill -$sig 0"; fi > "$ST/on-up-db"
   if out=$(FAKE_ST="$ST" PATH="$F:$PATH" setsid -w bash "$FB/deploy/airgap/install.sh" --target "$FT" --upgrade 2>&1); then fail "$sig must stop install.sh"; fi
-  in_order "$sig" "$STOP" "$UP_DB" "start api backup"
+  in_order "$sig" "$STOP" "$UP_DB" "$UP_AGAIN"
   [ "$(tail -n 2 "$ST/calls" | head -n 1)" = "compose -f docker-compose.yml $STOP" ] || fail "$sig: the stop must be finished before the start"
   not_called "$sig" "$UP_ALL"
   says "$sig" "api·backup 을 다시 띄웠습니다"
 done
-installed; export FAKE_UP_RC=1                             # 포트가 겹치는 등 — 이유를 알리고, 고장 난 것을 start 로 띄우지 않는다
+installed; export FAKE_UP_RC=1                             # 포트가 겹치는 등 — 이유를 알리고, 고장 난 것을 다시 띄우지 않는다
 if out=$(full --upgrade); then fail "must stop when api cannot start"; fi
 unset FAKE_UP_RC
-says "api cannot start" "api·backup 을 띄우지 못했습니다"; not_called "api cannot start" "start api backup"
+says "api cannot start" "api·backup 을 띄우지 못했습니다"; not_called "api cannot start" "$UP_AGAIN"
 installed; export FAKE_DUMP_RC=1                           # 디스크가 찼다 — 쓰다 만 덤프를 남기지 않고, 아무것도 멈추기 전에 끝난다
 if out=$(full --upgrade); then fail "must stop when the dump fails"; fi
 unset FAKE_DUMP_RC
@@ -448,7 +451,7 @@ echo "  DB 가 뜨지 않으면 오래 기다리지 않고 멈춘다"
 installed; echo starting > "$ST/health"; printf '0\n1\n2\n5\n' > "$ST/restarts"
 if out=$(full --upgrade); then fail "must stop when the db keeps restarting"; fi
 says "db down" "DB 가 준비되지 않았습니다"
-not_called "db down" "$UP_ALL"; not_called "db down" "sh -s"; not_called "db down" "start api backup"
+not_called "db down" "$UP_ALL"; not_called "db down" "sh -s"; not_called "db down" "$UP_AGAIN"
 [ "$(grep -c 'Health' "$ST/calls")" -lt 10 ] || fail "a restarting db must not be waited for 10 minutes"
 
 echo "  syslog 수신기"

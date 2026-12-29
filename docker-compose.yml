@@ -25,6 +25,7 @@ services:
   db:
     image: postgres:17-alpine
     <<: *hardened
+    networks: [db]
     user: "70:70"   # 이미지의 postgres 계정. root 로 떠서 소유자를 고치는 단계가 없으므로 손으로 옮긴 데이터 폴더는 70:70 소유여야 한다
     tmpfs: ["/tmp", "/run/postgresql:uid=70,gid=70,mode=2775"]
     pids_limit: 1000   # 연결마다 프로세스 하나 — WLM_PG_MAX_CONNECTIONS 를 크게 올린 서버에서도 넉넉하게
@@ -92,6 +93,7 @@ services:
     pids_limit: 200
     restart: unless-stopped
     logging: *logging
+    networks: [default, db]   # 두 망에 다 있는 것은 api 뿐 — 메일·웹훅·Oracle 로 나가는 길은 default
     # 정상 사용은 200~400MB. 상한을 두면 큰 요청이 몰려도 서버 전체가 멈추지 않고 이 컨테이너만 재시작된다
     mem_limit: ${WLM_API_MEM_LIMIT:-768m}
     depends_on:
@@ -178,6 +180,7 @@ services:
   backup:
     image: postgres:17-alpine
     <<: *hardened
+    networks: [db]
     # root 로 돌며 남의 파일을 읽고(config 는 uid 10001 의 0600) 복제본에 소유자·시각을 옮긴다(cp -p) — 그 셋만 되돌려 준다
     cap_add: [DAC_OVERRIDE, CHOWN, FOWNER]
     tmpfs: ["/tmp", "/var/lib/postgresql/data"]   # 뒤엣것은 이미지의 VOLUME — 두지 않으면 쓰지 않는 익명 볼륨이 생긴다
@@ -240,6 +243,14 @@ services:
       - "${WLM_SYSLOG_PORT:-514}:5140/udp"        # RFC3164
       - "${WLM_SYSLOG_PORT:-514}:5140/tcp"        # RFC3164
       - "${WLM_SYSLOG_5424_PORT:-1514}:5141/tcp"  # RFC5424
+
+# 망 둘: 인증 없는 syslog 를 받는 수신기(default)가 침해돼도 DB 포트에 닿지 않게 나눈다 (B-84).
+# internal: DB·백업은 밖으로 나갈 일이 없다 — 이 망에서는 인터넷·사내망으로 나가지 못하고, 포트를 게시해도 열리지 않는다
+# (DB 를 PC 에서 직접 보려면 docker-compose.override.yml 처럼 default 에도 넣는다)
+networks:
+  default:
+  db:
+    internal: true
 
 volumes:
   pgdata:

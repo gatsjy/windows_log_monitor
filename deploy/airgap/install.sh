@@ -70,8 +70,9 @@ on_exit() {   # RESUME=1 = 7단계에서 api·backup 을 멈춘 뒤(Ctrl+C·ssh 
   [ "$RESUME" = 1 ] || return 0
   trap '' HUP INT TERM
   local now="api·backup 을 다시 띄웠습니다"
-  # 멈추는 도중에 끊겼으면 Docker 가 뒤에서 마저 멈춘다 — 다 멈춘 뒤에 시작해야 '이미 떠 있음'으로 넘어갔다가 꺼지지 않는다
-  (cd "$TARGET" && docker compose -f docker-compose.yml stop api backup && docker compose -f docker-compose.yml start api backup) >/dev/null 2>&1 \
+  # 멈추는 도중에 끊겼으면 Docker 가 뒤에서 마저 멈춘다 — 다 멈춘 뒤에 시작해야 '이미 떠 있음'으로 넘어갔다가 꺼지지 않는다.
+  # start 가 아니라 up: DB 를 새 망으로 이미 다시 만들었으면 옛 컨테이너는 옛 망에 남아 DB 를 찾지 못한다. 프로그램 파일·이미지·.env 는 이미 새 버전이다
+  (cd "$TARGET" && docker compose -f docker-compose.yml stop api backup && docker compose -f docker-compose.yml up -d --no-build --pull never api backup) >/dev/null 2>&1 \
     || now="api·backup 이 멈춰 있습니다(재부팅해도 뜨지 않음)"
   printf '\n[중단] 업그레이드가 끝나기 전에 멈췄습니다 — %s. 같은 명령으로 다시 실행하세요\n' "$now" >&2 || true
 }
@@ -482,6 +483,9 @@ if [ -n "$URL_NOTE" ]; then
   echo "    $TARGET/.env 의 WLM_PUBLIC_URL 을 고친 뒤: cd $TARGET && sudo docker compose -f docker-compose.yml up -d --no-build --pull never"
 fi
 [ -z "$(env_get WLM_PGDATA_DIR)" ] || echo "  DB 데이터: $(env_get WLM_PGDATA_DIR)  (볼륨 ${PGDATA_VOLUME} — 디스크 용량을 이 폴더 기준으로 보세요)"
+# Docker 가 망마다 스스로 고른 사설 대역. 같은 대역을 쓰는 PC 로 가는 응답은 서버 밖으로 나가지 못하는데, 그 PC 만 안 되므로 원인을 찾기 어렵다 → 적어 둔다
+NETS=$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' log-monitor_default log-monitor_db 2>/dev/null | tr '\n' ' ' || true)
+[ -z "$NETS" ] || echo "  Docker 내부 대역: ${NETS}— PC·장비가 이 대역을 쓰면 서버와 통신하지 못합니다 (AIRGAP §12 'Docker 내부 대역')"
 if [ "$(env_get WLM_TLS)" = on ]; then
   TPORT=$(env_get WLM_INGEST_TLS_PORT); TPORT=${TPORT:-6977}
   echo "  에이전트 수집 포트: ${TPORT}/tcp TLS  (모든 PC·서버 → 이 서버)"

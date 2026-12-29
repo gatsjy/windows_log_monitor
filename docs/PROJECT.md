@@ -47,6 +47,7 @@
 
 - `docker-compose.override.yml` 은 개발용입니다. 코드 마운트, 코드 변경 시 재시작(`watchfiles`), DB 포트 노출을 담당합니다.
 - 운영에서는 `-f docker-compose.yml` 만 씁니다.
+- **망:** `db` 망(밖과 끊긴 `internal`)에 db·api·backup, 기본 망에 api·collector. 수신기에서 DB 에 닿지 않고 DB·backup 은 밖으로 나가지 못합니다(ADR-082). 새 서비스가 DB 를 쓰면 `networks: [db]` 를 적습니다.
 - 설치 스크립트는 기동 순서를 DB → 권한 나누기(`deploy/db/harden.sh`) → api·backup → syslog 수신기로 합니다. 수신기를 마지막에 바꾸는 것은 api 가 멈춘 동안 모은 syslog 를 버리지 않기 위해서입니다.
 - **DB 역할 (ADR-075):** 앱·백업은 `POSTGRES_USER`(기본 `wlm`, 일반 역할 — DB 와 테이블의 소유자, CREATEDB), 관리 작업은 `<이름>_dba`(슈퍼유저, 비밀번호 없음 — db 컨테이너 안의 소켓으로만). postgres 이미지는 처음 계정을 슈퍼유저로 만들므로 `deploy/db/harden.sh` 가 기동 뒤에 나눕니다. install.sh 를 쓰지 않고 띄운 서버는 손으로 한 번 돌립니다(AIRGAP §12 'DB 계정 권한'). 개발 서버는 그대로 두어도 됩니다.
 - **컨테이너 권한:** 네 서비스 모두 `cap_drop: ALL`·`no-new-privileges`·읽기 전용 루트·`pids_limit`. 새로 쓰는 경로가 필요하면 `volumes` 나 `tmpfs` 에 더합니다. 개발용 override 는 api 의 읽기 전용만 풉니다.

@@ -70,7 +70,7 @@
 | 25/587/465 | 서버 → 사내 메일 릴레이 | 알림 메일 | 알림 사용 시 |
 | 1521 등 | 서버 → 사내 Oracle | 알림을 Oracle 에 기록 | 선택 |
 
-- DB(5432)는 밖으로 열지 않습니다(컨테이너 내부 통신만). 수집기(syslog)는 api 의 내부 포트 8003 으로 보내며 이것도 게시하지 않습니다.
+- DB(5432)는 밖으로 열지 않습니다(컨테이너 내부 통신만). DB 와 백업은 밖과 끊긴 별도의 Docker 망에 있어 포트를 게시해도 열리지 않습니다(ADR-082). 수집기(syslog)는 api 의 내부 포트 8003 으로 보내며 이것도 게시하지 않습니다.
 
 ## 3. [인터넷 PC] 반입 묶음 만들기
 
@@ -563,6 +563,7 @@ sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --tar
 - ssh 가 끊겨도 멈추지 않게 tmux·screen 안에서 실행하면 좋습니다. 중간에 끊기거나 Ctrl+C 로 멈추면 api·backup 을 다시 띄워 두고 끝나므로, 같은 명령으로 다시 실행합니다.
 - 업그레이드하는 동안 api 가 이전 버전보다 조금 일찍 멈춥니다(새 설정 복사·DB 권한 정리 동안). 에이전트 로그는 PC 에 모였다가 다시 옵니다. syslog 수신기는 계속 받다가 api 가 다시 뜬 뒤에 새 버전으로 바뀝니다. 다만 0.9.1 의 수신기는 못 보낸 syslog 를 메모리에만 두므로, 이번 업그레이드에 한해 api 가 멈춘 동안의 syslog 일부가 빠질 수 있습니다.
 - **DB 관리 계정이 바뀝니다(0.9.1 이전에서 올릴 때 한 번):** 앱이 쓰는 `wlm` 은 일반 계정이 되고 관리 작업은 `wlm_dba` 로 합니다(§12 'DB 계정 권한'). `.env` 는 그대로이고, 이전 버전으로 되돌려도 접속됩니다.
+- **Docker 망이 하나 늘어납니다(0.9.4 이전에서 올릴 때 한 번, ADR-082):** 사설 대역을 하나 더 씁니다. 끝에 나오는 'Docker 내부 대역' 이 사내 PC·장비의 대역과 겹치는지 봅니다(§12 'Docker 내부 대역').
 - 컨테이너의 루트가 읽기 전용이 되어 `docker cp` 로 컨테이너 안에 파일을 넣을 수 없습니다. 급히 고칠 때는 서버의 `server/app`·`web` 폴더에서 파일을 고치고 api 를 다시 띄웁니다(예전과 같음).
 - `archive/` 는 이 버전부터 소유자(uid 10001)만 읽습니다(700). root 가 아닌 계정으로 이 폴더를 읽던 백업 프로그램이 있으면 root 로 돌게 바꾸거나 외부 저장소 복제(`WLM_REPLICA=on`, §11)를 씁니다.
 - `config/` 아래에 심볼릭 링크가 있으면 업그레이드가 아무것도 바꾸기 전에 멈춥니다(§12). `config` 폴더 자체가 다른 디스크로 가는 링크인 것은 됩니다.
@@ -608,6 +609,7 @@ sudo docker compose -f docker-compose.yml --profile syslog up -d --no-build --pu
 
 - 2)에는 업그레이드할 때 **맨 처음** 만든 `before-<새 버전>-<시각>.dump` 를 씁니다(파일 이름의 버전은 그때 실행한 묶음의 버전). 1)이 방금 만든 `before-<이전 버전>-…` 과, 업그레이드를 다시 돌려 생긴 나중 것은 이미 업그레이드한 뒤의 DB 입니다.
 - `.env` 의 `WLM_API_IMAGE` 만 이전 이미지로 바꾸면 되돌아가지 않습니다 — api 는 설치 폴더의 `server/app`·`web` 을 쓰므로 프로그램 파일도 이전 버전이어야 합니다. 그래서 **이전 버전 묶음은 새 버전이 자리 잡을 때까지 지우지 않습니다.**
+- 0.9.4 이전으로 되돌리면 새 버전이 만든 망이 남아 그 대역을 계속 차지합니다. 1)이 끝난 뒤 `sudo docker network rm log-monitor_db` 로 지웁니다.
 - DB 계정 권한(ADR-075)은 되돌리지 않아도 됩니다 — 0.9.1 은 나눈 권한에서 그대로 동작합니다(2026-12-22 예행연습).
 - 마이그레이션은 '추가만' 하므로(컬럼·테이블 추가) 대부분은 1)만으로 이전 버전이 동작합니다. 2)는 새 버전에서 데이터 문제가 생겼을 때만 합니다.
 - **019(해소 통지, B-35 2단계) 이전으로 1)만 되돌릴 때:** 옛 전송기는 해소 행을 알림으로 보낸다 — 되돌리기 **전에** 대기 중인 해소 행을 건너뜀으로 둡니다.
@@ -689,6 +691,7 @@ sudo docker compose -f docker-compose.yml start api
 | `config/ 에 심볼릭 링크 등 일반 파일이 아닌 것이 있습니다` 로 중단 | 설치가 root 로 링크를 따라가면 서버의 다른 파일을 덮어쓸 수 있어 멈춤 | 화면에 나온 항목이 직접 만든 것이면 실제 파일로 바꾸고, 모르는 것이면 `ls -l` 결과를 남긴 뒤 지우고 정보보호 담당자에게 알립니다(api 컨테이너만 그 폴더에 씁니다). 그다음 같은 명령으로 다시 |
 | `[확인 필요] DB 계정 권한을 나누지 못했습니다` | 아래 'DB 계정 권한' | 화면에 나온 'DB 권한 나누기 실패: …' 의 이유를 고치고 `install.sh --upgrade` 로 다시. DB 는 예전 권한 그대로 동작합니다 |
 | `DB 가 준비되지 않았습니다` 로 중단 | DB 가 복구 중이거나 뜨지 못함(디스크 부족, 데이터 폴더 소유자가 70:70 이 아님 등) | `sudo docker compose -f docker-compose.yml logs db` 로 확인. 복구 중(recovery)이면 끝나기를 기다렸다가, 오류면 고친 뒤 `install.sh --upgrade`. 그동안 api 는 멈춰 있습니다 |
+| 특정 대역의 PC 만 접속·수집이 안 됨 | 그 대역이 Docker 가 서버 안에서 쓰는 대역과 겹침 | 아래 'Docker 내부 대역' |
 | 화면에서 대시보드·규칙 저장 실패 | `config/` 권한 또는 SELinux | §7.4, `sudo chown -R 10001:10001 config/ archive/` |
 | 첫 관리자 비밀번호를 모름 | 로그를 놓침 | §7.3 의 `reset-password admin` |
 | 인증 앱을 잃음 (2단계 인증) | 휴대폰 교체·분실 | 복구 코드로 로그인 → 메뉴 '2단계 인증 > 휴대폰 바꾸기'(남은 복구 코드 하나로) → 새 휴대폰에 등록. 복구 코드도 없으면 다른 관리자가 사용자 화면 '2단계 초기화', 관리자 모두면 `sudo docker compose -f docker-compose.yml exec api python -m app.cli reset-mfa admin --reason "휴대폰 분실"` |
@@ -710,6 +713,35 @@ sudo docker compose -f docker-compose.yml start api
 | 'DB 복원 기록 전에 남긴 앵커 n개를 대조하지 않았습니다' (노란 줄, 한 달) | 백업으로 DB 를 되돌림 — 그 사이에 남긴 앵커는 버려진 갈래 | 그 무렵 `backup.sh restore` 를 했다면 정상(감사로그 '백업으로 DB 복원'). 하지 않았다면 누군가 끝을 지우고 복원 기록을 꾸민 것 — '검증 실패'와 같이 조사 |
 | '감사 로그 위·변조 검증 실패' (로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대 DB 접속(서버 계정·`docker compose exec db` 사용 기록)을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
 | 알림 메일이 안 옴 | 릴레이 주소·포트·인증 | 환경설정 > 메일 서버 > 테스트의 오류 문구 확인 |
+
+### Docker 내부 대역
+
+특정 대역의 PC 만 화면이 열리지 않거나 로그가 오지 않고 다른 대역은 정상이면, 그 대역이 Docker 가 서버 안에서 쓰는 대역과 겹쳤을 수 있습니다. Docker 는 망마다 `172.17.0.0/16`~`172.31.0.0/16` 등에서 하나씩 스스로 고릅니다. 이 시스템은 망을 둘 쓰고, 설치가 끝날 때 'Docker 내부 대역'으로 보여 줍니다. 지금 쓰는 대역은 이렇게 봅니다:
+
+```bash
+sudo docker network inspect -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' $(sudo docker network ls -q --filter driver=bridge)
+```
+
+겹친 망의 이름이 `bridge` 나 `log-monitor_` 로 시작하지 않으면 다른 시스템의 망입니다. 아래 순서로는 바뀌지 않으므로 그 담당자가 망을 다시 만들어야 합니다.
+
+사내에서 쓰지 않는 대역을 정해 `/etc/docker/daemon.json` 에 적습니다. 아래의 `10.200`·`10.201` 은 예시입니다. 이미 있는 파일이면 있던 줄을 그대로 두고 두 줄을 더하며, 줄 사이에는 쉼표가 있어야 합니다. `data-root` 줄은 `--docker-data-root` 로 설치한 서버의 것입니다 — 있던 줄은 지우지 말고, 없던 서버에서는 넣지 마세요(Docker 가 다른 폴더를 보게 되어 이미지와 볼륨을 찾지 못합니다):
+
+```json
+{
+  "data-root": "/appl/docker",
+  "bip": "10.201.0.1/24",
+  "default-address-pools": [{ "base": "10.200.0.0/16", "size": 24 }]
+}
+```
+
+설치 폴더에서 망을 다시 만듭니다. 몇 분 동안 화면과 수집이 멈춥니다. 이 서버의 다른 컨테이너도 함께 멈추고, 재시작 정책이 없는 것은 끝난 뒤 직접 띄워야 합니다(`docker ps` 로 앞뒤를 견줌). `down` 에 `-v` 를 붙이면 DB 가 지워질 수 있으므로 붙이지 않습니다:
+
+```bash
+sudo dockerd --validate        # 'configuration OK' 가 나와야 다음으로 (Docker 23 미만이면 python3 -m json.tool /etc/docker/daemon.json)
+sudo docker compose -f docker-compose.yml --profile syslog down
+sudo systemctl restart docker
+sudo docker compose -f docker-compose.yml up -d --no-build --pull never      # syslog 수신기를 쓰면 --profile syslog 도
+```
 
 ### DB 계정 권한 (ADR-075)
 
@@ -856,6 +888,14 @@ Rocky Linux 9.9 + systemd(PID 1), Docker 없음, `--network none`, `/appl` 은 �
 - 규칙 관리(추가·SID 자동·끄기·미리보기), 사용자 그룹(DB팀 → MSSQL 로그만, 규칙 변경 403), 감사 로그 기록 — 15개 항목 모두 통과.
 - 업그레이드: DB 백업 생성, 화면에서 추가한 규칙이 남은 `alerts.yaml` 보존 + `alerts.yaml.new`, 이벤트·그룹 유지.
 - 복원: 백업으로 DB 를 다시 만들어 이벤트·사용자·그룹·마이그레이션(8개) 복원, 정상 기동.
+
+### 2026-12-29 망 나누기 업그레이드 (0.9.4 → 다음 판 시험 묶음, Rocky 9 systemd 컨테이너, 인터넷 없음)
+
+- **업그레이드:** syslog 수신기까지 켠 0.9.4 에 로그를 넣고 `--upgrade --syslog` — 21초, rc 0. 로그·사용자·마이그레이션 그대로, 올린 뒤의 syslog(UDP·TCP)와 수집도 들어옴.
+  기본 망에서 DB 는 이름으로도 주소로도 닿지 않고, DB 컨테이너에는 밖으로 나가는 길이 없음. 백업·복구 시험 정상. 다른 PC 의 접속 IP 가 수집 PC·감사로그에 그대로 남음.
+- **DB 를 다시 만든 직후 ssh 끊김(HUP):** 예전처럼 `start` 로 되살리면 옛 api 가 DB 를 찾지 못해 재시작을 되풀이했음(재현) → `up` 으로 바꿔 2초 만에 정상, 같은 명령으로 이어서 rc 0.
+- **되돌리기:** 0.9.4 의 compose 파일·이미지로 정상. 남은 망은 `docker network rm log-monitor_db` 로 지워짐.
+- **Docker 내부 대역 바꾸기(§12):** `data-root` 가 있는 `daemon.json` 에 두 줄을 더해 망 둘과 `bridge` 가 새 대역으로, 로그는 그대로. 쉼표가 빠진 파일은 `dockerd --validate` 가 잡음.
 
 ### 2026-12-29 설치·업그레이드 리허설 (0.9.4 묶음)
 

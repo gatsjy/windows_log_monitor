@@ -135,6 +135,8 @@ jobs:
       # --dry-run 은 모르는 net.* 키를 통과시키고 실제로는 뜨지 않는다 → compose 정의 그대로 띄워 보낸 줄이 한 번씩 오는지까지 (ADR-078)
       - name: syslog 수신기 실행 시험
         run: bash tools/ci/test_collector.sh
+      - name: 망 나누기 — 수신기의 망에서 DB 에 닿지 않는지
+        run: bash tools/ci/test_networks.sh
 
   agents-windows:
     name: 윈도 에이전트 설정 (Fluent Bit --dry-run, 윈도 빌드)
@@ -368,11 +370,15 @@ jobs:
       - name: 운영 이미지 빌드 (make-bundle.sh 처럼 새 기반·캐시 없이)
         if: matrix.image == 'wlm-ci:runtime'
         run: docker build --pull --no-cache --target runtime -f server/Dockerfile -t wlm-ci:runtime .
-      # 고칠 수 있는 '심각(CRITICAL)'은 실패, '높음(HIGH)'은 작업 요약에 기록만.
-      # TODO(B-84): '높음'도 exit-code "1" 로 — 쓰지 않는 기능의 것은 .trivyignore 에 CVE 번호·이유·만료일을 적어 뺀 다음에
-      # (그냥 켜면 늘 실패해 아무도 보지 않게 된다)
-      # gosu: postgres 이미지가 기동할 때 root → postgres 로 바꾸는 데만 쓴다. 걸리는 것은 그 안의 Go 표준 라이브러리(TLS·HTTP 등, 쓰지 않음)
-      - name: 심각 취약점 (실패)
+      # 고칠 수 있는 심각(CRITICAL)·높음(HIGH)이 있으면 실패. 쓰지 않는 기능의 '높음'은 .github/trivyignore 에 CVE 번호·이유·만료일을 적어 뺀다
+      # (늘 실패하면 아무도 보지 않게 된다). 뺀 것까지 모두는 작업 요약에 남는다
+      # gosu: postgres 이미지에 들어 있지만 여기서는 실행하지 않는다(db 는 처음부터 uid 70, backup 은 자기 entrypoint) → 실패에서 빼고 기록에는 남긴다
+      - name: 빼는 목록의 꼴 (CVE 번호와 만료일)
+        run: |
+          if grep -vE '^(#|$)' .github/trivyignore | grep -vE '^CVE-[0-9]+-[0-9]+ exp:[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+            echo "::error::.github/trivyignore 의 줄은 'CVE-… exp:YYYY-MM-DD' 꼴이어야 합니다 (만료일 필수)"; exit 1
+          fi
+      - name: 심각 취약점 (실패, 빼는 목록 없이)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           image-ref: ${{ matrix.image }}
@@ -380,7 +386,7 @@ jobs:
           ignore-unfixed: true
           skip-files: /usr/local/bin/gosu
           exit-code: "1"
-      - name: 높음 취약점 (기록)
+      - name: 높음 취약점 (실패)
         if: always()
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
@@ -388,17 +394,26 @@ jobs:
           severity: HIGH
           ignore-unfixed: true
           skip-files: /usr/local/bin/gosu
+          trivyignores: .github/trivyignore
+          exit-code: "1"
+      - name: 심각·높음 취약점 (기록 — 뺀 것까지)
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: ${{ matrix.image }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
           format: table
-          output: trivy-high.txt
+          output: trivy-all.txt
           exit-code: "0"
-      - name: 높음 취약점 → 작업 요약
+      - name: 심각·높음 취약점 → 작업 요약
         if: always()
         env:
           IMAGE: ${{ matrix.image }}
         run: |
           {
-            echo "### $IMAGE — 고칠 수 있는 높음(HIGH)"
+            echo "### $IMAGE — 고칠 수 있는 심각(CRITICAL)·높음(HIGH), 뺀 것까지"
             echo '```'
-            cat trivy-high.txt 2>/dev/null || echo "(점검 결과 없음 — 위 단계를 보세요)"
+            cat trivy-all.txt 2>/dev/null || echo "(점검 결과 없음 — 위 단계를 보세요)"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
