@@ -128,7 +128,24 @@ function applyView(query) {
   });
 }
 
+// 묶음 접기: 접은 묶음은 이 브라우저에 기억한다
+const FOLDED = 'wlm.sidebar.folded';
+function initFolds() {
+  document.querySelectorAll('[data-fold]').forEach((b) => {
+    const body = document.getElementById(b.getAttribute('aria-controls'));
+    const show = (open) => { b.setAttribute('aria-expanded', String(open)); body.hidden = !open; };
+    show(!(store.get(FOLDED, []) || []).includes(b.dataset.fold));
+    b.addEventListener('click', () => {
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      show(open);
+      const rest = (store.get(FOLDED, []) || []).filter((x) => x !== b.dataset.fold);
+      store.set(FOLDED, open ? rest : [...rest, b.dataset.fold]);
+    });
+  });
+}
+
 export function initSidebar() {
+  initFolds();
   $('#host-picker').addEventListener('click', (e) => openHostPicker(e.currentTarget));
   onHosts(renderHost);
   $('#channel-tree').addEventListener('click', (e) => {

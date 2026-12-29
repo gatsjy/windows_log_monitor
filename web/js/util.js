@@ -50,6 +50,18 @@ export function fmtTime(value, { seconds = true, date = true } = {}) {
 /** 표에 쓰는 시각 — 고정폭 숫자·같은 색으로 줄끼리 자리가 맞는다 (app.css .ts). 문장 안의 시각은 fmtTime 그대로 */
 export const ts = (value, opt) => (value ? html`<time class="ts">${fmtTime(value, opt)}</time>` : '–');
 
+/** 규칙 태그 하나를 고리 배지로: 'MITRE T1110' → T1110(기법 색), 'ISMS 2.11.5' → 2.11.5(항목 색), 그 밖은 글 그대로. 전체 글은 title 로 */
+export function ruleTag(tag) {
+  const [, kind, id] = /^(MITRE|ISMS(?:-P)?)\s+(\S+)$/i.exec(tag) ?? [];
+  if (!kind) return html`<span class="tag">${tag}</span>`;
+  const mitre = kind.toUpperCase() === 'MITRE';
+  return html`<span class="tag ${mitre ? 'mitre' : 'isms'}" title="${mitre ? `MITRE ATT&CK ${id}` : `ISMS-P ${id}`}">${id}</span>`;
+}
+
+/** 처리 단계 (처리 안 됨 → 확인 → 해결, 작성 → 서명 → 승인). now = 지금 단계의 번호, 앞 단계는 지난 것으로 그린다.
+ *  @param {{label: string, note?: unknown}[]} steps note = 누가·언제 (한 줄) */
+export const stepper = (steps, now, tone = '') => html`<ol class="steps ${tone}">${steps.map((st, i) => html`<li class="${i < now ? 'past' : i === now ? 'now' : ''}" ${i === now ? html`aria-current="step"` : ''}><b>${st.label}</b>${st.note ? html`<span>${st.note}</span>` : ''}</li>`)}</ol>`;
+
 let locks = 0;
 /** 뒤 화면의 스크롤을 잠근다(수정 패널·확인 창). 돌려준 함수를 부르면 풀린다 — 패널 위에 확인 창이 겹쳐도 마지막 것이 닫힐 때.
  *  막대가 사라진 폭(--sbw)을 채워 뒤 화면이 옆으로 튀지 않게 한다 */
@@ -64,6 +76,38 @@ export function lockScroll() {
     locks -= 1;
     if (!locks) document.body.classList.remove('locked');
   };
+}
+
+/** 창이 열린 동안 나머지 화면을 누르거나 Tab 으로 갈 수 없게 한다 (토스트·로그인 화면은 그대로). 돌려주는 함수로 푼다 */
+export function isolate(el) {
+  const rest = [...document.body.children].filter((x) => x !== el && !x.inert && !x.matches('script, #auth-root, #tooltip, .toast-container'));
+  rest.forEach((x) => { x.inert = true; });
+  return () => rest.forEach((x) => { x.inert = false; });
+}
+
+/** 저장·삭제한 뒤 목록을 다시 그려도 키보드 초점이 그 줄이나 누르던 단추에 남게. reload = 다시 그리는 함수 */
+export async function keepPlace(root, reload) {
+  const at = root.contains(document.activeElement) ? document.activeElement : null;
+  const holder = at?.closest('[data-edit], [data-id], [data-add]');
+  const attr = holder && ['data-edit', 'data-id', 'data-add'].find((n) => holder.hasAttribute(n));
+  const where = attr ? `[${attr}="${CSS.escape(holder.getAttribute(attr))}"]` : at?.name ? `[name="${CSS.escape(at.name)}"]` : at?.type === 'submit' ? '[type="submit"]' : '';
+  await reload();
+  if (!where || document.activeElement !== document.body) return;
+  const next = root.querySelector(where);
+  (next?.matches('tr') ? next.querySelector('.row-open') : next)?.focus({ preventScroll: true });
+}
+
+/** 글자의 방향을 뒤집는 보이지 않는 문자를 눈에 보이게 — 이 문자를 넣은 'report[U+202E]gnp.exe' 는 화면에 'reportexe.png' 로 보인다 */
+export const visible = (text) => String(text ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase()}]`);
+
+/** 옆으로 미는 줄(막대를 숨긴 것)을 마우스 휠로도 밀게 */
+export function wheelX(el) {
+  el.addEventListener('wheel', (e) => {
+    if (!e.deltaY || e.deltaX || e.ctrlKey) return;
+    const before = el.scrollLeft;
+    el.scrollLeft += e.deltaY;
+    if (el.scrollLeft !== before) e.preventDefault();
+  }, { passive: false });
 }
 
 export function fmtRelative(value) {
@@ -144,7 +188,7 @@ export const store = {
 };
 
 export function errorBox(err) {
-  return html`<div class="error-box">${err?.message || String(err)}</div>`;
+  return html`<div class="error-box" role="alert">${err?.message || String(err)}</div>`;
 }
 
 export { alertModal, confirmModal, promptModal, toast } from './dialog.js';

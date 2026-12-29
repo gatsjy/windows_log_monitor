@@ -53,11 +53,15 @@ export function openPopover(anchor, content, { align = 'start', label = '', widt
   const onMove = () => closePopover();
   window.addEventListener('resize', onMove);
   window.addEventListener('hashchange', onMove);
+  // 단추가 든 상자(상세 패널)가 스크롤되면 닫는다 — 창만 제자리에 남아 다른 줄의 메뉴로 보였다. 페이지 스크롤은 휴대폰 자판이 뜰 때도 나므로 보지 않는다
+  const onScroll = (e) => { if (e.target instanceof Element && e.target.contains(anchor)) closePopover(); };
+  document.addEventListener('scroll', onScroll, true);
   current = (why) => {
     document.removeEventListener('pointerdown', onDown, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onMove);
     window.removeEventListener('hashchange', onMove);
+    document.removeEventListener('scroll', onScroll, true);
     anchor.setAttribute('aria-expanded', 'false');
     el.remove();
     onClose?.(why);

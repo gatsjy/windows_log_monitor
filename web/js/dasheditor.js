@@ -35,7 +35,7 @@ const REFERENCE = html`
     <li><code>variables</code> 변수(5개까지): <code>[{"name":"host", "key":"host", "label":"PC", "default":""}]</code>. 주소의 <code>?var-host=EMR-DB-01</code> 은
       위젯 조건에 <code>host:EMR-DB-01</code> 로 추가됩니다.</li>
   </ul>
-  <p class="muted" style="font-size:var(--fs-12)">파일 위치: <code>config/dashboards/&lt;이름&gt;.json</code></p>`;
+  <p class="muted small">파일 위치: <code>config/dashboards/&lt;이름&gt;.json</code></p>`;
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const option = (value, label, current) => html`<option value="${value}" ${value === current ? 'selected' : ''}>${label}</option>`;
@@ -67,21 +67,19 @@ export async function openDashboardEditor({ name, onSaved }) {
   let dragFrom = null;
 
   body.innerHTML = html`
-    <div class="toolbar" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div class="seg" data-mode><button type="button" data-v="form" class="on">폼</button><button type="button" data-v="json">JSON</button></div>
-      <div class="toolbar" style="gap:6px;flex-wrap:wrap">
-        <button type="button" class="btn sm" data-new>새 대시보드</button>
-        <button type="button" class="btn sm" data-copy>복제</button>
-        ${name === 'overview' ? '' : html`<button type="button" class="btn sm danger" data-delete>삭제</button>`}
-      </div>
+    <div class="toolbar dw-bar">
+      <div class="seg" role="group" data-mode aria-label="편집 방식"><button type="button" data-v="form" class="on" aria-pressed="true">폼</button><button type="button" data-v="json" aria-pressed="false">JSON</button></div>
+      <button type="button" class="btn sm ghost" data-new>${icon('plus')}새 대시보드</button>
+      <button type="button" class="btn sm ghost" data-copy>${icon('copy')}복제</button>
+      ${name === 'overview' ? '' : html`<button type="button" class="btn sm ghost danger" data-delete>${icon('trash')}삭제</button>`}
     </div>
     <div data-pane></div>
-    <div data-problems></div>
-    <div class="toolbar" style="margin:14px 0;position:sticky;bottom:-48px;background:var(--surface);padding:10px 0">
-      <button class="btn primary" data-save>저장</button><span class="muted" data-status style="font-size:var(--fs-12)"></span>
-    </div>
-    <div data-msg></div>
-    <div data-ref hidden>${REFERENCE}</div>`;
+    <div data-ref hidden>${REFERENCE}</div>
+    <div class="form-actions dw-save">
+      <div data-problems></div>
+      <div data-msg></div>
+      <span class="grow"></span><button type="button" class="btn primary" data-save>저장</button>
+    </div>`;
   const pane = body.querySelector('[data-pane]');
   const msg = body.querySelector('[data-msg]');
 
@@ -99,23 +97,23 @@ export async function openDashboardEditor({ name, onSaved }) {
         </div>
       </section>
       <section class="form-section">
-        <h3>변수 <span class="muted" style="font-weight:500;font-size:var(--fs-12)">입력한 값이 위젯 조건에 추가됩니다.</span></h3>
+        <h3>변수 <span class="dw-hint">입력한 값이 위젯 조건에 추가됩니다.</span></h3>
         <datalist id="dash-var-keys">${VAR_KEYS.map((k) => html`<option value="${k}">`)}<option value="f.EventData.LogonType"></datalist>
         ${(d.variables || []).map((v, i) => html`<div class="form-row dw-var" data-vi="${i}">
-          <label class="field"><span>이름 (주소 var-이름)</span><input class="input" data-v="name" value="${v.name ?? ''}" placeholder="host"></label>
-          <label class="field"><span>검색 키</span><input class="input" data-v="key" list="dash-var-keys" value="${v.key ?? ''}" placeholder="host"></label>
+          <label class="field"><span>이름 (주소 var-이름)</span><input class="input mono" data-v="name" value="${v.name ?? ''}" placeholder="host"></label>
+          <label class="field"><span>검색 키</span><input class="input mono" data-v="key" list="dash-var-keys" value="${v.key ?? ''}" placeholder="host"></label>
           <label class="field"><span>표시 이름</span><input class="input" data-v="label" value="${v.label ?? ''}" placeholder="PC"></label>
           <label class="field"><span>기본값</span><input class="input" data-v="default" value="${v.default ?? ''}" placeholder="비우면 전체"></label>
-          <button type="button" class="btn sm ghost danger" data-var-del="${i}" style="align-self:flex-end" aria-label="변수 ${v.name ?? ''} 삭제">삭제</button>
+          <button type="button" class="btn icon ghost danger" data-var-del="${i}" title="변수 삭제" aria-label="변수 ${v.name ?? ''} 삭제">${icon('trash')}</button>
         </div>`)}
-        ${(d.variables || []).length < 5 ? html`<button type="button" class="btn sm" data-var-add>변수 추가</button>` : ''}
+        ${(d.variables || []).length < 5 ? html`<button type="button" class="btn sm" data-var-add>${icon('plus')}변수 추가</button>` : ''}
       </section>
       <section class="form-section">
-        <h3>위젯 <span class="muted" style="font-weight:500;font-size:var(--fs-12)"><span data-count>${(d.widgets || []).length}</span>개. 손잡이를 끌어 순서를 바꿉니다.</span></h3>
+        <h3>위젯 <span class="dw-hint"><span data-count>${(d.widgets || []).length}</span>개. 손잡이를 끌거나 화살표 단추로 순서를 바꿉니다.</span></h3>
         <ol class="dw-list" data-widgets>${(d.widgets || []).map((w, i) => itemHtml(w, i))}</ol>
-        <div class="toolbar" style="gap:6px">
+        <div class="toolbar">
           <select class="select" data-add-type aria-label="추가할 위젯 종류">${WIDGET_TYPES.map((t) => option(t, TYPE_LABELS[t], 'timeseries'))}</select>
-          <button type="button" class="btn sm" data-add>위젯 추가</button>
+          <button type="button" class="btn" data-add>${icon('plus')}위젯 추가</button>
         </div>
       </section>`;
     (draft.widgets || []).forEach((_, i) => mountQuery(i));
@@ -128,16 +126,16 @@ export async function openDashboardEditor({ name, onSaved }) {
       <div class="dw-head">
         <span class="dw-handle" draggable="true" title="끌어서 순서 변경" aria-hidden="true">${icon('grip')}</span>
         <button type="button" class="dw-toggle" data-toggle aria-expanded="${String(isOpen)}">
-          <span class="chip on">${TYPE_LABELS[w.type] ?? w.type ?? '?'}</span>
-          <span class="dw-title" data-head-title>${w.title || '(제목 없음)'}</span>
-          <span class="muted" data-head-w>${w.w ?? 12}칸</span>
-          <span class="tag-bad" data-head-bad></span>
+          ${icon('chevron')}<span class="dw-title" data-head-title>${w.title || '(제목 없음)'}</span>
+          <span class="tag-bad dw-bad" data-head-bad></span>
+          <span class="dw-type">${TYPE_LABELS[w.type] ?? w.type ?? '?'}</span>
+          <span class="dw-w" data-head-w>${w.w ?? 12}칸</span>
         </button>
         <span class="dw-actions">
-          <button type="button" class="btn sm ghost" data-up ${i === 0 ? 'disabled' : ''} aria-label="위로">${icon('up')}</button>
-          <button type="button" class="btn sm ghost" data-down ${i === draft.widgets.length - 1 ? 'disabled' : ''} aria-label="아래로">${icon('down')}</button>
-          <button type="button" class="btn sm ghost" data-dup>복제</button>
-          <button type="button" class="btn sm ghost danger" data-del>삭제</button>
+          <button type="button" class="btn sm icon ghost" data-up ${i === 0 ? 'disabled' : ''} title="위로" aria-label="위로">${icon('up')}</button>
+          <button type="button" class="btn sm icon ghost" data-down ${i === draft.widgets.length - 1 ? 'disabled' : ''} title="아래로" aria-label="아래로">${icon('down')}</button>
+          <button type="button" class="btn sm icon ghost" data-dup title="위젯 복제" aria-label="위젯 복제">${icon('copy')}</button>
+          <button type="button" class="btn sm icon ghost danger" data-del title="위젯 삭제" aria-label="위젯 삭제">${icon('trash')}</button>
         </span>
       </div>
       ${isOpen ? html`<div class="dw-body">${fieldsHtml(w)}</div>` : ''}
@@ -157,8 +155,8 @@ export async function openDashboardEditor({ name, onSaved }) {
       <label class="field"><span>제목</span><input class="input" data-k="title" value="${f.title}" maxlength="200"></label>
       ${takesQuery(w) || f.query || legacy.length || f.since ? html`
         <div class="field"><span>조건 (검색 문장, 비우면 모든 로그)</span><div data-qb></div>
-          ${legacy.length ? html`<div class="chips" style="margin-top:4px"><span class="muted" style="font-size:var(--fs-12)">이전 형식 조건 (AND):</span>
-            ${legacy.map(([k, v]) => html`<span class="chip on">${k} = ${String(v)}<button type="button" class="btn ghost x" data-legacy-del="${k}" aria-label="${k} 조건 삭제">${icon('close')}</button></span>`)}</div>` : ''}</div>
+          ${legacy.length ? html`<div class="chips dw-legacy"><span class="muted small">이전 형식 조건 (AND)</span>
+            ${legacy.map(([k, v]) => html`<span class="chip mono">${k} = ${String(v)}<button type="button" class="btn ghost x" data-legacy-del="${k}" aria-label="${k} 조건 삭제">${icon('close')}</button></span>`)}</div>` : ''}</div>
         <label class="field"><span>기간</span><select class="select" data-k="since">${options(ranges, f.since, '대시보드 기간 사용')}</select></label>` : ''}
       ${w.type === 'stat' ? html`<div class="form-row">
         <label class="field"><span>표시 값</span><select class="select" data-k="metric">${options(METRICS, f.metric, '건수 (기본)')}</select></label>
@@ -169,16 +167,16 @@ export async function openDashboardEditor({ name, onSaved }) {
         <label class="field"><span>구분 기준</span><input class="input" data-k="group" list="dash-groups" value="${f.group}" placeholder="level (기본)">
           <datalist id="dash-groups">${GROUPS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</datalist></label>
         <label class="field"><span>막대 수</span><input class="input num" data-k="buckets" inputmode="numeric" value="${f.buckets}" placeholder="48 (4~400)"></label>
-        <label class="field"><span>높이 (px)</span><input class="input num" data-k="height" inputmode="numeric" value="${f.height}" placeholder="200"></label></div>` : ''}
+        <label class="field"><span>높이 (px)</span><input class="input num" data-k="height" inputmode="numeric" value="${f.height}" placeholder="160"></label></div>` : ''}
       ${w.type === 'top' ? html`<div class="form-row">
         <label class="field"><span>필드</span><input class="input" data-k="field" list="dash-top-fields" value="${f.field}" placeholder="host (기본) 또는 f.경로">
           <datalist id="dash-top-fields">${TOP_FIELDS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</datalist></label>
-        <label class="field"><span>개수</span><input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="10"></label>
+        <label class="field"><span>개수</span><input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="8"></label>
         <label class="field"><span>막대 색</span><select class="select" data-k="color">${options(COLORS, f.color, '기본')}</select></label></div>` : ''}
-      ${['events', 'alerts'].includes(w.type) ? html`<label class="field" style="max-width:200px"><span>개수</span>
-        <input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="${w.type === 'events' ? 20 : 10}"></label>` : ''}
+      ${['events', 'alerts'].includes(w.type) ? html`<label class="field dw-short"><span>개수</span>
+        <input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="${w.type === 'events' ? 10 : 5}"></label>` : ''}
       ${w.type === 'text' ? html`<label class="field"><span>안내문</span><textarea class="input" data-k="text" rows="4">${f.text}</textarea></label>` : ''}
-      <div class="tag-bad" data-item-errors style="font-size:var(--fs-12)"></div>`;
+      <div class="tag-bad small" data-item-errors></div>`;
   }
 
   function mountQuery(i) {
@@ -270,7 +268,7 @@ export async function openDashboardEditor({ name, onSaved }) {
     const problems = body.querySelector('[data-problems]');
     problems.innerHTML = errors.length ? html`<div class="dw-problems" role="alert">
       <b>수정할 항목 ${errors.length}개</b>
-      <ul style="margin:6px 0 0;padding-left:18px">${errors.slice(0, 8).map((e) => html`<li>${placeLabel(e.path)}: ${e.message}</li>`)}</ul></div>` : '';
+      <ul>${errors.slice(0, 8).map((e) => html`<li>${placeLabel(e.path)}: ${e.message}</li>`)}</ul></div>` : '';
     body.querySelector('[data-save]').disabled = errors.length > 0;
   }
 
@@ -300,7 +298,7 @@ export async function openDashboardEditor({ name, onSaved }) {
       if (t.dataset.k === 'title') li.querySelector('[data-head-title]').textContent = w.title || '(제목 없음)';
       if (t.dataset.k === 'w') li.querySelector('[data-head-w]').textContent = `${w.w ?? 12}칸`;
       // 종류·숫자 종류가 바뀌면 보이는 칸이 달라진다
-      if (t.dataset.k === 'type' || t.dataset.k === 'metric') { rerenderItem(i); return; }
+      if (t.dataset.k === 'type' || t.dataset.k === 'metric') { rerenderItem(i); pane.querySelector(`[data-wi="${i}"] [data-k="${t.dataset.k}"]`)?.focus(); return; }
     } else return;
     showProblems();
   });
@@ -313,6 +311,7 @@ export async function openDashboardEditor({ name, onSaved }) {
       const id = ids[i];
       if (open.has(id)) open.delete(id); else open.add(id);
       rerenderItem(i);
+      pane.querySelector(`[data-wi="${i}"] [data-toggle]`)?.focus();   // 줄을 다시 그려도 키보드 자리는 그대로
     } else if (t.matches('[data-up], [data-down]')) {
       move(i, t.matches('[data-up]') ? i - 1 : i + 1);
     } else if (t.matches('[data-dup]')) {
@@ -415,7 +414,7 @@ export async function openDashboardEditor({ name, onSaved }) {
     }
     msg.innerHTML = '';
     mode = next;
-    body.querySelectorAll('[data-mode] button').forEach((b) => b.classList.toggle('on', b.dataset.v === mode));
+    body.querySelectorAll('[data-mode] button').forEach((b) => { b.classList.toggle('on', b.dataset.v === mode); b.setAttribute('aria-pressed', String(b.dataset.v === mode)); });
     body.querySelector('[data-ref]').hidden = mode !== 'json';
     if (mode === 'form') renderForm(); else renderJson();
     showProblems();

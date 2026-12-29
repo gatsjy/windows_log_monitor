@@ -80,9 +80,11 @@ server/app/
   routers/           ingest · query · dashboards · alerts · auth · users(+사용자 그룹) · audit · settings · agentpkg(에이전트 설치 묶음) · searches(저장한 검색) · compliance(심사 대응) · entities(개체 페이지)
 server/migrations/   번호순 SQL
 server/tests/        pytest (단위 + 통합 test_api_* 등 — 통합은 <DB>_test 를 만들어 씀)
+web/css/             ★ tokens.css(색·글자·간격 값은 여기만) → app.css(뼈대·공용 부품) → logs · detect · monitor · ops(화면 묶음). index.html 이 이 순서로 싣는다 (ADR-082)
 web/js/
   main.js            해시 라우터 (#/화면/하위?파라미터), 첫 화면 = events
-  sidebar.js         사이드바의 PC 고르기·Windows 로그 채널(확인 안 한 오류 수)·저장한 필터 — 고르면 검색 문장을 고친다
+  pagebar.js         상단 헤더의 화면 이름·건수(setPage), 실시간 연결 상태·일시정지(setLive), 수집 상태(setIngest)
+  sidebar.js         사이드바의 PC 고르기·Windows 로그 채널(확인 안 한 오류 수)·저장한 필터(묶음 접기) — 고르면 검색 문장을 고친다
   hostpicker.js      PC 여러 대 고르기 창과 PC 목록·상태 공용 (사이드바·PC 탭) — 고른 것은 문장의 host:A,B (ADR-080)
   serverbar.js       검색·실시간 화면 위의 PC 탭 (여덟 대까지, 더 고르면 고른 만큼. 탭마다 심각·오류 수)
   loghist.js         검색 칸 아래 시간대별 오류·경고 막대 (누르기·끌기·키보드로 구간 고르기, PC별 줄 일곱까지)
@@ -92,9 +94,9 @@ web/js/
   livemerge.js       검색 화면의 실시간: 새로 받은 쪽을 보이는 목록에 합치기 (import·DOM 없음 — node 로 시험)
   eventxml.js        Windows 레코드 → 이벤트 뷰어 XML 모양 (import·DOM 없음 — node 로 시험)
   icons.js           ★ 화면의 선 아이콘 전부 (인라인 SVG, `icon('이름', 16|18)`)
-  views/             화면: dashboard, live, events, alerts, agents, fields, entity(개체 페이지), reports(점검 보고서), compliance(심사 대응), readiness(운영 준비도, 관리자) — 이 넷은 메뉴 없음, 링크로(메일·설정·준비도), users·audit·settings(관리자)
+  views/             화면: dashboard, live, events, alerts, agents, fields, entity(개체 페이지), reports(점검 보고서), compliance(심사 대응), readiness(운영 준비도, 관리자), users·audit·settings(관리자)
   auth.js            로그인·비밀번호 변경 화면, 현재 사용자 (main.js 가 init)
-  widgets/           ★ 대시보드 위젯: stat, timeseries, top, events, hosts, text, alerts (live() = 실시간 갱신)
+  widgets/           ★ 대시보드 위젯: stat, timeseries, top, events, hosts, text, alerts (live() = 실시간 갱신, 목록 위젯은 redraw.js 로 다시 그려 누르던 줄을 지킨다)
   querylang.js       ★ 검색 문장 파서·매처·옛 링크 접기·문장 편집 (import·DOM 없음 — node 로 시험)
   querybox.js        검색 문장 입력 칸 (해석·오류 위치·빠른 고침·도움말·자동완성)
   filterbar.js       검색·실시간 필터 막대 (문장이 정본, 드롭다운·수준 칩은 문장을 고치는 창)
@@ -107,6 +109,7 @@ web/js/
   theme-init.js      저장된 테마를 그리기 전에 적용 (CSP 때문에 인라인이 아닌 파일)
   responsive.js      좁은 화면 보정: 표 칸에 data-label(모바일 카드), 카드 격자 줄 단위 재배치 (MutationObserver)
   ruleform.js        알림 규칙 편집 패널 (Snort 식 규칙 문장·우리말 요약·미리보기)
+  ledger.js          감사·점검 화면 공용: 고칠 수 없는 기록(타임라인)·서명과 승인 단계·해시 복사·규정 번호 배지
   alertdetail.js     알림 상세 패널(확인·해결·메모·무음), 전송·처리 상태 칩, 규칙 요약 문구
   charts.js          SVG 차트 (누적 막대, 가로 막대, 스파크라인)
   catalog.js         필드·이벤트 ID 한글 설명 사전
@@ -271,8 +274,11 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - **DB 역할·컨테이너 권한 (ADR-075):** 앱의 DB 역할은 슈퍼유저가 아니다 — 마이그레이션에 슈퍼유저가 필요한 문장(신뢰되지 않은 확장, `ALTER EXTENSION`, `ALTER SYSTEM`, 서버 파일 COPY, `session_replication_role`)을 넣지 않는다. 시험 DB 는 슈퍼유저라 pytest 로는 드러나지 않는다: `deploy/db/harden.sh` 나 마이그레이션의 권한을 바꾸면 `sh tools/ci/test_db_harden.sh`.
   - 운영 컨테이너는 루트가 읽기 전용이고 특권이 없다 — 새로 쓰는 경로는 `volumes`·`tmpfs` 에. 개발 override 는 api 의 읽기 전용을 풀어 두므로 개발에서만 되는 코드가 생길 수 있다(운영 compose 로도 띄워 본다). `compose run --user 0` 으로 남의 파일을 쓰려면 `--cap-add CHOWN --cap-add DAC_OVERRIDE`.
   - `collector/collector.yaml` 은 `--dry-run` 만 믿지 않는다(모르는 `net.*` 키를 통과시키고 실제로는 뜨지 않는다) — CI 가 실제로 띄운다.
-- UI 디자인 값은 `web/css/app.css` 의 토큰(`:root` = 다크 기본, `[data-theme="light"]`)만 쓴다. 규격은 ADR-081:
-  글자 크기는 `--fs-*` 여섯 단계(JS 의 인라인 style 도 `font-size:var(--fs-12)`), 높이는 `--ctl`·`--ctl-sm`, 칩·탭·안쪽 상자는 선 대신 `--fill`. 표의 시각은 `util.js` 의 `ts()`, 뒤 화면 잠금은 `lockScroll()`(`body.style.overflow` 를 직접 바꾸지 않는다).
+- UI 디자인 값은 `web/css/tokens.css` 의 토큰(`:root` = 다크 기본, `[data-theme="light"]`)만 쓴다. 다른 CSS 파일에 색·글자 크기·모서리 값을 적으면 `design.test.mjs` 가 막는다. 규격은 ADR-082(수준 색·막대·'정상은 조용하게'는 ADR-081):
+  글자 크기는 `--fs-cap/sm/base/md/lg/xl` 여섯 단계(JS 의 인라인 style 도 `font-size:var(--fs-sm)`), 높이는 `--ctl`·`--ctl-sm`, 모서리는 `--radius`(6)·`--radius-sm`(4). 채운 단추·스위치는 `--accent`, 고른 것의 선은 `--select` — 둘을 섞지 않는다.
+  새 화면 묶음의 규칙은 app.css 가 아니라 그 묶음의 파일에(좁은 화면 규칙은 파일 끝). 규칙 태그는 `util.js` 의 `ruleTag()`, 처리 단계는 `stepper()`, 고칠 수 없는 기록은 `.timeline`.
+  추가만 되는 기록을 남기는 단추(점검·서명·승인)는 `ledger.js` 의 `runOnce` 로 실행하고 서명 전에는 `confirmDrafts`. 로그에서 온 글을 크게 보이는 새 자리는 `util.js` 의 `visible()` 을 거친다(방향 전환 문자 위장). 저장한 뒤 목록을 다시 그릴 때는 `keepPlace()` — 초점이 사라지지 않게. 단추 없는 목록 줄은 `tabindex="0"` 만 주면 `main.js` 가 Enter 를 누름으로 바꾼다.
+  화면 이름·건수·실시간 상태는 본문에 다시 그리지 말고 `pagebar.js` 로 헤더에 준다(cleanup 뒤에 늦게 온 응답이 `setLive`·`setPage` 를 부르지 않게). 표의 시각은 `util.js` 의 `ts()`, 뒤 화면 잠금은 `lockScroll()`(`body.style.overflow` 를 직접 바꾸지 않는다).
   스크롤 막대에 `scrollbar-width: thin` 을 쓰면 Chrome 이 화살표 달린 윈도 막대로 되돌아간다.
   수준 색(`--lvl-1`~`3`)은 `design.test.mjs` 가 서로의 차이를 재서 지킨다. 수준 하나는 `--lvl-N`, 심각·오류를 합친 수는 `--critical`.
   막대 그래프의 자리·높이는 `charts.js` 의 `columnAt`·`stackColumn` 으로만(정수 픽셀, 0 이 아니면 1px 이상 — 소수로 그리면 번지고 적은 건수가 사라진다). 정상 상태는 흐리게, 이상만 또렷하게.
