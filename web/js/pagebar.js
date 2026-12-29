@@ -23,9 +23,18 @@ function readCount(count) {
   put(n, count ? ` ${count}` : '');
 }
 
+// 끊김과 복구만 화면 읽기에 알린다 — 건수까지 읽으면 몇 초마다 말한다
+let said = '';
+function say(kind) {
+  if (kind === 'bad' && said !== 'bad') { said = 'bad'; $('live-status').textContent = '실시간 연결이 끊겼습니다.'; }
+  else if (kind === 'on' && said === 'bad') { said = ''; $('live-status').textContent = '실시간 연결이 복구되었습니다.'; }
+  else if (!kind) said = '';
+}
+
 // 단추를 갈아 끼우지 않고 속성만 바꾼다 — 몇 초마다 다시 그리면 누르던 단추가 사라진다
 function paint() {
   const now = live ?? ingest;
+  say(live?.kind);
   const box = $('topbar-live');
   box.classList.toggle('plain', !now.toggle);
   box.title = now.hint ?? '';
@@ -41,7 +50,7 @@ function paint() {
     btn.querySelector('.ico').outerHTML = icon(paused ? 'play' : 'pause');
   }
   put(btn.querySelector('.lbl'), now.action ?? (paused ? '재개' : '일시정지'));
-  btn.setAttribute('aria-label', paused ? '실시간 재개' : '실시간 일시정지');
+  btn.setAttribute('aria-label', `실시간 ${btn.querySelector('.lbl').textContent}`);   // 보이는 글('재개 (대기 5건)')을 그대로 담는다
   btn.disabled = Boolean(now.disabled);
 }
 

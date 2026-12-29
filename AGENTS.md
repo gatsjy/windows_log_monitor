@@ -277,6 +277,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - UI 디자인 값은 `web/css/tokens.css` 의 토큰(`:root` = 다크 기본, `[data-theme="light"]`)만 쓴다. 다른 CSS 파일에 색·글자 크기·모서리 값을 적으면 `design.test.mjs` 가 막는다. 규격은 ADR-082(수준 색·막대·'정상은 조용하게'는 ADR-081):
   글자 크기는 `--fs-cap/sm/base/md/lg/xl` 여섯 단계(JS 의 인라인 style 도 `font-size:var(--fs-sm)`), 높이는 `--ctl`·`--ctl-sm`, 모서리는 `--radius`(6)·`--radius-sm`(4). 채운 단추·스위치는 `--accent`, 고른 것의 선은 `--select` — 둘을 섞지 않는다.
   새 화면 묶음의 규칙은 app.css 가 아니라 그 묶음의 파일에(좁은 화면 규칙은 파일 끝). 규칙 태그는 `util.js` 의 `ruleTag()`, 처리 단계는 `stepper()`, 고칠 수 없는 기록은 `.timeline`.
+  추가만 되는 기록을 남기는 단추(점검·서명·승인)는 `ledger.js` 의 `runOnce` 로 실행하고 서명 전에는 `confirmDrafts`. 로그에서 온 글을 크게 보이는 새 자리는 `util.js` 의 `visible()` 을 거친다(방향 전환 문자 위장). 저장한 뒤 목록을 다시 그릴 때는 `keepPlace()` — 초점이 사라지지 않게. 단추 없는 목록 줄은 `tabindex="0"` 만 주면 `main.js` 가 Enter 를 누름으로 바꾼다.
   화면 이름·건수·실시간 상태는 본문에 다시 그리지 말고 `pagebar.js` 로 헤더에 준다(cleanup 뒤에 늦게 온 응답이 `setLive`·`setPage` 를 부르지 않게). 표의 시각은 `util.js` 의 `ts()`, 뒤 화면 잠금은 `lockScroll()`(`body.style.overflow` 를 직접 바꾸지 않는다).
   스크롤 막대에 `scrollbar-width: thin` 을 쓰면 Chrome 이 화살표 달린 윈도 막대로 되돌아간다.
   수준 색(`--lvl-1`~`3`)은 `design.test.mjs` 가 서로의 차이를 재서 지킨다. 수준 하나는 `--lvl-N`, 심각·오류를 합친 수는 `--critical`.

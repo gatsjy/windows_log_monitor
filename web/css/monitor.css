@@ -2,6 +2,7 @@
 
 /* --------------------------------------------------------- 카드 머리의 오른쪽 */
 .card-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-card .card-side { flex: none; }
 .card-side { display: flex; align-items: center; gap: 12px; min-width: 0; margin-left: auto; }
 .card-unit { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; white-space: nowrap; }
 .card-unit b { color: var(--ink); font-weight: 500; }
@@ -20,6 +21,7 @@
 /* 표 안에서 줄을 여는 단추 — 줄 전체가 눌리지만 키보드로는 여기로 온다 */
 .cell-link { padding: 0; border: 0; background: none; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .cell-link.mono { font-weight: 400; }
+.pk-name > .cell-link { display: block; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* PC 이름은 보낸 쪽이 정한다 — 아주 긴 이름 하나가 모든 줄의 단추를 화면 밖으로 밀었다 */
 tr:hover .cell-link { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 
 /* ----------------------------------------------------------------- 대시보드 도구 줄 */
@@ -44,6 +46,7 @@ tr:hover .cell-link { text-decoration: underline; text-decoration-color: var(--b
 .stat { display: grid; grid-template: "value spark" 26px "meta spark" minmax(0, auto) / minmax(0, 1fr) minmax(0, 44%); column-gap: 12px; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
 .stat-value { grid-area: value; white-space: nowrap; }
 .stat-meta { grid-area: meta; display: flex; align-items: center; gap: 0 8px; min-height: 17px; color: var(--muted); font-size: var(--fs-sm); line-height: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stat-card .skeleton { height: 43px; }   /* 그린 뒤의 높이와 같게 — 아니면 열 때마다 아래가 튄다 */
 .stat-meta .status { font-size: var(--fs-sm); }
 .stat.clickable { cursor: pointer; }
 .stat.clickable:focus-visible { outline: 0; }
@@ -129,6 +132,9 @@ tr:hover .cell-link { text-decoration: underline; text-decoration-color: var(--b
 .alerts-mini .am-rule b { margin-right: 4px; font-weight: 500; }
 .alerts-mini .am-target { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .alerts-mini .quiet :is(.am-rule b, .am-target) { color: var(--muted); }   /* 무음·관찰: 보내지 않은 알림 (배지는 점선) */
+.table-wrap:has(> .alerts-mini) { container: am / inline-size; }
+@container am (max-width: 640px) { .alerts-mini :is(.am-dlv, th:last-child), .alerts-mini .am-rule .tag { display: none; } }   /* 반 폭 카드: 표가 넘치면 전송과 태그부터 뺀다 (누르면 상세에 있다) */
+@container am (max-width: 440px) { .alerts-mini :is(.am-n, th:nth-child(5)) { display: none; } }
 .alerts-mini tr:focus-visible { outline-offset: -2px; }
 .note-text { margin: 0; color: var(--ink-2); white-space: pre-wrap; }
 

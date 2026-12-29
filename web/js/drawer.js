@@ -11,7 +11,7 @@ import { closePopover, openPopover } from './popover.js';
 import { accountKey, addTerm, aliasPath, formatTerm, parseTerms } from './querylang.js';
 import { runTest } from './ruletest.js';
 import { searchContext as currentSearch } from './searchctx.js';
-import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, isolate, lockScroll, navigate, toast, ts } from './util.js';
+import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, isolate, lockScroll, navigate, toast, ts, visible } from './util.js';
 
 // 이벤트 검색·실시간 화면이 열려 있으면 상세 패널의 값에서 지금 검색을 '좁히기'(조건 추가)·'제외'(-조건)할 수 있다 (B-01, searchctx.js)
 export { setSearchContext } from './searchctx.js';
@@ -129,7 +129,10 @@ export function openDrawer({ title, subtitle = '', actions = '', dock = false })
   root.querySelector('.drawer-overlay')?.addEventListener('click', closeDrawer);
   root.querySelector('[data-close]').addEventListener('click', closeDrawer);
   current = () => { document.removeEventListener('keydown', onKey); document.body.classList.remove('docked'); unlock?.(); release?.(); root.innerHTML = '';
-    if (!dock && from?.isConnected && document.activeElement === document.body) from.focus({ preventScroll: true }); };
+    if (dock || document.activeElement !== document.body) return;
+    // 뒤의 목록이 그 사이 다시 그려졌으면 같은 줄을 찾는다
+    const back = from?.isConnected ? from : from?.dataset?.key && [...document.querySelectorAll('[data-key]')].find((x) => x.dataset.key === from.dataset.key);
+    if (back) back.focus({ preventScroll: true }); };
   if (!dock) root.querySelector('.drawer').focus({ preventScroll: true });   // 옆에 붙는 패널은 초점을 옮기지 않는다 — 목록에서 ↑↓ 로 넘긴다
   return root.querySelector('.drawer-body');
 }
@@ -179,7 +182,7 @@ function contextLogs(body, ev) {
       : html`<span class="muted small">${none}</span>`);
     box.innerHTML = html`<div class="ctx-edge">${edge('before', `이전 ${CONTEXT_PAGE}건 더 보기`, '이전 로그가 없습니다.')}</div>
       <div class="table-wrap"><table class="table ctx-table"><tbody>${rows.map((r) => html`<tr class="${r.base ? 'ctx-base' : ''}"
-          ${r.base ? '' : html`data-ctx-id="${r.id}" title="상세 보기"`}>
+          ${r.base ? '' : html`data-ctx-id="${r.id}" title="상세 보기" tabindex="0"`}>
         <td class="nowrap">${ts(r.ts)}</td><td>${levelBadge(r.level)}</td>
         <td class="nowrap ink-2">${sourceLabel(r.source)}${r.event_id != null ? ` · ${r.event_id}` : ''}</td>
         <td class="ctx-msg">${(r.message || '').slice(0, 160)}</td></tr>`)}</tbody></table></div>
@@ -190,7 +193,7 @@ function contextLogs(body, ev) {
   body.querySelector('[data-ctx-open]').addEventListener('click', load);
   seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     state.same = b.dataset.v;
-    seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    seg.querySelectorAll('button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
     if (state.open) load();
   }));
 }
@@ -337,7 +340,7 @@ export async function openEvent(evOrId, { nav = null } = {}) {
 
     <section class="ins-pane" data-pane="message" aria-label="메시지">
       <div class="code-head"><h3>메시지</h3><button class="btn ghost sm" type="button" data-copy-msg>${copyLabel()}</button></div>
-      <pre class="message-box${long ? ' folded' : ''}">${ev.message || '(메시지 없음)'}</pre>
+      <pre class="message-box${long ? ' folded' : ''}">${ev.message ? visible(ev.message) : '(메시지 없음)'}</pre>
       ${long ? html`<button class="btn ghost sm ins-more" type="button" data-msg-more>전체 보기 <span class="muted num">${fmtNum(lines)}줄</span></button>` : ''}
       ${ev.decoded?.length ? html`<h3>코드 의미</h3>
         <dl class="ins-codes">${ev.decoded.map((d) => html`<dt>${d.field}</dt><dd><code>${d.value}</code> ${d.meaning}</dd>`)}</dl>` : ''}
@@ -351,11 +354,11 @@ export async function openEvent(evOrId, { nav = null } = {}) {
         <button class="btn ghost sm" type="button" data-copy>${copyLabel()}</button></div>
       <div data-raw="json" data-json></div>
       ${xml ? html`<div data-raw="xml" hidden><p class="muted small">수집한 값을 이벤트 뷰어의 XML 형식으로 변환한 내용입니다. 수집 원본은 JSON입니다.</p>
-        <pre class="message-box mono">${xml}</pre></div>` : ''}
+        <pre class="message-box mono">${visible(xml)}</pre></div>` : ''}
     </section>
 
     <section class="ins-pane" data-pane="context" aria-label="앞뒤 로그">
-      ${ev.id != null ? html`<div class="code-head"><h3>앞뒤 로그</h3><span class="seg" role="group" aria-label="앞뒤 로그의 범위" data-ctx-same><button type="button" data-v="host" class="on">같은 PC</button><button type="button" data-v="source">같은 소스</button></span>
+      ${ev.id != null ? html`<div class="code-head"><h3>앞뒤 로그</h3><span class="seg" role="group" aria-label="앞뒤 로그의 범위" data-ctx-same><button type="button" data-v="host" class="on" aria-pressed="true">같은 PC</button><button type="button" data-v="source" aria-pressed="false">같은 소스</button></span>
           <button class="btn sm" type="button" data-ctx-open>조회</button></div>
         <div data-ctx></div>` : html`<h3>앞뒤 로그</h3><p class="muted small">실시간 화면에서는 앞뒤 로그를 조회할 수 없습니다. 이벤트 검색에서 조회하세요.</p>`}
       ${ev.id != null && can('alerts.manage') ? html`<h3>규칙 시험 <span class="muted">조건별 일치 여부</span></h3>

@@ -144,7 +144,8 @@
 .form-grid > :is(label, .form-line) { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); align-items: center; column-gap: 12px; color: var(--ink-2); font-size: var(--fs-sm); }
 .form-grid > label > :is(.input, .select) { grid-column: 2; width: 100%; }
 .form-grid > label:has(> small) > :is(.input, .select) { grid-row: 1 / span 2; }
-.form-grid > label > small { grid-column: 1; color: var(--muted); font-size: var(--fs-cap); }
+.form-grid > label:has(> small):has(> textarea) { grid-template-rows: auto 1fr; }
+.form-grid > label > small { grid-column: 1; align-self: start; color: var(--muted); font-size: var(--fs-cap); }
 .form-grid > :is(label, .form-line).top { align-items: start; }
 .form-grid > .form-line.top > :first-child { padding-top: 4px; }
 .form-grid > label > .short { width: 110px; }
@@ -214,7 +215,7 @@ body.auth-open .app { visibility: hidden; }
   /* 표가 옆으로 넘쳐도 그 줄의 단추는 늘 보인다. 왼쪽 끝을 흐려 가려진 값(IP 등)이 거기서 끝난 것처럼 읽히지 않게 */
   .table td.row-acts { position: sticky; right: 0; padding-left: 22px; background: linear-gradient(to right, transparent, var(--surface) 18px); }
   .table tbody tr:hover td.row-acts { background: linear-gradient(var(--hover), var(--hover)), linear-gradient(to right, transparent, var(--surface) 18px); }
-  .table:has(td.row-acts) thead th:last-child { right: 0; z-index: 3; background: linear-gradient(to right, transparent, var(--surface-2) 18px); }
+  .table:has(td.row-acts) thead th:last-child { right: 0; z-index: 3; background: var(--surface-2); }
 }
 @media (min-width: 700px) and (max-width: 999px) {
   /* 감사 로그: 번호는 펼친 상세에 있으니 자리를 상세 글에 준다 */

@@ -8,7 +8,7 @@ import { icon } from '../icons.js';
 import { jsonView } from '../jsonview.js';
 import { bindCopy, hash, tags } from '../ledger.js';
 import { setPage } from '../pagebar.js';
-import { confirmModal, errorBox, fmtNum, fmtRelative, fmtTime, html, navigate, promptModal, toast, ts } from '../util.js';
+import { confirmModal, errorBox, fmtNum, fmtRelative, fmtTime, html, keepPlace, navigate, promptModal, toast, ts } from '../util.js';
 
 const TABS = [
   ['contacts', '수신자'], ['groups', '수신 그룹'], ['channels', '외부 연동 (웹훅·Oracle)'], ['smtp', '메일 서버'],
@@ -168,7 +168,8 @@ async function contacts(body) {
       try {
         await (c ? api.send('PUT', `/api/settings/contacts/${c.id}`, data) : api.send('POST', '/api/settings/contacts', data));
         closeDrawer();
-        contacts(body);
+        toast(`'${data.name}' 수신자를 저장했습니다.`, { type: 'success' });
+        keepPlace(body.parentElement, () => contacts(body));
       } catch (err) { form.querySelector('[data-error]').innerHTML = errorBox(err); }
     });
     form.querySelector('[data-delete]')?.addEventListener('click', async () => {
@@ -182,7 +183,7 @@ async function contacts(body) {
       try {
         await api.send('DELETE', `/api/settings/contacts/${c.id}`);
         closeDrawer();
-        contacts(body);
+        keepPlace(body.parentElement, () => contacts(body));
         toast(`'${c.name}' 수신자를 삭제했습니다.`, { type: 'success' });
       } catch (err) {
         toast(err.message, { type: 'error' });
@@ -244,7 +245,8 @@ async function groups(body) {
       try {
         await (g ? api.send('PUT', `/api/settings/groups/${g.id}`, data) : api.send('POST', '/api/settings/groups', data));
         closeDrawer();
-        groups(body);
+        toast(`'${data.name}' 그룹을 저장했습니다.`, { type: 'success' });
+        keepPlace(body.parentElement, () => groups(body));
       } catch (err) { form.querySelector('[data-error]').innerHTML = errorBox(err); }
     });
     form.querySelector('[data-delete]')?.addEventListener('click', async () => {
@@ -258,7 +260,7 @@ async function groups(body) {
       try {
         await api.send('DELETE', `/api/settings/groups/${g.id}`);
         closeDrawer();
-        groups(body);
+        keepPlace(body.parentElement, () => groups(body));
         toast(`'${g.name}' 그룹을 삭제했습니다.`, { type: 'success' });
       } catch (err) {
         toast(err.message, { type: 'error' });
@@ -299,7 +301,7 @@ async function channels(body, meta) {
       </div>
     </section>`;
 
-  const reload = () => channels(body, meta);
+  const reload = () => keepPlace(body.parentElement, () => channels(body, meta));
   const saveTns = async (dropPasswords) => {
     const text = body.querySelector('[data-tns]').value;
     try {
@@ -470,6 +472,7 @@ function editWebhook(c, meta, done) {
         is_active: form.is_active.checked, min_severity: form.min_severity.value, url: form.url.value || null, headers,
         config: { format: form.format.value, timeout_sec: Number(form.timeout.value) } });
       closeDrawer();
+      toast(`'${form.name.value}' 연동을 저장했습니다.`, { type: 'success' });
       done();
     } catch (err) { out.innerHTML = errorBox(err); }
   });
@@ -562,6 +565,7 @@ function editOracle(c, meta, aliases, done) {
       await saveChannel(c, { name: form.name.value, type: 'oracle', description: form.description.value,
         is_active: form.is_active.checked, min_severity: form.min_severity.value, password: form.password.value || null, config: config() });
       closeDrawer();
+      toast(`'${form.name.value}' 연동을 저장했습니다.`, { type: 'success' });
       done();
     } catch (err) { out.innerHTML = errorBox(err); }
   });
@@ -637,7 +641,7 @@ async function reportSettings(body) {
         targets: [...form.querySelectorAll('[data-target]:checked')].map((x) => x.dataset.target),
       });
       toast('점검 보고서 설정을 저장했습니다.', { type: 'success' });
-      reportSettings(body);
+      keepPlace(body, () => reportSettings(body));
     } catch (err) { form.querySelector('[data-error]').innerHTML = errorBox(err); }
   });
 }
@@ -687,7 +691,8 @@ async function smtp(body) {
       await api.send('PUT', '/api/settings/smtp', {
         host: form.host.value, port: Number(form.port.value) || 587, security: form.security.value, user: form.user.value,
         sender: form.sender.value, password: form.password.value || null, clear_password: form.clear?.checked ?? false });
-      smtp(body);
+      toast('메일 서버 설정을 저장했습니다.', { type: 'success' });
+      keepPlace(body, () => smtp(body));
     } catch (err) { form.querySelector('[data-error]').innerHTML = errorBox(err); }
   });
   body.querySelector('[data-test]').addEventListener('click', (e) => {
@@ -814,7 +819,7 @@ function integrityCard(g) {
         ${g.replica ? '' : html`<span class="muted">외부 저장소 복제가 꺼져 있어 이 서버 디스크에만 있습니다.</span>`}</dd>
     </dl>
     <p class="table-note">감사 로그를 SHA-256 해시 체인으로 연결하고 매일 검증합니다. 마지막 번호와 해시(앵커)는 보관 폴더의 <code>integrity-*.json</code>과 점검 보고서 메일에도 기록합니다.
-      서버 명령: <code>python -m app.cli verify-chain</code>, 복제본 앵커 대조: <code>--anchors 폴더</code></p>
+      서버 명령: <code>python -m app.cli verify-chain</code>, 복제본 앵커 대조: <code class="nowrap">--anchors 폴더</code></p>
   </section>`;
 }
 

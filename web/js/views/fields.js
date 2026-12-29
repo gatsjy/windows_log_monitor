@@ -24,7 +24,7 @@ export async function mount(root, params) {
     <div class="split">
       <section class="card">
         <div class="card-head">
-          <div class="seg" data-sources aria-label="소스"></div>
+          <div class="seg" role="group" data-sources aria-label="소스"></div>
           <input class="input field-search" type="search" data-search placeholder="필드 이름 검색" aria-label="필드 이름 검색" spellcheck="false">
         </div>
         <div class="card-body flush" data-list><div class="skeleton"></div></div>
@@ -91,7 +91,7 @@ export async function mount(root, params) {
           <dt>마지막 수신</dt><dd>${ts(field.last_seen)}<span class="muted">${fmtRelative(field.last_seen)}</span></dd>
         </dl>
         <div class="section-title split-title"><span>상위 값</span>
-          <div class="seg" data-since aria-label="집계 기간">${[['1h', '1시간'], ['24h', '24시간'], ['7d', '7일']].map(([v, l]) =>
+          <div class="seg" role="group" data-since aria-label="집계 기간">${[['1h', '1시간'], ['24h', '24시간'], ['7d', '7일']].map(([v, l]) =>
             html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div></div>
         <div data-values><div class="skeleton"></div></div>
       </div>`;

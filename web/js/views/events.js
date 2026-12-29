@@ -777,7 +777,7 @@ export async function mount(root, params) {
     sessOut.innerHTML = res.items.length ? html`
       <div class="table-wrap"><table class="table"><thead><tr><th>로그온</th><th>PC</th><th>사용자</th><th>방식</th><th>출발지 IP</th>
         <th>로그오프</th><th class="r">지속 시간</th></tr></thead>
-        <tbody>${res.items.map((s, n) => html`<tr data-sess-row="${n}" class="clickable" title="로그온 로그 상세">
+        <tbody>${res.items.map((s, n) => html`<tr data-sess-row="${n}" class="clickable" tabindex="0" title="로그온 로그 상세">
           <td class="nowrap">${ts(s.ts)}</td><td class="nowrap">${s.host}</td><td class="nowrap mono">${s.username ?? '–'}</td>
           <td class="nowrap">${kind(s.logon_type)}</td><td class="nowrap mono">${s.src_ip ?? '–'}</td>
           <td class="nowrap">${s.end_ts ? html`${ts(s.end_ts)} <span class="muted">${s.end_event === 4647 ? '사용자가 로그오프' : ''}</span>`

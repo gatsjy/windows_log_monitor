@@ -68,7 +68,7 @@ export async function openDashboardEditor({ name, onSaved }) {
 
   body.innerHTML = html`
     <div class="toolbar dw-bar">
-      <div class="seg" data-mode aria-label="편집 방식"><button type="button" data-v="form" class="on" aria-pressed="true">폼</button><button type="button" data-v="json" aria-pressed="false">JSON</button></div>
+      <div class="seg" role="group" data-mode aria-label="편집 방식"><button type="button" data-v="form" class="on" aria-pressed="true">폼</button><button type="button" data-v="json" aria-pressed="false">JSON</button></div>
       <button type="button" class="btn sm ghost" data-new>${icon('plus')}새 대시보드</button>
       <button type="button" class="btn sm ghost" data-copy>${icon('copy')}복제</button>
       ${name === 'overview' ? '' : html`<button type="button" class="btn sm ghost danger" data-delete>${icon('trash')}삭제</button>`}

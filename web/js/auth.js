@@ -25,11 +25,15 @@ function hide() {
   screen = null;
   root().innerHTML = '';
   document.body.classList.remove('auth-open');
+  if (opener?.isConnected) (opener.getClientRects().length ? opener : document.getElementById('account-toggle')).focus({ preventScroll: true });
+  opener = null;
 }
+let opener = null;   // 앱 안에서 연 화면(비밀번호 변경·2단계 인증)을 닫으면 초점을 돌려줄 단추
 
 /** 화면 하나 = 제품 이름, 접속한 서버와 전송 방식, 양식. foot = 맨 아래 안내 */
 function shell(content, foot = '') {
   const tls = location.protocol === 'https:';
+  if (!document.body.classList.contains('auth-open') && document.activeElement?.closest('.app')) opener = document.activeElement;
   document.body.classList.add('auth-open');
   root().innerHTML = html`<div class="auth-screen"><main class="auth-panel">
     <div class="auth-brand"><img src="/favicon.svg" width="20" height="20" alt=""><b>Log Monitor</b>
@@ -37,6 +41,7 @@ function shell(content, foot = '') {
         <span class="tag ${tls ? 'tls' : 'plain'}" title="${tls ? '이 화면은 암호화된 연결로 열려 있습니다.' : '이 화면은 암호화되지 않은 연결로 열려 있습니다.'}">${tls ? 'TLS' : '평문'}</span></span></div>
     <div class="auth-body">${content}</div>
     ${foot ? html`<p class="auth-notice">${icon('lock')}<span>${foot}</span></p>` : ''}</main></div>`;
+  root().querySelector('[autofocus]')?.focus();   // autofocus 속성은 문서마다 처음 한 번만 듣는다
 }
 
 const who = () => (me ? html`<p class="auth-who"><span class="mono">${me.username}</span>${me.display_name ? ` ${me.display_name}` : ''}</p>` : '');
@@ -269,11 +274,15 @@ export function showPasswordChange({ forced = false } = {}) {
     </form>`);
   const form = root().querySelector('form');
   form.querySelector('[data-cancel]').addEventListener('click', () => (forced ? logout() : hide()));
+  form.confirm.addEventListener('input', () => form.confirm.removeAttribute('aria-invalid'));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const errorEl = form.querySelector('[data-error]');
     if (form.next.value !== form.confirm.value) {
       errorEl.innerHTML = errorBox(new Error('새 비밀번호와 확인 값이 다릅니다. 다시 입력하세요.'));
+      form.confirm.setAttribute('aria-invalid', 'true');
+      form.confirm.focus();
+      form.confirm.select();
       return;
     }
     try {

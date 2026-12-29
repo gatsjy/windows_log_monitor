@@ -148,10 +148,11 @@ function fmtSec(sec) {
   return `${n}${UNITS.find(([k]) => k === unit)[1]}`;
 }
 
+const UNIT_LABELS = { silent_for_sec: '수신 없는 시간', history_sec: '비교 기간', learn_sec: '학습 기간', window_sec: '집계 기간', cooldown_sec: '재알림 간격' };
 function unitInput(name, sec) {
   const { n, unit } = splitUnit(sec);
-  return html`<span class="unit-input"><input class="input num" type="number" min="1" data-num="${name}" value="${n}">
-    <select class="select" data-unit="${name}">${UNITS.map(([k, l]) => html`<option value="${k}" ${k === unit ? 'selected' : ''}>${l}</option>`)}</select></span>`;
+  return html`<span class="unit-input"><input class="input num" type="number" min="1" data-num="${name}" value="${n}" aria-label="${UNIT_LABELS[name]}">
+    <select class="select" data-unit="${name}" aria-label="${UNIT_LABELS[name]} 단위">${UNITS.map(([k, l]) => html`<option value="${k}" ${k === unit ? 'selected' : ''}>${l}</option>`)}</select></span>`;
 }
 
 /** 규칙별 90일 품질 (B-44): 오탐률(분류한 것 중)·사람이 해결한 평균 시간을 한 줄로 */
@@ -159,7 +160,7 @@ export function qualityText(q) {
   if (!q) return '';
   const judged = q.tp + q.fp;
   return [`최근 90일 발생 ${fmtNum(q.n)}건`, judged ? `오탐 ${Math.round(q.fp_rate * 100)}% (분류한 ${fmtNum(judged)}건 중)` : '',
-    q.n ? `정탐 ${fmtNum(q.tp)}, 오탐 ${fmtNum(q.fp)}, 판단 불가 ${fmtNum(q.undetermined)}, 자동 해소 ${fmtNum(q.auto)}` : '',
+    judged + q.undetermined + q.auto ? `정탐 ${fmtNum(q.tp)}, 오탐 ${fmtNum(q.fp)}, 판단 불가 ${fmtNum(q.undetermined)}, 자동 해소 ${fmtNum(q.auto)}` : '',
     q.mttr_sec != null ? `평균 해결 ${fmtDuration(q.mttr_sec)}` : ''].filter(Boolean).join(' · ');
 }
 
@@ -276,11 +277,11 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
         </div>
         <label class="field"><span>설명</span><input class="input" data-k="description" value="${r.description}" placeholder="규칙 설명 (알림 메일에 포함)"></label>
         <div class="sentence-row">
-          <div class="seg" data-sev aria-label="심각도">${SEV_ORDER.map((k) => html`<button type="button" data-v="${k}" class="${r.severity === k ? 'on' : ''}" aria-pressed="${r.severity === k}">${severityBadge(k)}</button>`)}</div>
+          <div class="seg" role="group" data-sev aria-label="심각도">${SEV_ORDER.map((k) => html`<button type="button" data-v="${k}" class="${r.severity === k ? 'on' : ''}" aria-pressed="${r.severity === k}">${severityBadge(k)}</button>`)}</div>
           <label class="switch-row"><button type="button" class="switch ${r.enabled ? 'on' : ''}" role="switch" aria-checked="${r.enabled}" data-enabled></button>규칙 사용</label>
         </div>`)}
 
-      ${section('감지 방식', html`<div class="seg" data-kind>
+      ${section('감지 방식', html`<div class="seg" role="group" aria-label="감지 방식" data-kind>
         ${[['count', '로그 건수'], ['agent_silent', 'PC 수신 끊김'], ['stream_silent', '채널 수신 끊김'], ['new_terms', '처음 보는 값'], ['correlation', '여러 전술 (상관)']]
           .map(([k, l]) => html`<button type="button" data-v="${k}" class="${r.kind === k ? 'on' : ''}" aria-pressed="${r.kind === k}">${l}</button>`)}</div>`)}
 

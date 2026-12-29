@@ -2,7 +2,7 @@
 import { eventDoc } from './catalog.js';
 import { openEvent } from './drawer.js';
 import { eventBadge, sourceLabel } from './levels.js';
-import { fmtNum, html } from './util.js';
+import { fmtNum, html, visible } from './util.js';
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 /** 'MM-DD HH:mm:ss.SSS'. 원본이 초까지만 주면(윈도 이벤트의 TimeCreated) 밀리초를 붙이지 않는다 — .000 은 잰 값이 아니다 */
@@ -28,21 +28,21 @@ const isAudit = (ev) => ev.channel === 'Security' && ev.provider === 'Microsoft-
 const severity = (ev) => (ev.level > 3 || !ev.level ? '' : ev.level === 3 && isAudit(ev) ? ' sev-audit' : ` sev-${ev.level}`);
 
 /** extra = [{label, value}] — 더 볼 열 (B-65). 모바일 카드에 그 열 이름이 보이게 칸마다 data-label */
-export function eventRow(ev, key, { flash = false, extra = [] } = {}) {
+export function eventRow(ev, key, { flash = false, extra = [], focusable = false } = {}) {
   const doc = eventDoc(ev.event_id, ev.source);
   // Windows 이벤트는 서버가 만든 한 줄 요약(B-68)을 먼저 — 없으면 이벤트 ID 의 뜻 + 메시지 첫 줄
-  const firstLine = (ev.message || '').split(/\r?\n/, 1)[0];
+  const firstLine = visible((ev.message || '').split(/\r?\n/, 1)[0]);
   const channel = ev.channel || sourceLabel(ev.source);
   const time = shortTime(ev.ts);
-  return html`<tr class="clickable${severity(ev)}${flash ? ' flash' : ''}" data-k="${key}" id="ev-${key}">
+  return html`<tr class="clickable${severity(ev)}${flash ? ' flash' : ''}" data-k="${key}" id="ev-${key}" ${focusable ? html`tabindex="0" data-key="${ev.id ?? `${ev.ts}|${ev.host}|${ev.event_id}`}"` : ''}>
     <td class="nowrap">${eventBadge(ev)}</td>
     <td class="nowrap mono ev-time">${time.slice(0, 14)}<span class="muted">${time.slice(14)}</span></td>
-    <td class="nowrap ev-host">${ev.host}</td>
+    <td class="nowrap ev-host">${visible(ev.host)}</td>
     <td class="ev-ch" title="${channel}">${shortName(channel)}</td>
     <td class="nowrap mono ev-id">${ev.event_id ?? html`<span class="muted">–</span>`}</td>
     <td class="ev-src" title="${ev.provider ?? ''}">${ev.provider ? shortName(ev.provider) : html`<span class="muted">–</span>`}</td>
     ${extra.map((c) => html`<td class="nowrap mono ev-extra" data-label="${c.label}" title="${c.value ?? ''}">${c.value ?? html`<span class="muted">–</span>`}</td>`)}
-    <td class="msg" title="${firstLine}">${ev.summary ? ev.summary : html`${doc ? html`<b class="${firstLine ? 'ev-doc' : ''}">${doc}</b> ` : ''}${firstLine}`}</td>
+    <td class="msg" title="${firstLine}">${ev.summary ? visible(ev.summary) : html`${doc ? html`<b class="${firstLine ? 'ev-doc' : ''}">${doc}</b> ` : ''}${firstLine}`}</td>
   </tr>`;
 }
 
@@ -55,7 +55,7 @@ export function eventTable(el, items, { emptyText = '이벤트가 없습니다.'
   }
   el.innerHTML = html`<div class="table-wrap"><table class="table ev-table">
     <thead>${EVENT_HEAD}</thead>
-    <tbody>${items.map((ev, i) => eventRow(ev, i))}</tbody></table></div>`;
+    <tbody>${items.map((ev, i) => eventRow(ev, i, { focusable: true }))}</tbody></table></div>`;
   bindRows(el, (k) => items[Number(k)]);
 }
 

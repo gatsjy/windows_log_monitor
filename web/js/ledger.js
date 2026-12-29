@@ -1,7 +1,7 @@
 // 감사·운영 화면이 함께 쓰는 조각: 해시 표시와 복사, 서명·승인 단계, 고칠 수 없는 기록, 규정 번호.
 // 점검 보고서·접속기록 점검·권한 검토·보관·보안 연결이 같은 모양으로 보이게 여기 한 곳에서 그린다.
 import { icon } from './icons.js';
-import { fmtTime, html, ruleTag, stepper, toast, ts } from './util.js';
+import { confirmModal, fmtTime, html, ruleTag, stepper, toast, ts } from './util.js';
 
 /** 해시·지문: 앞부분만 보이고 전체는 title 과 복사 단추로 (bindCopy 를 함께 부른다) */
 export const hash = (value, shown = 16, label = 'SHA-256') => (value ? html`<span class="hash"><code title="${label} ${value}">${value.length > shown ? `${value.slice(0, shown)}…` : value}</code><button
@@ -77,6 +77,23 @@ export function redraw(body, content, saved = null) {
   }
   body.scrollTop = scrollTop;
   if (saved !== null) [...body.querySelectorAll('[data-save]')].find((b) => b.dataset.save === String(saved))?.focus({ preventScroll: true });
+}
+
+/** 결재·저장 단추 하나를 실행한다. 끝나기 전에 또 누르면 무시 — 추가만 되는 기록이라 두 번 누르면 두 줄이 남는다 */
+export async function runOnce(body, fn) {
+  if (body.getAttribute('aria-busy') === 'true') return;
+  body.setAttribute('aria-busy', 'true');
+  try { await fn(); } catch (err) { toast(err.message, { type: 'error' }); } finally { body.removeAttribute('aria-busy'); }
+}
+
+/** 서명·승인 전에: 줄에 적고 저장하지 않은 글이 있으면 버려도 되는지 묻는다 */
+export async function confirmDrafts(body, what) {
+  const left = [...body.querySelectorAll('[data-field][data-dirty]')].filter((el) => !/^(sign|approve)\//.test(el.dataset.field));
+  const rows = new Set(left.map((el) => el.dataset.field.split('/')[0])).size;
+  if (!rows) return true;
+  const ok = await confirmModal({ title: '저장하지 않은 입력', message: `저장하지 않은 항목이 ${rows}개 있습니다.\n${what}하면 입력한 내용이 사라집니다. 계속하시겠습니까?`, confirmText: what, danger: true });
+  if (!ok) left[0].focus();
+  return ok;
 }
 
 /** 고친 칸을 표시해 둔다 (redraw 가 본다) */

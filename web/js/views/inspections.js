@@ -5,7 +5,7 @@ import { currentUser } from '../auth.js';
 import { openDrawer } from '../drawer.js';
 import { exportCsv } from '../exportcsv.js';
 import { icon } from '../icons.js';
-import { approvalForm, approvalSteps, lockNote, records, redraw, references, trackDrafts } from '../ledger.js';
+import { approvalForm, approvalSteps, confirmDrafts, lockNote, records, redraw, references, runOnce, trackDrafts } from '../ledger.js';
 import { setPage } from '../pagebar.js';
 import { errorBox, fmtNum, fmtTime, html, promptModal, toast, ts } from '../util.js';
 
@@ -140,16 +140,17 @@ export async function mountInspections(root) {
         exportCsv(`/api/inspections/${id}/csv`, {}, { what: '접속기록 점검 결과서', format: '' }));
     }
 
-    const run = async (fn) => { try { await fn(); } catch (err) { toast(err.message, { type: 'error' }); } };
+    const run = (fn) => runOnce(body, fn);
+    const decide = (kind, what, note) => run(async () => { if (await confirmDrafts(body, what)) await post(id, { kind, note: body.querySelector(note).value }); });
     body.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => run(async () => {
       const key = b.dataset.save;
       const result = body.querySelector(`[data-result="${key}"]`).value;
       if (!result) { toast('적정·부적정·해당 없음 중 하나를 선택하세요.', { type: 'error' }); return; }
       await post(id, { kind: 'result', item: key, result, note: body.querySelector(`[data-note="${key}"]`).value });
     })));
-    body.querySelector('[data-sign]')?.addEventListener('click', () => run(() => post(id, { kind: 'sign', note: body.querySelector('[data-sign-note]').value })));
-    body.querySelector('[data-approve]')?.addEventListener('click', () => run(() => post(id, { kind: 'approve', note: body.querySelector('[data-approve-note]').value })));
-    body.querySelector('[data-reject]')?.addEventListener('click', () => run(() => post(id, { kind: 'reject', note: body.querySelector('[data-approve-note]').value })));
+    body.querySelector('[data-sign]')?.addEventListener('click', () => decide('sign', '서명', '[data-sign-note]'));
+    body.querySelector('[data-approve]')?.addEventListener('click', () => decide('approve', '승인', '[data-approve-note]'));
+    body.querySelector('[data-reject]')?.addEventListener('click', () => decide('reject', '반려', '[data-approve-note]'));
   }
 
   await load();

@@ -50,7 +50,7 @@ export async function mount(root, params, sub) {
     <div class="det-bar">
       <div class="tabs" role="tablist">${tabs.map(([k, l]) => html`
         <a role="tab" href="#/alerts${k ? `/${k}` : ''}?since=${since}${!k && status ? `&status=${status}` : ''}" class="${k === tab ? 'on' : ''}" aria-selected="${k === tab}">${l}<span class="tab-count" data-tabcount="${k}"></span></a>`)}</div>
-      ${PERIOD_TABS.has(tab) ? html`<div class="seg" data-seg aria-label="기간">${RANGES.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>` : ''}
+      ${PERIOD_TABS.has(tab) ? html`<div class="seg" role="group" data-seg aria-label="기간">${RANGES.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>` : ''}
     </div>
     <div data-status></div>
     <div data-tab><div class="skeleton"></div></div>`;
@@ -71,8 +71,10 @@ export async function mount(root, params, sub) {
   // 정상이면 흐린 한 줄, 문제가 있을 때만 색을 띤 상자가 그 위에 뜬다
   const HEALTH = { ok: ['online', '알림 엔진 동작 중'], warn: ['stale', '확인 필요'], down: ['down', '알림 멈춤'] };
 
+  let allProblems = tab === '';   // 다른 탭에서는 첫 줄만 — 휴대폰에서 탭마다 화면 절반을 차지했다
   function renderStatus() {
     const el = root.querySelector('[data-status]');
+    el.onclick = (e) => { if (e.target.closest('[data-problems]')) { allProblems = true; renderStatus(); } };
     const health = config.health || { status: 'ok', problems: [] };
     const problems = [
       ...(config.config_error ? [{ level: 'bad', text: `설정 파일 오류: ${config.config_error}` }] : []),
@@ -88,7 +90,8 @@ export async function mount(root, params, sub) {
     keepFocus(el, () => {
       el.innerHTML = html`
       ${problems.length ? html`<div class="callout ${state === 'down' ? 'bad' : 'warn'} det-problems">${badge}
-        <ul class="status-problems">${problems.map((p) => html`<li class="${p.level === 'bad' ? 'bad' : 'warn'}">${p.text}</li>`)}</ul></div>` : ''}
+        <ul class="status-problems">${(allProblems ? problems : problems.slice(0, 1)).map((p) => html`<li class="${p.level === 'bad' ? 'bad' : 'warn'}">${p.text}</li>`)}</ul>
+        ${!allProblems && problems.length > 1 ? html`<button type="button" class="card-link" data-problems="all">외 ${problems.length - 1}건 보기</button>` : ''}</div>` : ''}
       <div class="det-status">
         ${problems.length ? '' : badge}
         <span>마지막 평가 ${config.last_run_at ? fmtRelative(config.last_run_at) : '대기 중'}${config.cycle_sec != null
@@ -114,9 +117,9 @@ export async function mount(root, params, sub) {
   function historyBar(counts, end = '') {
     const total = counts.open + counts.acked + counts.resolved;
     return html`<div class="det-tools">
-      <div class="seg" data-status aria-label="처리 상태">${STATUS_FILTERS.map(([v, l]) => html`
+      <div class="seg" role="group" data-status aria-label="처리 상태">${STATUS_FILTERS.map(([v, l]) => html`
         <button type="button" data-v="${v}" class="${v === status ? 'on' : ''}" aria-pressed="${v === status}">${l}<span class="seg-count num">${fmtNum(v ? counts[v] : total)}</span></button>`)}</div>
-      <div class="seg" data-view aria-label="보기">${[['list', '알림별'], ['groups', '규칙·대상별']].map(([v, l]) => html`
+      <div class="seg" role="group" data-view aria-label="보기">${[['list', '알림별'], ['groups', '규칙·대상별']].map(([v, l]) => html`
         <button type="button" data-v="${v}" class="${v === view ? 'on' : ''}" aria-pressed="${v === view}">${l}</button>`)}</div>
       ${ruleFilter ? html`<span class="chip on">규칙: ${ruleFilter}
         <button type="button" class="btn ghost sm x" data-rule-clear aria-label="규칙 조건 해제">${icon('close')}</button></span>` : ''}
@@ -349,7 +352,7 @@ export async function mount(root, params, sub) {
         </select></label>
         <label class="field"><span>대상 (비우면 모든 대상)</span><input class="input mono" data-key maxlength="500" placeholder="규칙의 묶음 기준 값. 예: WEB-01"></label>
       </div>
-      <div class="field" data-target-kind hidden><span>대상 종류 (처음 보는 값 규칙)</span><div class="seg">
+      <div class="field" data-target-kind hidden><span>대상 종류 (처음 보는 값 규칙)</span><div class="seg" role="group" aria-label="대상 종류">
         <button type="button" data-v="pc" class="on">PC 이름</button><button type="button" data-v="value">값 조합 (구분자 ·)</button></div></div>
       <div class="form-row">
         <label class="field"><span>시작</span><input class="input" type="datetime-local" data-start value="${toInput(start)}"></label>
@@ -579,7 +582,7 @@ export async function mount(root, params, sub) {
       <section class="card rule-main">
         <div class="det-tools">
           <input class="input" type="search" data-q value="${ui.q}" placeholder="이름·SID·태그·조건 검색" aria-label="규칙 검색">
-          <div class="seg" data-state aria-label="규칙 상태">${[['all', '전체'], ['on', '사용'], ['observe', '관찰'], ['off', '꺼짐']].map(([k, l]) => html`
+          <div class="seg" role="group" data-state aria-label="규칙 상태">${[['all', '전체'], ['on', '사용'], ['observe', '관찰'], ['off', '꺼짐']].map(([k, l]) => html`
             <button type="button" data-v="${k}" class="${ui.state === k ? 'on' : ''}" aria-pressed="${ui.state === k}">${l}</button>`)}</div>
           <span class="end det-acts"><span data-promote-box></span>
             ${admin ? html`<button type="button" class="btn ghost" data-yaml title="config/alerts.yaml 편집">YAML 편집</button>

@@ -1,7 +1,7 @@
 // 원본 JSON 을 접고 펴는 나무로 보기. 값을 누르면 onPick(path, value, 단추) — 상세 패널은 여기서 검색 메뉴를 연다.
 // onAct 를 주면 줄마다 + (포함)·− (제외) 단추가 붙는다: 마우스를 올리거나 키보드 초점이 오면 보인다.
 import { icon } from './icons.js';
-import { html } from './util.js';
+import { html, visible } from './util.js';
 
 const FOLD_ITEMS = 12;   // 이보다 긴 배열은 접어 둔다 (윈도의 StringInserts 는 EventData 와 같은 값을 이름 없이 되풀이한다)
 
@@ -9,7 +9,7 @@ const isBranch = (v) => typeof v === 'object' && v !== null && Object.keys(v).le
 
 function leaf(value, path, opt) {
   if (typeof value === 'object' && value !== null) return html`<span class="j-punct">${Array.isArray(value) ? '[]' : '{}'}</span>`;
-  const text = typeof value === 'string' ? JSON.stringify(value) : String(value);
+  const text = typeof value === 'string' ? visible(JSON.stringify(value)) : String(value);
   const cls = value === null ? 'j-null' : typeof value === 'string' ? 'j-str' : typeof value === 'number' ? 'j-num' : 'j-bool';
   // 누를 곳이 없는 보기(예: 웹훅 미리보기)에서는 단추로 만들지 않는다
   if (!opt.pick) return html`<span class="j-val ${cls}">${text}</span>`;
@@ -23,9 +23,9 @@ function leaf(value, path, opt) {
 function branch(value, path, opt) {
   return html`${Object.entries(value).map(([k, v]) => {
     const at = [...path, k];
-    if (!isBranch(v)) return html`<div class="j-line"><span class="j-key">${k}</span><span class="j-punct">: </span>${leaf(v, at, opt)}</div>`;
+    if (!isBranch(v)) return html`<div class="j-line"><span class="j-key">${visible(k)}</span><span class="j-punct">: </span>${leaf(v, at, opt)}</div>`;
     const n = Object.keys(v).length;
-    return html`<details class="j-node" ${Array.isArray(v) && n > FOLD_ITEMS ? '' : 'open'}><summary class="j-line">${icon('chevron')}<span class="j-key">${k}</span><span class="j-punct">${
+    return html`<details class="j-node" ${Array.isArray(v) && n > FOLD_ITEMS ? '' : 'open'}><summary class="j-line">${icon('chevron')}<span class="j-key">${visible(k)}</span><span class="j-punct">${
       Array.isArray(v) ? `[${n}]` : `{${n}}`}</span></summary><div class="j-nest">${branch(v, at, opt)}</div></details>`;
   })}`;
 }

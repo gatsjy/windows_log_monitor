@@ -82,7 +82,7 @@ export function deliveryChips(deliveries = []) {
   return html`${deliveries.map((d) => {
     const [mark, label, next] = deliveryState(d);
     const what = d.action === 'resolve' ? '해소 통지 ' : isEscalation(d) ? '다시 알림(에스컬레이션) ' : '';   // 해소 통지 (B-35 2단계)
-    return html`<span class="dlv ${d.status}" title="${d.notifier}: ${what}${label}${next}${d.last_error ? `: ${d.last_error}` : ''}">${icon(mark)}<span class="dlv-to">${d.notifier}${d.action === 'resolve' ? ' · 해소' : isEscalation(d) ? ' · 다시 알림' : ''}</span></span>`;
+    return html`<span class="dlv ${d.status}" title="${d.notifier}: ${what}${label}${next}${d.last_error ? `: ${d.last_error}` : ''}">${icon(mark)}<span class="dlv-to">${d.notifier}${d.action === 'resolve' ? ' · 해소' : isEscalation(d) ? ' · 다시 알림' : ''}</span><span class="sr-only"> ${label}</span></span>`;
   })}`;
 }
 
@@ -522,7 +522,7 @@ async function playbookSection(box, alert, noted) {
         <div class="pb-run"><span class="pb-n"><b class="mono">${fmtNum(s.count)}</b>건</span>${queryView(s.query)}
           <a href="${link(s)}" data-pb-link>검색에서 보기</a></div>
         ${s.top.length ? html`<div class="pb-top">${s.top.map((t) => html`<span class="tag mono">${t.value ?? '(없음)'} <b>${fmtNum(t.n)}</b></span>`)}</div>` : ''}
-        ${s.events.length ? html`<ul class="pb-events">${s.events.map((e) => html`<li data-pb-ev="${e.id}" title="로그 상세 보기">
+        ${s.events.length ? html`<ul class="pb-events">${s.events.map((e) => html`<li data-pb-ev="${e.id}" tabindex="0" title="로그 상세 보기">
           <time class="ts">${fmtTime(e.ts)}</time><span class="mono">${[e.host, e.username, e.src_ip].filter(Boolean).join(' · ')}</span><span class="pb-msg">${e.message}</span></li>`)}</ul>` : ''}`}
       <div class="pb-answer"><input class="input" data-pb-answer="${i}" maxlength="500" placeholder="조사 결과 (예: 내부 PC 1대, 백업 계정)" aria-label="조사 결과: ${s.question}">
         <button class="btn" type="button" data-pb-note="${i}">메모로 남기기</button></div>
@@ -587,11 +587,11 @@ function silenceForm(box, alert, done) {
   const pc = alert.terms_host || '';
   box.innerHTML = html`<div class="inline-form">
     <p class="ad-note">무음 중 발생한 알림은 이력에만 남고 보내지 않습니다. 무음이 끝난 뒤 새 로그가 들어오면 다시 알립니다.</p>
-    <div class="field"><span>범위</span><div class="seg" data-scope>
+    <div class="field"><span>범위</span><div class="seg" role="group" aria-label="범위" data-scope>
       ${pc ? html`<button type="button" data-v="pc" class="on">이 규칙 · PC <span class="mono">${pc}</span></button>` : ''}
       ${hasKey ? html`<button type="button" data-v="one" class="${pc ? '' : 'on'}">이 규칙 · <span class="mono">${alert.group_key}</span></button>` : ''}
       <button type="button" data-v="rule" class="${hasKey || pc ? '' : 'on'}">이 규칙 전체</button></div></div>
-    <div class="field"><span>기간 (지금부터)</span><div class="seg" data-dur>${SILENCE_DURATIONS.map(([sec, label], i) => html`
+    <div class="field"><span>기간 (지금부터)</span><div class="seg" role="group" aria-label="기간" data-dur>${SILENCE_DURATIONS.map(([sec, label], i) => html`
       <button type="button" data-v="${sec}" class="${i === 0 ? 'on' : ''}">${label}</button>`)}</div></div>
     <label class="field"><span>사유 <em>*</em></span><input class="input" data-reason maxlength="500" placeholder="예: 정기 패치 작업 (변경 요청 CR-1234)"></label>
     <div class="toolbar"><button class="btn primary" data-ok>무음 걸기</button><button class="btn ghost" data-cancel>취소</button></div>

@@ -21,6 +21,7 @@ const ERR = [{ key: 'error', label: '심각·오류', levels: [1, 2], color: 'va
 export const MAX_LANES = 7;   // 서버가 이름을 나눠 주는 수 (routers/query._MAX_SERIES). 넘으면 합계만
 
 const byName = new Intl.Collator('ko', { numeric: true }).compare;   // PC 탭(serverbar.js)과 같은 순서
+const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined);   // PC 이름은 보낸 쪽이 정한다 — 'constructor' 같은 이름이 내장 속성을 집지 않게
 const total = (values) => values.reduce((a, b) => a + b, 0);
 const add = (lists, n) => Array.from({ length: n }, (_, i) => lists.reduce((sum, v) => sum + (v?.[i] || 0), 0));
 
@@ -122,8 +123,8 @@ export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
     if (!split || !canSplit() || !lanesReady(data.lanes, now)) return [{ name: '', stack: stackOf(data.levels, n, now) }];
     const zero = Array(n).fill(0);
     return [...data.picked].sort(byName).map((h) => ({ name: h, stack: now === 'err'
-      ? ERR.map((s) => ({ ...s, values: data.lanes[s.key]?.[h] ?? zero }))
-      : [{ key: 'all', label: '전체', color: 'var(--data)', values: data.lanes.all?.[h] ?? zero }] }));
+      ? ERR.map((s) => ({ ...s, values: own(data.lanes[s.key], h) ?? zero }))
+      : [{ key: 'all', label: '전체', color: 'var(--data)', values: own(data.lanes.all, h) ?? zero }] }));
   }
 
   function draw() {

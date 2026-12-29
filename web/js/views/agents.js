@@ -198,7 +198,7 @@ async function mountList(root, params) {
     <div class="page-head">
       <div class="toolbar"><h1 class="page-title">수집 PC</h1><div class="count-line" data-summary></div></div>
       <div class="toolbar">
-        <div class="seg" data-seg aria-label="집계 기간">${[['24h', '24시간'], ['7d', '7일'], ['30d', '30일']].map(([v, l]) =>
+        <div class="seg" role="group" data-seg aria-label="집계 기간">${[['24h', '24시간'], ['7d', '7일'], ['30d', '30일']].map(([v, l]) =>
           html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>
         ${can('agents.deploy') ? html`<a class="btn primary" href="#/agents/install">${icon('download')}에이전트 zip 다운로드</a>` : ''}
       </div>
@@ -401,7 +401,7 @@ async function mountList(root, params) {
         <tbody>${items.map((a) => html`<tr class="clickable" data-host="${a.host}">
           ${admin ? html`<td class="pick" data-check-cell><input type="checkbox" data-check="${a.host}" data-key="check ${a.host}" aria-label="${a.host} 선택" ${selected.has(a.host) ? 'checked' : ''}></td>` : ''}
           <td class="nowrap pk-status">${statusBadge(a.status)}</td>
-          <td class="nowrap pk-name"><button type="button" class="cell-link" data-open data-key="${a.host}" title="이벤트 검색">${a.host}</button></td>
+          <td class="nowrap pk-name"><button type="button" class="cell-link" data-open data-key="${a.host}" title="${a.host} 이벤트 검색">${a.host}</button></td>
           <td class="nowrap mono ink-2">${a.last_ip || '–'}</td>
           <td class="nowrap pk-bare">${transportLabel(a.last_transport, transport?.tls)}</td>
           <td class="nowrap ink-2" title="${fmtTime(a.last_heartbeat_at)}">${a.last_heartbeat_at ? fmtRelative(a.last_heartbeat_at) : '–'}${a.clock_level === 'warn' || a.clock_level === 'bad'

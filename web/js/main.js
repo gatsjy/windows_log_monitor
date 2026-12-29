@@ -167,6 +167,13 @@ navToggle.addEventListener('click', () => setNavOpen(!document.body.classList.co
 // (채널·저장한 필터도 같다: 검색 화면에 머문 채 문장만 바뀐다)
 sidebar.addEventListener('click', (e) => { if (e.target.closest('a, .sb-item')) setNavOpen(false); });
 document.getElementById('nav-scrim').addEventListener('click', () => setNavOpen(false));
+// 단추가 없는 목록 줄(최근 로그·알림·앞뒤 로그): 초점을 두고 Enter 를 누르면 누른 것과 같다
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.defaultPrevented || !e.target.matches?.('tr[tabindex="0"], li[tabindex="0"]')) return;
+  e.preventDefault();
+  e.target.click();
+});
+
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (document.body.classList.contains('nav-open')) { setNavOpen(false); navToggle.focus(); }

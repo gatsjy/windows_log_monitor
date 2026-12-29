@@ -85,6 +85,21 @@ export function isolate(el) {
   return () => rest.forEach((x) => { x.inert = false; });
 }
 
+/** 저장·삭제한 뒤 목록을 다시 그려도 키보드 초점이 그 줄이나 누르던 단추에 남게. reload = 다시 그리는 함수 */
+export async function keepPlace(root, reload) {
+  const at = root.contains(document.activeElement) ? document.activeElement : null;
+  const holder = at?.closest('[data-edit], [data-id], [data-add]');
+  const attr = holder && ['data-edit', 'data-id', 'data-add'].find((n) => holder.hasAttribute(n));
+  const where = attr ? `[${attr}="${CSS.escape(holder.getAttribute(attr))}"]` : at?.name ? `[name="${CSS.escape(at.name)}"]` : at?.type === 'submit' ? '[type="submit"]' : '';
+  await reload();
+  if (!where || document.activeElement !== document.body) return;
+  const next = root.querySelector(where);
+  (next?.matches('tr') ? next.querySelector('.row-open') : next)?.focus({ preventScroll: true });
+}
+
+/** 글자의 방향을 뒤집는 보이지 않는 문자를 눈에 보이게 — 이 문자를 넣은 'report[U+202E]gnp.exe' 는 화면에 'reportexe.png' 로 보인다 */
+export const visible = (text) => String(text ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase()}]`);
+
 /** 옆으로 미는 줄(막대를 숨긴 것)을 마우스 휠로도 밀게 */
 export function wheelX(el) {
   el.addEventListener('wheel', (e) => {
@@ -173,7 +188,7 @@ export const store = {
 };
 
 export function errorBox(err) {
-  return html`<div class="error-box">${err?.message || String(err)}</div>`;
+  return html`<div class="error-box" role="alert">${err?.message || String(err)}</div>`;
 }
 
 export { alertModal, confirmModal, promptModal, toast } from './dialog.js';

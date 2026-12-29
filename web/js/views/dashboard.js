@@ -14,7 +14,8 @@ import { levelIcon } from '../levels.js';
 import { matchesQuery } from '../livefilter.js';
 import { setLive, setPage } from '../pagebar.js';
 import { WIDGETS } from '../widgets/index.js';
-import { TIME_RANGES, errorBox, fmtNum, html, navigate, replaceParams, store } from '../util.js';
+import { rateMeter } from '../eventtable.js';
+import { TIME_RANGES, errorBox, html, navigate, replaceParams, store } from '../util.js';
 
 const FLUSH_MS = 1000; // 실시간 이벤트를 모아서 화면에 반영하는 주기
 const RATE_MS = 5000;  // 헤더의 분당 속도를 다시 세는 주기 — 로그가 끊기면 0 으로 내려가게
@@ -39,6 +40,7 @@ export async function mount(root, params, sub) {
   let link = 'connecting';   // 실시간 연결: connecting | ok | error
   let vars = {};          // 대시보드 변수 값 (B-07 2단계) — 주소 var-<name> 또는 default
   let varErrors = [];
+  const rate = rateMeter();
   const arrivals = []; // [수신 시각 ms, 건수] — 분당 속도
 
   async function load() {
@@ -86,7 +88,7 @@ export async function mount(root, params, sub) {
     if (!liveOn) setLive({ ...base, kind: 'off', label: '실시간 꺼짐', hint: '새 로그가 위젯에 바로 반영되지 않습니다.' });
     else if (state === 'error') setLive({ ...base, kind: 'bad', label: '재연결 중' });
     else if (state === 'connecting') setLive({ ...base, kind: 'off', label: '연결 중' });
-    else setLive({ ...base, kind: 'on', label: '실시간', rate: `${fmtNum(ctx.ratePerMin())}건/분`, hint: '새 로그를 위젯에 바로 반영합니다.' });
+    else setLive({ ...base, kind: 'on', label: '실시간', rate: rate.text(), hint: '새 로그를 위젯에 바로 반영합니다.' });
   }
 
   function toggleLive() {
@@ -102,11 +104,13 @@ export async function mount(root, params, sub) {
     showLive('connecting');
     if (!liveOn) return;
     source = new EventSource('/api/live');
+    rate.start();
     source.onopen = () => showLive('ok');
     source.onerror = () => showLive('error');
     source.addEventListener('events', (e) => {
       const batch = JSON.parse(e.data);
       arrivals.push([Date.now(), batch.length]);
+      rate.add(batch.length);
       pending = pending.concat(batch);
       flushTimer ??= setTimeout(flush, FLUSH_MS);
     });

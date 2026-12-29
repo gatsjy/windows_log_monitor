@@ -41,7 +41,7 @@ export async function mount(root, params, sub) {
       <div class="toolbar"><h1 class="page-title">${ENTITY_LABELS[kind]} <span data-title>${value}</span></h1>
         <div class="count-line" data-agent>${kind === 'user' ? html`<span class="muted">HOSP\\kim, kim@hosp.local, KIM 은 같은 계정으로 처리합니다.</span>` : ''}</div></div>
       <div class="toolbar">
-        <div class="seg" data-period aria-label="기간">${PERIODS.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>
+        <div class="seg" role="group" data-period aria-label="기간">${PERIODS.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>
         <a class="btn" data-search href="#/events">${icon('search')}이벤트 검색에서 보기</a>
       </div>
     </div>
@@ -59,7 +59,7 @@ export async function mount(root, params, sub) {
         <section class="card" style="grid-column: span 4"><div class="card-head"><h2 class="card-title">${t}</h2><span class="card-unit">건수</span></div>
           <div class="card-body" data-top="${f}"><div class="skeleton"></div></div></section>`)}
     </div>
-    <section class="card"><div class="card-head"><h2 class="card-title">최근 로그 <span class="card-unit">${RECENT}건</span></h2></div>
+    <section class="card"><div class="card-head"><h2 class="card-title">최근 로그 <span class="card-unit" data-recent></span></h2></div>
       <div class="table-wrap"><table class="table ev-table"><thead>${EVENT_HEAD}</thead><tbody data-events>
         <tr class="ev-none"><td colspan="7"><div class="skeleton"></div></td></tr></tbody></table></div></section>`;
 
@@ -76,7 +76,9 @@ export async function mount(root, params, sub) {
     try {
       data = await api.get(`/api/entities/${kind}/${encodeURIComponent(value)}`, { since });
     } catch (err) {
-      if (!stale()) root.querySelector('[data-alerts]').innerHTML = errorBox(err);
+      if (stale()) return;
+      root.querySelector('[data-alerts]').innerHTML = errorBox(err);
+      root.querySelectorAll('.skeleton').forEach((x) => { x.outerHTML = '<div class="empty">–</div>'; });   // 나머지 칸이 계속 읽는 중으로 보이지 않게
       return;
     }
     if (stale()) return;
@@ -124,7 +126,8 @@ export async function mount(root, params, sub) {
       const page = await api.get('/api/events', { ...q, limit: RECENT });
       if (stale()) return;
       recent = page.items;
-      root.querySelector('[data-events]').innerHTML = page.items.length ? html`${page.items.map((ev, i) => eventRow(ev, i))}`
+      root.querySelector('[data-recent]').textContent = page.items.length ? `${fmtNum(page.items.length)}건` : '';
+      root.querySelector('[data-events]').innerHTML = page.items.length ? html`${page.items.map((ev, i) => eventRow(ev, i, { focusable: true }))}`
         : emptyRow('이 기간에 로그가 없습니다.');
     }, root.querySelector('[data-events]'));
   }

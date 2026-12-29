@@ -6,10 +6,10 @@ import { currentUser } from '../auth.js';
 import { closeDrawer, openDrawer } from '../drawer.js';
 import { exportCsv } from '../exportcsv.js';
 import { icon } from '../icons.js';
-import { approvalForm, approvalSteps, lockNote, records, redraw, tags, trackDrafts } from '../ledger.js';
+import { approvalForm, approvalSteps, confirmDrafts, lockNote, records, redraw, runOnce, tags, trackDrafts } from '../ledger.js';
 import { categoryLabel } from '../levels.js';
 import { setPage } from '../pagebar.js';
-import { confirmModal, errorBox, fmtNum, fmtRelative, fmtTime, html, promptModal, toast, ts } from '../util.js';
+import { confirmModal, errorBox, fmtNum, fmtRelative, fmtTime, html, keepPlace, promptModal, toast, ts } from '../util.js';
 
 /** 탭과 그 줄 오른쪽 끝의 단추 */
 const TABS = (on, action) => html`<div class="tabbar"><div class="tabs" role="tablist">
@@ -174,8 +174,9 @@ export async function mount(root, params, sub) {
           if (!form.is_active.disabled) changes.is_active = form.is_active.checked;
           await api.send('PATCH', `/api/users/${user.id}`, changes);
           closeDrawer();
+          toast(`'${user.username}' 계정을 수정했습니다.`, { type: 'success' });
         }
-        load();
+        keepPlace(root, load);
       } catch (err) {
         form.querySelector('[data-error]').innerHTML = errorBox(err);
       }
@@ -296,7 +297,8 @@ async function mountGroups(root) {
       try {
         await api.send(isNew ? 'POST' : 'PUT', isNew ? '/api/user-groups' : `/api/user-groups/${group.id}`, payload);
         closeDrawer();
-        load();
+        toast(`'${payload.name}' 그룹을 저장했습니다.`, { type: 'success' });
+        keepPlace(root, load);
       } catch (err) {
         body.querySelector('[data-msg]').innerHTML = errorBox(err);
       }
@@ -314,7 +316,7 @@ async function mountGroups(root) {
         await api.send('DELETE', `/api/user-groups/${group.id}`);
         closeDrawer();
         toast('사용자 그룹을 삭제했습니다.', { type: 'success' });
-        load();
+        keepPlace(root, load);
       } catch (err) {
         body.querySelector('[data-msg]').innerHTML = errorBox(err);
       }
@@ -464,21 +466,17 @@ async function mountReviews(root) {
         exportCsv(`/api/access-reviews/${id}/csv`, {}, { what: '권한 검토 결과', format: '' }));
     }
 
-    const run = async (fn) => {
-      try { await fn(); } catch (err) { toast(err.message, { type: 'error' }); }
-    };
+    const run = (fn) => runOnce(body, fn);
+    const decide = (kind, what, note) => run(async () => { if (await confirmDrafts(body, what)) await post(id, { kind, note: body.querySelector(note).value }); });
     body.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => run(async () => {
       const userId = Number(b.dataset.save);
       const decision = body.querySelector(`[data-decision="${userId}"]`).value;
       if (!decision) { toast('유지·회수·조정 중 하나를 선택하세요.', { type: 'error' }); return; }
       await post(id, { kind: 'decision', user_id: userId, decision, note: body.querySelector(`[data-note="${userId}"]`).value });
     })));
-    body.querySelector('[data-sign]')?.addEventListener('click', () => run(() =>
-      post(id, { kind: 'sign', note: body.querySelector('[data-sign-note]').value })));
-    body.querySelector('[data-approve]')?.addEventListener('click', () => run(() =>
-      post(id, { kind: 'approve', note: body.querySelector('[data-approve-note]').value })));
-    body.querySelector('[data-reject]')?.addEventListener('click', () => run(() =>
-      post(id, { kind: 'reject', note: body.querySelector('[data-approve-note]').value })));
+    body.querySelector('[data-sign]')?.addEventListener('click', () => decide('sign', '서명', '[data-sign-note]'));
+    body.querySelector('[data-approve]')?.addEventListener('click', () => decide('approve', '승인', '[data-approve-note]'));
+    body.querySelector('[data-reject]')?.addEventListener('click', () => decide('reject', '반려', '[data-approve-note]'));
     body.querySelectorAll('[data-disable]').forEach((b) => b.addEventListener('click', () => run(async () => {
       const ok = await confirmModal({ title: '계정 비활성화', message: `${b.dataset.name} 계정을 비활성화하시겠습니까?\n접속 중인 세션이 종료되고 로그인할 수 없습니다.`, danger: true, confirmText: '비활성화' });
       if (!ok) return;

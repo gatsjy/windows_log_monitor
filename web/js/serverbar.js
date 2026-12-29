@@ -27,7 +27,7 @@ export function serverBar(el) {
     tabs = tabNames(now, tabs, errors);
   }
 
-  const errorsOf = (h) => counts?.[h] ?? (counts && complete ? 0 : null);
+  const errorsOf = (h) => (counts && Object.hasOwn(counts, h) ? counts[h] : null) ?? (counts && complete ? 0 : null);
   function render() {
     if (el.querySelector('[aria-expanded="true"]')) return;   // 고르기 창이 열린 동안은 그 창의 기준 단추를 갈아 끼우지 않는다
     const { picked: now, excluded } = hostScope();
