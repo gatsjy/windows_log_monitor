@@ -50,6 +50,7 @@ body.ws-open .view > * { max-width: none; }
 .srv-tab .status { gap: 0; }
 .srv-tab .num { font-size: var(--fs-cap); }
 .srv-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.srv-more { padding: 0 4px; border-radius: var(--radius-sm); background: var(--fill); color: var(--ink-2); font-size: var(--fs-cap); line-height: 16px; }
 .srv-err, .host-err { font-weight: 500; color: var(--bad-ink); }
 .srv-bar > .btn { flex: none; }
 .pop-err { margin: 0; padding: 8px 10px 0; font-size: var(--fs-sm); color: var(--bad-ink); }
@@ -298,8 +299,9 @@ button.ins-val:is(:hover, [aria-expanded="true"]) { background: var(--fill-2); }
 
 /* ------------------------------------------------------------- 띠가 좁을 때 (상세가 붙음·창이 좁음): 줄 수는 그대로 두고 글자를 줄인다.
    상세를 열 때 도구 줄이 두 줄이 되면 목록이 통째로 내려가 누른 줄이 커서 밑에서 달아난다 */
+@container fb (max-width: 1300px) { .kbd-hint { display: none; } }   /* 자주 찾는 이벤트 ID 가 먼저다 */
 @container fb (max-width: 1160px) {
-  .kbd-hint, .fb-levels .chip-n { display: none; }
+  .fb-levels .chip-n { display: none; }
   .fb-range-all { display: none; }
   .fb-range-one { display: inline-flex; }
 }
@@ -307,6 +309,7 @@ button.ins-val:is(:hover, [aria-expanded="true"]) { background: var(--fill-2); }
   .fb-levels .fb-lv, .srv-bar .lbl, .fb-tools .lbl, .fb-bar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* 이름은 title·읽기 프로그램에 */
   .fb-levels .chip { width: 26px; justify-content: center; padding: 0; gap: 0; }
   .fb-tools .btn:has(> .lbl), .fb-bar .btn:has(> .lbl), .srv-bar .btn:has(> .lbl) { width: 28px; padding: 0; gap: 0; }
+  .srv-bar .btn:has(> .srv-more:not([hidden])) { width: auto; padding: 0 4px; gap: 4px; }
   .fb-bar, .fb-scope { gap: 8px; }
   .fb-selects .select { width: 96px; }
   .lh-stats { grid-template-columns: repeat(2, minmax(92px, auto)); }
@@ -348,6 +351,7 @@ button.ins-val:is(:hover, [aria-expanded="true"]) { background: var(--fill-2); }
   .ev-table tr.sel { background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--sev, var(--select)); }
   .ev-table tr.ev-none { display: block; }
   .ev-table tr.clickable td, .ws .ev-table tr.clickable td:is(:first-child, :last-child) { height: auto; min-width: 0; padding: 0; border: 0; background: transparent; box-shadow: none; line-height: 20px; }
+  .ws .ev-table tbody tr.clickable:hover td { background: transparent; }   /* 카드에서는 줄이 색을 맡는다 — 칸마다 깔면 얼룩진다 */
   .ev-table td:nth-child(1) { grid-area: lvl; }
   .ev-table td:nth-child(2) { grid-area: time; text-align: right; }
   .ev-table td:nth-child(3) { grid-area: host; font-weight: 600; max-width: none; }

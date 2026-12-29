@@ -73,6 +73,7 @@ export async function mount(root, params) {
   const byId = new Map();
   let cursor = null;
   let token = 0;
+  let kept = null;       // 다시 불러오기 전에 골랐던 로그 (rowNavigator 의 열쇠)
 
   root.innerHTML = html`<div class="ws">
     <h1 class="ws-title">이벤트 검색</h1>
@@ -318,6 +319,7 @@ export async function mount(root, params) {
     const my = ++token;
     loadedAt = new Date();
     loadingMore = false;
+    kept = nav.selected ?? kept;
     nav.clear();
     rowsEl.innerHTML = '';
     scrollEl.scrollTop = 0;
@@ -350,6 +352,8 @@ export async function mount(root, params) {
       Object.keys(full).forEach((k) => delete full[k]);
       if (tab === 'fields') renderFields();
       rowsEl.innerHTML = items.length ? html`${items.map((ev) => rowHtml(ev))}` : emptyRow('조건에 맞는 로그가 없습니다.', cols.length);
+      nav.restore(kept);
+      kept = null;
       renderFoot();
       listReady = true;
       schedule();

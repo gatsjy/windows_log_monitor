@@ -125,6 +125,8 @@ export function rowNavigator(rowsEl, { lookup, more }) {
   return {
     get selected() { return selected; },
     clear() { mark(null); },
+    /** 목록을 다시 불러온 뒤: 옆에 상세가 열려 있으면 그 로그의 줄을 다시 고른다 — 아니면 이전·다음이 첫 줄로 간다 */
+    restore(key) { const tr = key != null && inspecting() ? rowOf(key) : null; if (tr) mark(tr); },
     destroy() { clearTimeout(timer); rowsEl.removeEventListener('click', onClick); document.removeEventListener('keydown', onKey); },
   };
 }

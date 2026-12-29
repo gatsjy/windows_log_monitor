@@ -12,7 +12,15 @@ const put = (el, text) => { if (el.textContent !== text) el.textContent = text; 
 export function setPage({ group, title, count }) {
   if (group !== undefined) put($('crumb-group'), group);
   if (title !== undefined) { put($('crumb-title'), title); $('crumb-title').title = title; document.title = title ? `${title} | Log Monitor` : 'Log Monitor'; }
-  if (count !== undefined) put($('crumb-count'), count ?? '');
+  if (count !== undefined) { put($('crumb-count'), count ?? ''); readCount(count); }
+}
+
+/** 헤더의 글은 화면 읽기에서 뺐다(본문의 숨은 h1 과 겹친다) — 건수는 그 h1 에 함께 적는다 */
+function readCount(count) {
+  const h1 = document.querySelector('#view h1');
+  if (!h1) return;
+  const n = h1.querySelector('.h1-count') ?? h1.appendChild(Object.assign(document.createElement('span'), { className: 'h1-count' }));
+  put(n, count ? ` ${count}` : '');
 }
 
 // 단추를 갈아 끼우지 않고 속성만 바꾼다 — 몇 초마다 다시 그리면 누르던 단추가 사라진다

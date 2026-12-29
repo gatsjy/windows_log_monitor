@@ -78,6 +78,23 @@ export function lockScroll() {
   };
 }
 
+/** 창이 열린 동안 나머지 화면을 누르거나 Tab 으로 갈 수 없게 한다 (토스트·로그인 화면은 그대로). 돌려주는 함수로 푼다 */
+export function isolate(el) {
+  const rest = [...document.body.children].filter((x) => x !== el && !x.inert && !x.matches('script, #auth-root, #tooltip, .toast-container'));
+  rest.forEach((x) => { x.inert = true; });
+  return () => rest.forEach((x) => { x.inert = false; });
+}
+
+/** 옆으로 미는 줄(막대를 숨긴 것)을 마우스 휠로도 밀게 */
+export function wheelX(el) {
+  el.addEventListener('wheel', (e) => {
+    if (!e.deltaY || e.deltaX || e.ctrlKey) return;
+    const before = el.scrollLeft;
+    el.scrollLeft += e.deltaY;
+    if (el.scrollLeft !== before) e.preventDefault();
+  }, { passive: false });
+}
+
 export function fmtRelative(value) {
   if (!value) return '–';
   const s = (Date.now() - new Date(value).getTime()) / 1000;

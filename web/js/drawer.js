@@ -11,12 +11,13 @@ import { closePopover, openPopover } from './popover.js';
 import { accountKey, addTerm, aliasPath, formatTerm, parseTerms } from './querylang.js';
 import { runTest } from './ruletest.js';
 import { searchContext as currentSearch } from './searchctx.js';
-import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, lockScroll, navigate, toast, ts } from './util.js';
+import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, isolate, lockScroll, navigate, toast, ts } from './util.js';
 
 // 이벤트 검색·실시간 화면이 열려 있으면 상세 패널의 값에서 지금 검색을 '좁히기'(조건 추가)·'제외'(-조건)할 수 있다 (B-01, searchctx.js)
 export { setSearchContext } from './searchctx.js';
 
 let current = null;
+let opener = null;   // 덮는 패널을 연 단추 — 닫으면 초점을 돌려준다
 
 const INT_KEYS = new Set(['event_id', 'level']);
 
@@ -30,6 +31,7 @@ function termOf(filter) {
   try {
     const parsed = parseTerms(formatTerm(term));
     const p = parsed[0];
+    if (/[\r\n]/.test(String(value))) return null;   // 한 줄 입력 칸을 거치며 줄바꿈이 띄어쓰기로 바뀐다 — 다른 조건이 된다
     const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
     return parsed.length === 1 && p.key === term.key && same(p.path, term.path) && same(p.values, term.values) ? term : null;
   } catch {
@@ -39,12 +41,17 @@ function termOf(filter) {
 
 const isWide = () => window.matchMedia('(min-width: 1240px)').matches;   // 패널이 목록 옆에 붙는 폭 (app.css .drawer.dock)
 
-/** 값 옆의 + (포함)·− (제외). 검색 화면이면 지금 문장에 더하고, 아니면 그 조건으로 검색을 연다. 문장으로 쓸 수 없는 값은 − 가 없다 */
+/** 이 값으로 할 수 있는 것. 문장으로 쓸 수 없는 값(빈 값·아주 긴 값·줄바꿈)은 검색 화면에서 더하거나 뺄 수 없다 — 단추를 두면 지금 검색을 통째로 갈아 치운다(검토에서 재현) */
+const canAct = (kind, filter) => Boolean(termOf(filter)) || (kind === 'narrow' && !currentSearch() && canSearch(filter));
+/** 이 값 하나로 검색을 열 수 있나 (빈 값은 조건이 되지 않고, 줄바꿈은 문장에 남지 않는다) */
+const canSearch = (filter) => { const v = String(Object.values(filter)[0]); return v !== '' && !/[\r\n]/.test(v); };
+
+/** 값 옆의 + (포함)·− (제외). 검색 화면이면 지금 문장에 더하고, 아니면 그 조건으로 검색을 연다 */
 function plusMinus(filter, label) {
   const inSearch = Boolean(currentSearch());
   const enc = JSON.stringify(filter);
-  return html`<button type="button" class="btn ghost icon" data-act="narrow" data-filter="${enc}" aria-label="${label} 포함" title="${inSearch ? '포함' : '이 값으로 검색'}">${icon('plus')}</button>${
-    termOf(filter) ? html`<button type="button" class="btn ghost icon" data-act="exclude" data-filter="${enc}" aria-label="${label} 제외" title="${inSearch ? '제외' : '제외하고 검색'}">${icon('minus')}</button>` : ''}`;
+  return html`${canAct('narrow', filter) ? html`<button type="button" class="btn ghost icon" data-act="narrow" data-filter="${enc}" aria-label="${label} 포함" title="${inSearch ? '포함' : '이 값으로 검색'}">${icon('plus')}</button>` : ''}${
+    canAct('exclude', filter) ? html`<button type="button" class="btn ghost icon" data-act="exclude" data-filter="${enc}" aria-label="${label} 제외" title="${inSearch ? '제외' : '제외하고 검색'}">${icon('minus')}</button>` : ''}`;
 }
 
 function act(kind, filter) {
@@ -74,7 +81,7 @@ function pickMenu(anchor, filter, text) {
   const inSearch = Boolean(currentSearch());
   const term = termOf(filter);
   const pop = openPopover(anchor, html`<div class="pop-menu ins-menu"><code>${text}</code>
-    <button type="button" class="pop-item" data-m="only">${inSearch ? '이 값만 검색' : '이 값으로 검색'}</button>
+    ${canSearch(filter) ? html`<button type="button" class="pop-item" data-m="only">${inSearch ? '이 값만 검색' : '이 값으로 검색'}</button>` : ''}
     ${inSearch && term ? html`<button type="button" class="pop-item" data-m="narrow">검색 문장에 추가</button>` : ''}
     ${term ? html`<button type="button" class="pop-item" data-m="exclude">${inSearch ? '검색 문장에서 제외' : '제외하고 검색'}</button>` : ''}
     <button type="button" class="pop-item" data-m="copy">값 복사</button></div>`, { label: '값으로 검색', width: 236 });
@@ -99,12 +106,14 @@ export function closeDrawer() {
  * @returns {HTMLElement} 본문 요소
  */
 export function openDrawer({ title, subtitle = '', actions = '', dock = false }) {
+  if (!document.activeElement?.closest('#drawer-root')) opener = document.activeElement;
+  const from = opener;
   const still = dock && Boolean(document.querySelector('.drawer.dock'));   // 다음 로그로 넘어갈 때마다 미끄러져 들어오지 않게
   closeDrawer();
   const root = document.getElementById('drawer-root');
   root.innerHTML = html`
     ${dock ? '' : html`<div class="drawer-overlay"></div>`}
-    <aside class="drawer${dock ? ' dock' : ''}${still ? ' still' : ''}" role="${dock ? 'complementary' : 'dialog'}" aria-label="${title}" ${dock ? '' : html`aria-modal="true"`}>
+    <aside class="drawer${dock ? ' dock' : ''}${still ? ' still' : ''}" role="${dock ? 'complementary' : 'dialog'}" aria-label="${title}" ${dock ? '' : html`aria-modal="true" tabindex="-1"`}>
       <div class="drawer-head">
         <div class="drawer-title"><h2>${title}</h2>${subtitle ? html`<div class="page-sub">${subtitle}</div>` : ''}</div>
         <div class="toolbar">${actions}<button class="btn ghost sm icon" type="button" data-close aria-label="닫기" title="닫기 (Esc)">${icon('close', 18)}</button></div>
@@ -113,12 +122,15 @@ export function openDrawer({ title, subtitle = '', actions = '', dock = false })
     </aside>`;
   document.body.classList.toggle('docked', dock);
   const unlock = dock ? null : lockScroll();   // 뒤 화면의 막대와 패널의 막대가 나란히 두 줄 보였다
+  const release = dock ? null : isolate(root);   // 덮는 패널이 열린 동안 Tab 이 뒤 화면의 단추로 가지 않게
   // 안의 입력 칸이 Esc 를 이미 썼으면(자동완성 닫기·되돌리기) 패널은 닫지 않는다
   const onKey = (ev) => { if (ev.key === 'Escape' && !ev.defaultPrevented) closeDrawer(); };
   document.addEventListener('keydown', onKey);
   root.querySelector('.drawer-overlay')?.addEventListener('click', closeDrawer);
   root.querySelector('[data-close]').addEventListener('click', closeDrawer);
-  current = () => { document.removeEventListener('keydown', onKey); document.body.classList.remove('docked'); unlock?.(); root.innerHTML = ''; };
+  current = () => { document.removeEventListener('keydown', onKey); document.body.classList.remove('docked'); unlock?.(); release?.(); root.innerHTML = '';
+    if (!dock && from?.isConnected && document.activeElement === document.body) from.focus({ preventScroll: true }); };
+  if (!dock) root.querySelector('.drawer').focus({ preventScroll: true });   // 옆에 붙는 패널은 초점을 옮기지 않는다 — 목록에서 ↑↓ 로 넘긴다
   return root.querySelector('.drawer-body');
 }
 
@@ -393,7 +405,7 @@ export async function openEvent(evOrId, { nav = null } = {}) {
   const rawFilter = (path, value) => ({ [`f.${aliasPath(path)}`]: value });
   jsonView(body.querySelector('[data-json]'), ev.raw, (path, value, anchor) => pickMenu(anchor, rawFilter(path, value), `${aliasPath(path)} = ${value}`), {
     onAct: (kind, path, value) => act(kind, rawFilter(path, value)),
-    canExclude: (path, value) => Boolean(termOf(rawFilter(path, value))),
+    canAct: (kind, path, value) => canAct(kind, rawFilter(path, value)),
   });
   body.querySelector('[data-msg-more]')?.addEventListener('click', (e) => {
     body.querySelector('.message-box').classList.remove('folded');

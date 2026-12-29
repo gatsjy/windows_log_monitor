@@ -16,8 +16,8 @@ function leaf(value, path, opt) {
   const raw = typeof value === 'string' ? value : JSON.stringify(value);
   const at = path.join('.');
   return html`<button type="button" class="j-val ${cls}" data-path="${at}" data-value="${raw}" title="이 값으로 검색">${text}</button>${
-    opt.act ? html`<span class="j-act"><button type="button" class="btn ghost icon" data-j-act="narrow" aria-label="${at} 포함" title="포함">${icon('plus')}</button>${
-      opt.canExclude(at, raw) ? html`<button type="button" class="btn ghost icon" data-j-act="exclude" aria-label="${at} 제외" title="제외">${icon('minus')}</button>` : ''}</span>` : ''}`;
+    opt.act ? html`<span class="j-act">${opt.canAct('narrow', at, raw) ? html`<button type="button" class="btn ghost icon" data-j-act="narrow" aria-label="${at} 포함" title="포함">${icon('plus')}</button>` : ''}${
+      opt.canAct('exclude', at, raw) ? html`<button type="button" class="btn ghost icon" data-j-act="exclude" aria-label="${at} 제외" title="제외">${icon('minus')}</button>` : ''}</span>` : ''}`;
 }
 
 function branch(value, path, opt) {
@@ -34,10 +34,10 @@ function branch(value, path, opt) {
  * @param {HTMLElement} el
  * @param {any} value
  * @param {(path: string, value: string, anchor: HTMLElement) => void} [onPick]
- * @param {{onAct?: (kind: 'narrow'|'exclude', path: string, value: string) => void, canExclude?: (path: string, value: string) => boolean}} [opt]
+ * @param {{onAct?: (kind: 'narrow'|'exclude', path: string, value: string) => void, canAct?: (kind: string, path: string, value: string) => boolean}} [opt]
  */
-export function jsonView(el, value, onPick, { onAct = null, canExclude = () => true } = {}) {
-  const opt = { pick: Boolean(onPick), act: Boolean(onAct), canExclude };
+export function jsonView(el, value, onPick, { onAct = null, canAct = () => true } = {}) {
+  const opt = { pick: Boolean(onPick), act: Boolean(onAct), canAct };
   el.classList.add('json');
   el.innerHTML = html`${isBranch(value) ? branch(value, [], opt) : html`<div class="j-line">${leaf(value, [], opt)}</div>`}`;
   if (!onPick) return;

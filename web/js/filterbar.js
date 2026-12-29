@@ -12,7 +12,7 @@ import { sinceDate } from './livefilter.js';
 import { KEY_LABELS, queryBox } from './querybox.js';
 import { foldParams, parseTerms, setKey, setLevels, toggleId } from './querylang.js';
 import { openSavedSearches } from './savedsearch.js';
-import { TIME_RANGES, fmtCompact, fmtTime, html, qs, toast } from './util.js';
+import { TIME_RANGES, fmtCompact, fmtTime, html, qs, toast, wheelX } from './util.js';
 
 const KNOWN_KEYS = ['since', 'until', 'host', 'source', 'category', 'channel', 'provider', 'user', 'account', 'ip', 'level', 'event_id', 'q', 'query'];
 const SENTENCE = '__sentence__';
@@ -94,6 +94,7 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
   if (slots.chart) el.querySelector('.fb-scope').after(slots.chart);
   if (slots.lead) el.querySelector('.fb-bar').prepend(slots.lead);
   if (slots.tail) el.querySelector('.fb-bar').append(slots.tail);
+  wheelX(part('ids'));
 
   // 고르기 목록은 뒤에 온다 — 그동안에도 문장을 치고 칩을 누를 수 있게 기다리지 않는다
   const lists = { category: [], channel: [] };
@@ -222,7 +223,18 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
   }
 
   let lastControls = '';
-  function renderControls() {
+  // 다시 그려도 키보드로 있던 칩·단추·고르기 칸에 초점을 남긴다
+  const KEEP = ['since', 'custom', 'level', 'eventId', 'sel'];
+  function keepFocus(draw) {
+    const at = el.contains(document.activeElement) ? document.activeElement : null;
+    const key = at && KEEP.find((k) => k in at.dataset);
+    draw();
+    if (!key || at.isConnected) return;
+    const attr = key === 'eventId' ? 'event-id' : key;
+    el.querySelector(`[data-${attr}="${CSS.escape(at.dataset[key])}"]`)?.focus({ preventScroll: true });
+  }
+  function renderControls() { keepFocus(drawControls); }
+  function drawControls() {
     renderRange();
     let terms = null;
     try { terms = parseTerms(box.value); } catch { /* 문장이 틀리면 컨트롤을 잠근다 */ }

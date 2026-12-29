@@ -568,6 +568,8 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
 /* 표를 카드로 (<700px) */
 @media (max-width: 699px) {
   .crumb-group, .tb-live .lbl, .tb-rate { display: none; }
+  .crumb { flex-wrap: wrap; height: 20px; overflow: hidden; line-height: 20px; }   /* 자리가 모자라면 건수가 다음 줄로 밀려 통째로 숨는다 — 이름이나 숫자가 중간에 잘리지 않게 */
+  .crumb-count { line-height: 20px; }
   .tb-live, .tb-live.plain { gap: 4px; padding: 0 6px; border-color: transparent; }   /* 점과 단추만 남으므로 칸을 두르지 않는다 */
   /* 일반 표: 한 행 = 한 묶음. 항목명(작게) 위·값 아래로 2열 배치, 긴 값은 한 줄 전체 (responsive.js 가 data-label·wide 를 단다) */
   .table.stack thead { display: none; }
