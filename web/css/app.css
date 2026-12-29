@@ -67,11 +67,12 @@
   --good: #10b981;
   --warning: #f59e0b;
   --serious: #ef4444;
-  --critical: #ef4444;
+  --critical: #ef4444;       /* 심각·오류를 합친 수, 끊김·실패. 수준 하나는 --lvl-N */
 
-  /* 로그 수준: 점·막대 색 / 배지 글자 / 배지 바탕 */
-  --lvl-1: #c73540;  --lvl-1-ink: #ffffff;  --lvl-1-bg: #b4232c;
-  --lvl-2: #ef4444;  --lvl-2-ink: #f98080;  --lvl-2-bg: rgba(239, 68, 68, 0.12);
+  /* 로그 수준: 점·막대 색 / 배지 글자 / 배지 바탕.
+     막대에서 맞붙는 심각·오류·경고는 색각 이상에서도 갈리게 계산해 고른 값이다 (design.test.mjs 가 잰다) */
+  --lvl-1: #cc2222;  --lvl-1-ink: #ffffff;  --lvl-1-bg: #b4232c;
+  --lvl-2: #f96a6a;  --lvl-2-ink: #f98080;  --lvl-2-bg: rgba(239, 68, 68, 0.12);
   --lvl-3: #f59e0b;  --lvl-3-ink: #f5a524;  --lvl-3-bg: rgba(245, 158, 11, 0.12);
   --lvl-4: #5e6ad2;  --lvl-4-ink: #9aa2f0;  --lvl-4-bg: rgba(94, 106, 210, 0.12);
   --lvl-5: #4d515b;  --lvl-5-ink: #8a8f98;  --lvl-5-bg: rgba(255, 255, 255, 0.05);
@@ -390,7 +391,7 @@ button.kpi:hover, .group-card:hover, .card:has(> .card-body > .stat.clickable:ho
 .lh-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; min-height: 26px; margin-bottom: 4px; font-size: var(--fs-12); }
 .lh-title { margin: 0; font-size: var(--fs-13); font-weight: 600; }
 .lh-keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-right: auto; color: var(--muted); }
-.lh-keys .sw.error { background: var(--lvl-2); }
+.lh-keys .sw.error { background: var(--critical); }
 .lh-keys .sw.warn { background: var(--lvl-3); }
 .lh-warn { color: var(--bad-ink); }
 .lh-empty { display: grid; place-items: center; font-size: var(--fs-12); }

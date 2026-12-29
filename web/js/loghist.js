@@ -13,7 +13,7 @@ const LANE = 20;       // PC 별 한 줄
 const TOP = 4;         // 가장 큰 값의 눈금이 잘리지 않게
 const AXIS = 18;
 const NOT_PICKED = '선택한 시간대 없음';   // 화면 읽기가 칸 번호만 읽지 않게
-const ERR = [{ key: 'error', label: '심각·오류', levels: [1, 2], color: 'var(--lvl-2)' }, { key: 'warn', label: '경고', levels: [3], color: 'var(--lvl-3)' }];
+const ERR = [{ key: 'error', label: '심각·오류', levels: [1, 2], color: 'var(--critical)' }, { key: 'warn', label: '경고', levels: [3], color: 'var(--lvl-3)' }];
 export const MAX_LANES = 7;   // 서버가 이름을 나눠 주는 수 (routers/query._MAX_SERIES). 넘으면 합계만
 
 const byName = new Intl.Collator('ko', { numeric: true }).compare;   // PC 탭(serverbar.js)과 같은 순서
