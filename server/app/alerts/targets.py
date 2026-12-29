@@ -45,7 +45,7 @@ class TargetError(Exception):
 def _check_name(name: str) -> str:
     name = (name or "").strip()
     if not name or len(name) > 64 or "," in name:
-        raise TargetError("이름은 1~64자, 쉼표 없이")
+        raise TargetError("이름은 1~64자로 입력하세요. 쉼표는 사용할 수 없습니다")
     return name
 
 
@@ -117,14 +117,13 @@ async def save_smtp(value: dict[str, Any], password: str | None, actor: str, ip:
         "sender": str(value.get("sender", "")).strip(),
     }
     if not clean["sender"].isprintable():   # 줄바꿈이 섞이면 '보내는 사람' 머리글을 만들지 못해 모든 메일이 실패한다
-        raise TargetError("보내는 사람에 줄바꿈 같은 제어 문자를 넣을 수 없습니다")
+        raise TargetError("보내는 사람에 줄바꿈 등 제어 문자를 사용할 수 없습니다")
     row = await db.fetch_one("SELECT value, secret_enc FROM app_settings WHERE key = 'smtp'")
     try:
         # 호스트를 비우면 .env 로 돌아가고 계정을 비우면 로그인하지 않아 비밀번호가 나가지 않는다 — 다시 넣을 때 '바뀜'으로 걸린다
         if (row and password == "" and clean["host"] and clean["user"] and secrets.decrypt(row["secret_enc"]).get("password")
                 and _smtp_moved(row["value"], clean)):
-            raise TargetError("메일 서버의 주소·포트·계정이 바뀌었거나 보안 연결을 껐습니다 — 저장된 비밀번호를 새로 정한 곳에 그대로"
-                              " 보내지 않습니다. '비밀번호'를 다시 입력하세요", 422)
+            raise TargetError("메일 서버의 주소·포트·계정 또는 보안 연결 설정이 변경되었습니다. '비밀번호'를 다시 입력하세요", 422)
         secret = secrets.merge(row["secret_enc"] if row else None, {"password": password})
     except secrets.SecretError as exc:
         raise TargetError(str(exc)) from exc
@@ -229,7 +228,7 @@ async def save_group(group_id: int | None, data: dict[str, Any], used_by_rules: 
                      actor: str, ip: str | None) -> int:
     name = _check_name(data.get("name", ""))
     if await _name_taken(name, group_id=group_id):
-        raise TargetError(f"'{name}' 은(는) 이미 그룹 또는 외부 연동 이름으로 쓰고 있습니다")
+        raise TargetError(f"'{name}' 은(는) 이미 사용 중인 수신 그룹 또는 외부 연동 이름입니다")
     description = (data.get("description") or "").strip()[:200]
     min_severity = _min_severity(data.get("min_severity"))
     if group_id:
@@ -237,8 +236,8 @@ async def save_group(group_id: int | None, data: dict[str, Any], used_by_rules: 
         if old is None:
             raise TargetError("그룹이 없습니다", 404)
         if old["name"] != name and used_by_rules.get(old["name"]):
-            raise TargetError(f"{_in_use(used_by_rules[old['name']])} 에서 '{old['name']}' 을(를) 쓰고 있어 이름을 바꿀 수 없습니다."
-                              " 그 설정을 먼저 고치세요")
+            raise TargetError(f"{_in_use(used_by_rules[old['name']])} 에서 사용 중이라 '{old['name']}' 의 이름을 변경할 수 없습니다."
+                              " 해당 설정을 먼저 변경하세요")
         await db.fetch_one(
             "UPDATE contact_groups SET name = %s, description = %s, min_severity = %s WHERE id = %s RETURNING id",
             (name, description, min_severity, group_id))
@@ -263,7 +262,7 @@ async def delete_group(group_id: int, used_by_rules: dict[str, list[str]], actor
     if row is None:
         raise TargetError("그룹이 없습니다", 404)
     if used_by_rules.get(row["name"]):
-        raise TargetError(f"{_in_use(used_by_rules[row['name']])} 에서 사용 중이라 지울 수 없습니다")
+        raise TargetError(f"{_in_use(used_by_rules[row['name']])} 에서 사용 중이라 삭제할 수 없습니다")
     await db.fetch_one("DELETE FROM contact_groups WHERE id = %s RETURNING id", (group_id,))
     await db.audit(actor, "settings.group.delete", row["name"], {"id": group_id}, actor_ip=ip)
 
@@ -300,12 +299,12 @@ def _clean_channel_config(kind: str, config: dict[str, Any]) -> dict[str, Any]:
     if kind == "webhook":
         fmt = config.get("format", "json")
         if fmt not in FORMATS:
-            raise TargetError(f"보내는 형식은 {', '.join(FORMATS)} 중 하나")
+            raise TargetError(f"보내는 형식은 {', '.join(FORMATS)} 중 하나여야 합니다")
         return {"format": fmt,
                 "timeout_sec": min(max(float(config.get("timeout_sec") or 10), 1), 60)}
     mode = config.get("mode", "service")
     if mode not in oracle.MODES:
-        raise TargetError(f"접속 방식은 {', '.join(oracle.MODES)} 중 하나")
+        raise TargetError(f"접속 방식은 {', '.join(oracle.MODES)} 중 하나여야 합니다")
     sql = (config.get("sql") or "").strip() or ORACLE_DEFAULT_SQL.format(table=ORACLE_DEFAULT_TABLE)
     return {
         "mode": mode, "user": str(config.get("user", "")).strip(), "tns_alias": str(config.get("tns_alias", "")).strip(),
@@ -340,14 +339,12 @@ def _check_secret_stays(kind: str, old: dict, config: dict[str, Any], updates: d
         url = updates.get("url")
         if (url and stored.get("url") and stored.get("headers") and "headers" not in updates
                 and _origin(url) != _origin(stored["url"])):
-            raise TargetError("웹훅 주소의 서버가 바뀌었습니다 — 저장된 추가 헤더(인증 토큰 등)를 새 서버로 보내지 않습니다."
-                              " '추가 헤더'를 다시 입력하세요 (필요 없으면 - 한 글자)", 422)
+            raise TargetError("웹훅 주소의 서버가 변경되었습니다. '추가 헤더'를 다시 입력하세요 (삭제하려면 '-' 입력)", 422)
     elif stored.get("password") and "password" not in updates and _oracle_destination(old["config"]) != _oracle_destination(config):
         raise TargetError(ORACLE_MOVED, 422)
 
 
-ORACLE_MOVED = ("Oracle 접속 정보(접속 방식·주소·계정)가 저장된 것과 다릅니다 — 저장된 비밀번호를 새 접속처로 보내지 않습니다."
-                " '비밀번호'를 다시 입력하세요")
+ORACLE_MOVED = "Oracle 접속 방식·주소·계정이 저장된 값과 다릅니다. '비밀번호'를 다시 입력하세요"
 
 
 async def save_channel(channel_id: int | None, data: dict[str, Any], secret_updates: dict[str, Any],
@@ -358,12 +355,12 @@ async def save_channel(channel_id: int | None, data: dict[str, Any], secret_upda
     if old:
         kind = old["type"]
     if kind not in CHANNEL_TYPES:
-        raise TargetError(f"종류는 {', '.join(CHANNEL_TYPES)} 중 하나")
+        raise TargetError(f"종류는 {', '.join(CHANNEL_TYPES)} 중 하나여야 합니다")
     if await _name_taken(name, channel_id=channel_id):
-        raise TargetError(f"'{name}' 은(는) 이미 그룹 또는 외부 연동 이름으로 쓰고 있습니다")
+        raise TargetError(f"'{name}' 은(는) 이미 사용 중인 수신 그룹 또는 외부 연동 이름입니다")
     if old and old["name"] != name and used_by_rules.get(old["name"]):
-        raise TargetError(f"{_in_use(used_by_rules[old['name']])} 에서 '{old['name']}' 을(를) 쓰고 있어 이름을 바꿀 수 없습니다."
-                          " 그 설정을 먼저 고치세요")
+        raise TargetError(f"{_in_use(used_by_rules[old['name']])} 에서 사용 중이라 '{old['name']}' 의 이름을 변경할 수 없습니다."
+                          " 해당 설정을 먼저 변경하세요")
     config = _clean_channel_config(kind, data.get("config") or {})
     try:
         secret = secrets.merge(old["secret_enc"] if old else None, secret_updates)
@@ -403,7 +400,7 @@ async def save_channel(channel_id: int | None, data: dict[str, Any], secret_upda
 async def delete_channel(channel_id: int, used_by_rules: dict[str, list[str]], actor: str, ip: str | None) -> None:
     row = await get_channel(channel_id)
     if used_by_rules.get(row["name"]):
-        raise TargetError(f"{_in_use(used_by_rules[row['name']])} 에서 사용 중이라 지울 수 없습니다")
+        raise TargetError(f"{_in_use(used_by_rules[row['name']])} 에서 사용 중이라 삭제할 수 없습니다")
     await db.fetch_one("DELETE FROM channels WHERE id = %s RETURNING id", (channel_id,))
     await db.audit(actor, "settings.channel.delete", row["name"], {"id": channel_id, "type": row["type"]}, actor_ip=ip)
 
@@ -445,7 +442,7 @@ def build_channel(row: dict) -> Notifier:
                                config.get("timeout_sec", 10))
     conn = oracle_conn(config, row.get("secret_enc"))
     if not conn.password:   # 받는 곳 문제로 알린다 — 보낼 때마다 알림 하나씩 실패로 세지 않게
-        raise NotifierError("저장된 비밀번호가 없습니다 — 비밀번호를 입력하세요")
+        raise NotifierError("저장된 비밀번호가 없습니다. 비밀번호를 입력하세요")
     return OracleNotifier(row["name"], conn, config.get("sql") or "", config.get("heartbeat_sql") or "")
 
 

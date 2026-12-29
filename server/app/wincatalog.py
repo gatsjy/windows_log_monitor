@@ -87,7 +87,7 @@ def summarize(provider: str | None, event_id: Any, raw: Any) -> str | None:
     overrides = spec.get("codes") or {}
     text = _PLACE.sub(lambda m: _render(data, m.group(1), overrides) or "–", spec["summary"])
     text = text.replace(" (–)", "")
-    text = text.removesuffix(" — –")
+    text = text.removesuffix(": –")
     return text[:SUMMARY_MAX]
 
 

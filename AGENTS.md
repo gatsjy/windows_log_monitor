@@ -81,7 +81,17 @@ server/app/
 server/migrations/   번호순 SQL
 server/tests/        pytest (단위 + 통합 test_api_* 등 — 통합은 <DB>_test 를 만들어 씀)
 web/js/
-  main.js            해시 라우터 (#/화면/하위?파라미터)
+  main.js            해시 라우터 (#/화면/하위?파라미터), 첫 화면 = events
+  sidebar.js         사이드바의 PC 고르기·Windows 로그 채널(확인 안 한 오류 수)·저장한 필터 — 고르면 검색 문장을 고친다
+  hostpicker.js      PC 여러 대 고르기 창과 PC 목록·상태 공용 (사이드바·PC 탭) — 고른 것은 문장의 host:A,B (ADR-080)
+  serverbar.js       검색·실시간 화면 위의 PC 탭 (여덟 대까지, 더 고르면 고른 만큼. 탭마다 심각·오류 수)
+  loghist.js         검색 칸 아래 시간대별 오류·경고 막대 (누르기·끌기·키보드로 구간 고르기, PC별 줄 일곱까지)
+  searchctx.js       지금 화면의 검색 문장을 사이드바와 잇는 다리 (검색·실시간 화면이 등록, 다른 화면이면 이벤트 검색을 연다)
+  popover.js         단추 아래에 뜨는 작은 창 (한 번에 하나)
+  eventtable.js · drawer.js  로그 표(배지·칸) · 상세 패널(메시지 | 원본 JSON·XML | 앞뒤 로그)
+  livemerge.js       검색 화면의 실시간: 새로 받은 쪽을 보이는 목록에 합치기 (import·DOM 없음 — node 로 시험)
+  eventxml.js        Windows 레코드 → 이벤트 뷰어 XML 모양 (import·DOM 없음 — node 로 시험)
+  icons.js           ★ 화면의 선 아이콘 전부 (인라인 SVG, `icon('이름', 16|18)`)
   views/             화면: dashboard, live, events, alerts, agents, fields, entity(개체 페이지), reports(점검 보고서), compliance(심사 대응), readiness(운영 준비도, 관리자) — 이 넷은 메뉴 없음, 링크로(메일·설정·준비도), users·audit·settings(관리자)
   auth.js            로그인·비밀번호 변경 화면, 현재 사용자 (main.js 가 init)
   widgets/           ★ 대시보드 위젯: stat, timeseries, top, events, hosts, text, alerts (live() = 실시간 갱신)
@@ -108,7 +118,7 @@ agent/windows|linux/ 에이전트 설정 + 설치 스크립트
 collector/           syslog 수신기 설정
 tools/simulate.py    가짜 PC 로그 생성기 (표준 라이브러리만)
 tools/bench/         검색 성능 벤치마크 (별도 DB, docs/PERFORMANCE.md)
-deploy/airgap/       폐쇄망 배포: make-bundle.sh(인터넷 PC) · preflight.sh(설치 전 점검, 읽기만) · install.sh(서버 설치·업그레이드) · pgdata.sh(--pgdata: DB 데이터를 다른 디스크에, ADR-070) · docker-offline.sh(--install-docker: 묶음의 Docker 정적 바이너리 설치, ADR-071) — docs/AIRGAP.md
+deploy/airgap/       폐쇄망 배포: make-bundle.sh(인터넷 PC) · preflight.sh(설치 전 점검, 읽기만) · install.sh(서버 설치·업그레이드) · pgdata.sh(--pgdata: DB 데이터를 다른 디스크에, ADR-070) · move-pgdata.sh(이미 설치한 서버의 DB 옮기기) · docker-offline.sh(--install-docker: 묶음의 Docker 정적 바이너리 설치, ADR-071) — docs/AIRGAP.md
 deploy/backup/       backup.sh — compose 의 backup 서비스(postgres 이미지): 매일 백업·주간 복구 시험·복원 (ADR-031)
 deploy/db/           harden.sh — DB 역할 나누기(앱 = 일반 역할)·비밀번호 없는 접속 막기. install.sh 가 설치·업그레이드 때마다 db 컨테이너 안에서 (ADR-075)
 ```
@@ -124,6 +134,7 @@ docker compose run --rm backup selftest     # 백업·복구 시험·복원 스�
 node --test 'server/tests/js/*.test.mjs'    # 검색 문장 화면 쪽 시험 + node·python3 교차 퍼징 (npm 없음, 개발 PC 에서)
 python3 tools/ci/render_agent_configs.py out  # 에이전트 설정 틀을 채워 보기 (CI 가 fluent-bit --dry-run 에 씀)
 bash tools/ci/test_airgap_pgdata.sh          # 서버 설치 install.sh --pgdata 판단 (docker 흉내 — 실제 설치는 Docker-in-Docker 리허설)
+sudo bash tools/ci/test_airgap_move.sh       # DB 옮기기 move-pgdata.sh: 실패·끊김·전원 차단마다 예전 위치로 돌아오거나 이어서 하는지 (docker 흉내, root)
 bash tools/ci/test_airgap_docker.sh          # 서버 설치 --install-docker·preflight.sh 판단과 install.sh 를 끝까지(기동 순서·권한 나누기 실패·수신기·비밀값·config 링크), make-bundle.sh 가 넣는 파일 (임시 루트·docker 흉내 — 실제 설치·재부팅은 systemd 컨테이너 리허설, AIRGAP.md §13)
 PYTHON_IMAGE=log-monitor-api:dev bash tools/ci/test_collector.sh   # syslog 수신기를 실제로 띄워: 빈 줄·연결 여럿·서버 장애 중 재시작에도 보낸 줄이 한 번씩
 sh tools/ci/test_db_harden.sh                # DB 권한 나누기(deploy/db/harden.sh) — postgres 컨테이너 하나로
@@ -244,6 +255,11 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
   - 내장 브라우저는 자체 서명 인증서를 열지 않는다 → TLS 화면은 같은 설정의 평문 리스너(개발 전용 `docker compose run -p 127.0.0.1:8090:8090 … uvicorn`)로 확인했다(AIRGAP.md §13).
 - 알림 규칙을 화면에서 저장하면 그 규칙 블록만 다시 쓴다(`ruleedit.py`). 블록 안의 주석은 그 규칙을 화면에서 저장하면 사라진다(켜기/끄기만은 보존).
 - **화면 HTML 은 `html` 템플릿으로만 만든다 (ADR-077).** 대시보드 JSON 의 값(색·높이 등)은 형식을 믿지 않는다 — 검사 전에 저장된 파일이 남아 있다. `raw()` 를 새로 쓰면 `server/tests/js/html_sinks.test.mjs` 의 목록에 이유와 함께 더한다. CSP 때문에 인라인 `<script>`·`on*=` 속성은 실행되지 않는다(테마는 `web/js/theme-init.js`). 데이터에서 온 색은 style 글이 아니라 `el.style.backgroundColor` 로.
+  - **외부 자원 0 (ADR-079):** 글꼴은 `/assets/fonts/`(`web/assets/fonts/`)만, 아이콘은 `icons.js` 의 `icon('이름')`(선 1.5px, 메뉴·표 16 = 기본, 툴바 18 — 다른 크기·CSS 로 크기 바꾸기는 `icons.test.mjs` 가 막는다. `index.html` 의 메뉴 아이콘은 `icon()` 출력과 글자까지 같게). ✕·✓·⚠ 같은 글자를 아이콘으로 쓰지 않는다 — `server/tests/js/offline.test.mjs` 가 막는다. `icon()` 은 `html` 안에서만(문자열·`textContent` 에 넣으면 태그가 글자로 보인다), 모듈 맨 위의 상수로 만들지 않는다(`util → dialog → icons → util` 이 돌아가며 불러 아직 비어 있다).
+  - 검색 화면의 실시간은 SSE 를 신호로만 쓰고 행은 `GET /api/events?follow=<초>` 로 받는다(SSE 이벤트에는 DB 번호가 없다). 합치기는 `livemerge.js`(DOM 없음, node 로 시험), 언제부터 놓쳤는지는 `events.js` 의 `behind` 하나로 — 새로 연결을 끊는 길을 만들면 `behind` 를 채운다. 사이드바에서 고르는 새 항목도 상태를 따로 두지 말고 `searchctx.editSearch` 로 문장을 고친다.
+  - 여러 PC 는 `querylang.setKey(문장, 'host', [이름…])`·`includedValues`(null = 서로 모순인 조건)로 읽고 쓴다. `/api/stats/timeseries?group=` 은 이름을 일곱까지만 준다(`routers/query._MAX_SERIES`) — PC별 줄(`loghist.MAX_LANES`)을 늘리려면 둘을 함께. PC 조건을 통째로(제외까지) 뺄 때는 `dropKey` — `setKey(…, '')` 는 제외를 남긴다.
+  - 밖에서 문장을 바꾸는 새 길은 화면의 `applySentence`·`searchctx.editSearch` 로만 — 입력 칸에 고치던 틀린 문장이 있으면(`broken`) 덮지 않고 알린다. 누르는 순간 입력 칸이 문장을 확정하므로, 문장이 바뀔 때 다시 그리는 곳은 바뀐 것만 갈아 끼운다(`sidebar.paint`) — 아니면 첫 클릭이 사라진다.
+  - **화면 문구 (ADR-080):** 안내는 한두 문장(`~합니다.`/`~하세요.`), 제목·단추는 명사형, 긴 줄표(—)·이유 설명·비유·내부 문서 번호(B-·ADR-)를 넣지 않는다. 한도·되돌릴 수 없음·권한·조치는 남긴다. 규칙 이름·내장 알림 이름·감사 행위 코드는 키라서 바꾸지 않는다. 서버가 돌려주는 문구도 같다.
   - 위젯 색 규칙은 두 곳이다: `routers/dashboards.py` 의 `COLOR_RE`(fullmatch)와 `web/js/dashform.js` 의 `COLOR_RE`. 바꾸면 케이스 표 `server/tests/dashboard_cases.json` 에 줄을 먼저 넣는다.
 - **요청 본문 상한 (`main.BodyLimit`, ADR-077):** FastAPI 는 본문을 인자로 받으면 로그인 확인 전에 읽고 해석한다. 기본 1MB·`/api/auth/*` 64KB. 더 큰 본문이 필요한 새 API 는 `LARGE_PATHS` 에 넣고, 본문을 인자가 아니라 `require_*` 뒤 처리기 안에서 `await request.body()` 로 읽는다(`test_large_paths_check_the_account_before_reading`). 수집 레코드 상한(`routers/ingest.MAX_RECORDS`·`MAX_CONTAINERS`)을 줄이려면 실제 Fluent Bit 묶음을 다시 잰다 — 에이전트는 4xx 를 받으면 그 청크를 버린다. 로그 글 안의 괄호·쉼표를 세면 안 된다(`ingest._too_dense` 가 문자열 밖만 센다 — 세면 PC 사용자가 글 몇 줄로 그 청크를 버리게 만든다).
   - DB 가 받지 못하는 값(`psycopg.DataError` — NUL·범위 밖 수)은 `main._bad_value` 가 400 으로 바꾼다(수집만 500 그대로). 입력 오류(422)는 `type·loc·msg` 만 돌려준다 — `input`·`ctx` 를 되살리지 않는다(비밀번호가 되돌아온다).
@@ -255,7 +271,11 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - **DB 역할·컨테이너 권한 (ADR-075):** 앱의 DB 역할은 슈퍼유저가 아니다 — 마이그레이션에 슈퍼유저가 필요한 문장(신뢰되지 않은 확장, `ALTER EXTENSION`, `ALTER SYSTEM`, 서버 파일 COPY, `session_replication_role`)을 넣지 않는다. 시험 DB 는 슈퍼유저라 pytest 로는 드러나지 않는다: `deploy/db/harden.sh` 나 마이그레이션의 권한을 바꾸면 `sh tools/ci/test_db_harden.sh`.
   - 운영 컨테이너는 루트가 읽기 전용이고 특권이 없다 — 새로 쓰는 경로는 `volumes`·`tmpfs` 에. 개발 override 는 api 의 읽기 전용을 풀어 두므로 개발에서만 되는 코드가 생길 수 있다(운영 compose 로도 띄워 본다). `compose run --user 0` 으로 남의 파일을 쓰려면 `--cap-add CHOWN --cap-add DAC_OVERRIDE`.
   - `collector/collector.yaml` 은 `--dry-run` 만 믿지 않는다(모르는 `net.*` 키를 통과시키고 실제로는 뜨지 않는다) — CI 가 실제로 띄운다.
-- UI 디자인 값은 `web/css/app.css` 의 토큰(`:root`)만 쓴다. 좁은 화면 기준: 1000px(상단 바), 700px(표→카드), 600px(휴대폰).
+- UI 디자인 값은 `web/css/app.css` 의 토큰(`:root` = 다크 기본, `[data-theme="light"]`)만 쓴다. 규격은 ADR-081:
+  글자 크기는 `--fs-*` 여섯 단계(JS 의 인라인 style 도 `font-size:var(--fs-12)`), 높이는 `--ctl`·`--ctl-sm`, 칩·탭·안쪽 상자는 선 대신 `--fill`. 표의 시각은 `util.js` 의 `ts()`, 뒤 화면 잠금은 `lockScroll()`(`body.style.overflow` 를 직접 바꾸지 않는다).
+  스크롤 막대에 `scrollbar-width: thin` 을 쓰면 Chrome 이 화살표 달린 윈도 막대로 되돌아간다.
+  막대 그래프의 자리·높이는 `charts.js` 의 `columnAt`·`stackColumn` 으로만(정수 픽셀, 0 이 아니면 1px 이상 — 소수로 그리면 번지고 적은 건수가 사라진다). 정상 상태는 흐리게, 이상만 또렷하게.
+  폭 기준: 1240px(상세 패널이 옆에 붙음), 1000px(사이드바 → 위 막대), 700px(표→카드), 600px(휴대폰).
 - 정규화기는 `None` 을 돌려 레코드를 저장하지 않을 수 있습니다(IIS `#Fields:` 머리줄). 그 외에는 버리지 않습니다.
 - **수집 견고성 (ADR-044):** 수집은 `normalize_safely`(정규화 예외 → 일반 로그 + `raw._ingest.error`, `_ingest` 는 서버 예약 키)와 `insert_batch`(값 오류 → 한 트랜잭션·저장점으로 반씩 나눠 문제 레코드만 `ingest_quarantine`, 격리한 이벤트를 돌려줌, 시도 상한 `ISOLATE_BUDGET`)를 거친다. 새 '값 오류' 종류는 `repository._DATA_ERRORS` 에.
   - 알려진 값 오류는 격리까지 가지 않게 미리 막는다(`normalizers._scrub` 의 범위, 수집의 NaN·서로게이트). 새로 알게 된 것도 그쪽에 — 격리는 모르는 것을 위한 그물이다. 시험은 `_write` 에 DB 값 오류를 넣어 격리를 본다(`test_api_ingest_problems.poison`).
@@ -360,6 +380,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - `.env`·`.env.example` 에 `KEY=    # 설명` 처럼 빈 값 뒤 주석을 쓰지 않습니다. compose 가 설명문을 값으로 읽습니다(첫 관리자 비밀번호 사고 사례, docs/AIRGAP.md §13).
 - 컨테이너 이미지·의존성·포트·볼륨을 바꾸면 `deploy/airgap/` 스크립트와 docs/AIRGAP.md 도 확인합니다. 폐쇄망은 인터넷 없이 `--pull never` 로 기동합니다.
   - `docker-compose.yml` 의 `pgdata` 볼륨 정의(이름·driver·driver_opts)는 바꾸지 않는다 — compose 는 자기가 만든 볼륨의 설정 해시를 기억해, 정의가 달라지면 기존 설치를 올릴 때 'Recreate (data will be lost)?' 를 묻는다. DB 위치는 `install.sh --pgdata`(기동 전에 만든 bind 볼륨, `deploy/airgap/pgdata.sh`, ADR-070)로. compose 프로젝트 이름(`name: log-monitor`)도 바꾸면 볼륨 이름이 바뀌어 새 빈 DB 가 생긴다.
+  - `move-pgdata.sh` 는 나간 묶음의 설치 폴더에 있는 `pgdata.sh` 를 불러 쓴다(0.9.0 부터) — 그 함수들의 이름·뜻을 바꾸지 않는다. 순서(작업 폴더에서 견줌 → 이름 바꿈 → `.env` → 볼륨)를 바꾸면 전원이 나간 뒤 빈 DB 가 생길 수 있다 — `tools/ci/test_airgap_move.sh` 의 '서버가 꺼짐' 경우들과 systemd 컨테이너 리허설로 본다.
   - `deploy/airgap/install.sh` 의 자동 시험은 docker 흉내다(순서·문구·권한까지) — `--pgdata`(`tools/ci/test_airgap_pgdata.sh`)·`--install-docker`·`preflight.sh`(`tools/ci/test_airgap_docker.sh`)(`tools/ci/test_install_sh.sh` 는 에이전트 설치 스크립트). 고치면 Docker-in-Docker(`docker:27-dind` + bash, `--network none`, privileged)에 묶음을 풀어 실제로 설치해 본다. Docker 설치(`docker-offline.sh`)를 고치면 Docker 없는 systemd 컨테이너(Rocky 9 + systemd, `--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run`)에서 설치하고 재시작(재부팅 흉내) 뒤 다시 뜨는지까지(AIRGAP.md §13).
   - install.sh 의 순서를 지킨다: api·backup 멈춤 → config 링크 다시 확인 → 새 기본 설정 복사 → DB 만 기동 → `deploy/db/harden.sh` → 나머지 → api 정상 뒤 수신기. 설정 복사를 앞으로 옮기면 도는 api 가 심은 링크를 root 가 따라가고, 수신기를 api 와 함께 올리면 모아 둔 syslog 를 버린다.
   - 파일 하나를 마운트한 컨테이너(수신기의 collector.yaml, backup.sh)는 호스트 파일을 바꿔 끼워도 다시 시작할 때까지 옛 파일을 본다.

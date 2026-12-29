@@ -44,4 +44,4 @@ def test_bad_names_are_reported_not_stored():
 
 
 def test_empty_list():
-    assert parse("\n# 비어 있음\n") == ([], ["목록이 비어 있습니다"])
+    assert parse("\n# 비어 있음\n") == ([], ["목록이 비어 있습니다. 시스템 이름을 입력하세요."])

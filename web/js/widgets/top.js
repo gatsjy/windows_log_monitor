@@ -1,12 +1,13 @@
 // 상위 N 개 값 (가로 막대 목록). 막대를 누르면 그 값으로 이벤트 검색.
 //   field: "host"(기본) | "channel" | "provider" | "source" | "event_id" | "level" | "f.<원본경로>"
-//   limit: 개수 (기본 8), color: 막대 색 (기본 var(--s1))
+//   limit: 개수 (기본 8), color: 막대 색 (기본 var(--data))
 // 실시간: 새 이벤트의 값만큼 막대가 늘고 순위가 바로 바뀐다.
 import * as api from '../api.js';
 import { barList } from '../charts.js';
 import { eventDoc } from '../catalog.js';
 import { fieldValue } from '../livefilter.js';
 import { categoryLabel, levelBadge, levelColor, sourceLabel } from '../levels.js';
+import { html } from '../util.js';
 
 const COLUMNS = new Set(['host', 'channel', 'provider', 'source', 'event_id', 'level', 'category', 'user', 'account', 'ip']);
 // 서버(repository.TOP_SKIP_EMPTY)와 같이: 사용자·IP 는 값 없는 이벤트를 세지 않는다
@@ -20,9 +21,10 @@ function draw(body, cfg, ctx, st) {
     label: it.value == null ? '(없음)'
       : field === 'level' ? levelBadge(Number(it.value))
         : field === 'source' ? sourceLabel(it.value)
-          : field === 'category' ? categoryLabel(it.value) : it.value,
+          : field === 'category' ? categoryLabel(it.value)
+            : field === 'ip' || field === 'event_id' ? html`<span class="mono">${it.value}</span>` : it.value,
     sub: field === 'event_id' ? eventDoc(it.value, (cfg.query || {}).source || ((cfg.query || {}).category === 'iis' ? 'iis' : null)) : '',
-    color: field === 'level' ? levelColor(Number(it.value)) : cfg.color || 'var(--s1)',
+    color: field === 'level' ? levelColor(Number(it.value)) : cfg.color || 'var(--data)',
   }));
   barList(body, rows, (row) => {
     if (row.raw == null) return;
@@ -32,7 +34,7 @@ function draw(body, cfg, ctx, st) {
 }
 
 export default {
-  label: '상위 값 목록',
+  label: '상위 값',
   async render(body, cfg, ctx) {
     const field = cfg.field || 'host';
     const limit = cfg.limit || 8;

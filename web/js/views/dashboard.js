@@ -17,7 +17,8 @@ import { TIME_RANGES, errorBox, fmtNum, html, navigate, replaceParams, store } f
 const FLUSH_MS = 1000; // 실시간 이벤트를 모아서 화면에 반영하는 주기
 
 function iconFor(cfg) {
-  const level = cfg.icon_level ?? Math.min(...String(cfg.query?.level || '').split(',').filter(Boolean).map(Number));
+  // 범위의 시작 수준: '경고 이상'은 경고, '심각+오류'는 오류. 가장 센 것을 고르면 모두 심각으로 보인다
+  const level = cfg.icon_level ?? Math.max(...String(cfg.query?.level || '').split(',').filter(Boolean).map(Number));
   return Number.isFinite(level) && level <= 3 ? levelIcon(level) : '';
 }
 
@@ -68,10 +69,10 @@ export async function mount(root, params, sub) {
     const text = !liveOn ? '실시간 꺼짐'
       : state === 'error' ? '재연결 중…'
         : state === 'connecting' ? '연결 중…'
-          : `실시간 · ${fmtNum(ctx.ratePerMin())}건/분`;
+          : `실시간 ${fmtNum(ctx.ratePerMin())}건/분`;
     const dot = !liveOn || state === 'connecting' ? 'off' : state === 'error' ? 'bad' : '';
     el.innerHTML = html`<span class="pulse ${dot}"></span>${text}`;
-    el.title = liveOn ? '클릭하면 실시간 갱신을 멈춥니다' : '클릭하면 실시간 갱신을 켭니다';
+    el.title = liveOn ? '실시간 갱신 끄기' : '실시간 갱신 켜기';
   }
 
   function connectLive() {
@@ -127,18 +128,18 @@ export async function mount(root, params, sub) {
             ${TIME_RANGES.map(([v, label]) => html`<option value="${v}" ${v === since ? 'selected' : ''}>${label}</option>`)}
           </select>
           <button class="live-badge" data-live type="button"></button>
-          <button class="btn" data-refresh title="${refresh ? `${refresh}초마다 전체 동기화 (그 사이는 실시간 갱신)` : ''}">
-            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg>새로고침</button>
-          ${can('dashboards.edit') ? html`<button class="btn" data-edit><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>편집</button>` : ''}
+          <button class="btn" data-refresh title="${refresh ? `동기화 주기: ${refresh}초` : ''}">
+새로고침</button>
+          ${can('dashboards.edit') ? html`<button class="btn" data-edit>편집</button>` : ''}
         </div>
       </div>
-      ${(doc.variables || []).length ? html`<div class="toolbar dash-vars" style="margin:-6px 0 14px;flex-wrap:wrap;gap:8px">
+      ${(doc.variables || []).length ? html`<div class="toolbar dash-vars">
         ${doc.variables.map((v) => html`<label class="field-inline"><span class="muted">${v.label || v.name}</span>
           <input class="input" data-var="${v.name}" list="var-list-${v.name}" value="${vars[v.name] || ''}" placeholder="전체" style="width:170px"
             aria-label="${v.label || v.name}"><datalist id="var-list-${v.name}"></datalist></label>`)}
-        <span data-var-error class="tag-bad" style="font-size:12.5px"></span></div>` : ''}
+        <span data-var-error class="tag-bad" style="font-size:var(--fs-12)"></span></div>` : ''}
       <div class="grid">${(doc.widgets || []).map((w, i) => html`
-        <section class="card" style="grid-column: span ${Math.min(12, Math.max(1, w.w || 12))}">
+        <section class="card ${w.type === 'stat' ? 'stat-card' : ''}" style="grid-column: span ${Math.min(12, Math.max(1, w.w || 12))}">
           ${w.title ? html`<div class="card-head"><h2 class="card-title">${iconFor(w)}${w.title}</h2></div>` : ''}
           <div class="card-body ${WIDGETS[w.type]?.flush ? 'flush' : ''}" data-w="${i}"><div class="skeleton" style="height:${w.type === 'stat' ? 70 : 140}px"></div></div>
         </section>`)}
@@ -172,15 +173,11 @@ export async function mount(root, params, sub) {
       });
     });
     showVarErrors();
-    root.querySelector('[data-refresh]').addEventListener('click', async (e) => {
+    root.querySelector('[data-refresh]').addEventListener('click', (e) => {
       const btn = e.currentTarget;
-      const svg = btn.querySelector('svg');
-      svg?.classList.add('spin');
-      try {
-        await renderWidgets();
-      } finally {
-        setTimeout(() => svg?.classList.remove('spin'), 450);
-      }
+      btn.disabled = true;   // 눌린 것이 보이게 잠깐
+      renderWidgets();
+      setTimeout(() => { btn.disabled = false; }, 450);
     });
     root.querySelector('[data-edit]')?.addEventListener('click', openEditor);
     root.querySelector('[data-live]').addEventListener('click', () => {
@@ -205,7 +202,7 @@ export async function mount(root, params, sub) {
     if (body._syncing) { body._again = true; return; }
     const widget = WIDGETS[cfg.type];
     if (!widget) {
-      body.innerHTML = errorBox(new Error(`알 수 없는 위젯 type: ${cfg.type}`));
+      body.innerHTML = errorBox(new Error(`알 수 없는 위젯 종류입니다: ${cfg.type}`));
       return;
     }
     body._syncing = true;
@@ -230,7 +227,7 @@ export async function mount(root, params, sub) {
   function showVarErrors() {
     varErrors = applyVars({}, doc.variables, vars).errors;
     const el = root.querySelector('[data-var-error]');
-    if (el) el.textContent = varErrors.join(' · ');
+    if (el) el.textContent = varErrors.join(' ');
   }
 
   // 폼·JSON 편집 패널 (B-07 3단계) — 저장하면 지금 파일로 다시 그린다

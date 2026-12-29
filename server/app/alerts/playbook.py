@@ -67,7 +67,7 @@ def directory() -> Path:
 def _duration(raw: Any, default: str, where: str) -> timedelta:
     value = parse_duration(str(raw if raw is not None else default))
     if value is None or value > MAX_WINDOW:
-        raise PlaybookError(f"{where}: 기간은 15m·24h·7d 처럼 30일 이하")
+        raise PlaybookError(f"{where}: 기간은 30일 이하로 지정하세요 (예: 15m, 24h, 7d)")
     return value
 
 
@@ -114,7 +114,7 @@ def parse(sid: int, text: str) -> Playbook:
     if not isinstance(raw, dict) or not isinstance(raw.get("steps"), list) or not raw["steps"]:
         raise PlaybookError("steps 목록이 필요합니다")
     if len(raw["steps"]) > MAX_STEPS:
-        raise PlaybookError(f"질문은 {MAX_STEPS}개까지")
+        raise PlaybookError(f"질문은 최대 {MAX_STEPS}개입니다")
     steps = []
     for i, s in enumerate(raw["steps"]):
         where = f"steps[{i}]"
@@ -123,10 +123,9 @@ def parse(sid: int, text: str) -> Playbook:
         query = str(s["query"])
         unknown = set(re.findall(r"\{(\w+)\}", query)) - set(SLOTS)
         if unknown:
-            raise PlaybookError(f"{where}.query: 모르는 자리표시자 {sorted(unknown)} (쓸 수 있는 것: {', '.join(SLOTS)})")
+            raise PlaybookError(f"{where}.query: 알 수 없는 자리표시자 {sorted(unknown)} (사용 가능: {', '.join(SLOTS)})")
         if not _slots_are_values(query):
-            raise PlaybookError(f"{where}.query: 자리표시자는 '키:{{값}}' 의 값 자리에만 씁니다 (예: user:{{user}}) — "
-                                "맨 단어·따옴표 안에 두면 로그에서 온 값이 다른 조건이 될 수 있습니다")
+            raise PlaybookError(f"{where}.query: 자리표시자는 '키:{{값}}' 의 값에만 사용할 수 있습니다 (예: user:{{user}})")
         filled, _ = fill(query, SAMPLE_VALUES)
         try:
             parse_terms(filled or "")
@@ -134,7 +133,7 @@ def parse(sid: int, text: str) -> Playbook:
             raise PlaybookError(f"{where}.query: {exc}") from exc
         top = s.get("top")
         if top is not None and top not in TOP_FIELDS:
-            raise PlaybookError(f"{where}.top 은 {', '.join(TOP_FIELDS)} 중 하나")
+            raise PlaybookError(f"{where}.top 은 {', '.join(TOP_FIELDS)} 중 하나여야 합니다")
         steps.append(Step(question=str(s["question"]).strip(), why=str(s.get("why") or "").strip(), query=query,
                           window=_duration(s.get("window"), "24h", f"{where}.window"),
                           after=_duration(s.get("after"), "1h", f"{where}.after"), top=top))

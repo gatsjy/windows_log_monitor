@@ -43,7 +43,7 @@ def test_policy(password, ok):
 ])
 def test_common_passwords_are_refused(password):
     """길이·글자 종류 규칙을 지나는 흔한 비밀번호 — 계정마다 몇 번씩만 맞혀 보면 잠기지 않는다."""
-    assert "쉽게 맞힐 수 있는" in check_policy(password)
+    assert "추측하기 쉬운" in check_policy(password)
 
 
 @pytest.mark.parametrize("password", [

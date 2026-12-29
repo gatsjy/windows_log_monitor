@@ -4,12 +4,12 @@ import * as api from '../api.js';
 import { eventTable } from '../eventtable.js';
 
 function draw(body, st, fresh = 0) {
-  eventTable(body, st.items, { emptyText: '이 기간에 해당 이벤트가 없습니다' });
+  eventTable(body, st.items, { emptyText: '이 기간에 해당하는 이벤트가 없습니다.' });
   body.querySelectorAll('tbody tr').forEach((tr, i) => { if (i < fresh) tr.classList.add('flash'); });
 }
 
 export default {
-  label: '최근 이벤트 표',
+  label: '최근 로그 표',
   flush: true,
   async render(body, cfg, ctx) {
     const limit = cfg.limit || 10;

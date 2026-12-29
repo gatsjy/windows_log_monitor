@@ -12,13 +12,14 @@ from html import escape
 from typing import Any
 
 from .. import quality
-from ..alerts.message import RESOLUTION_LABELS, SEVERITY_COLORS, SEVERITY_LABELS, Notice, local
+from ..alerts.message import RESOLUTION_LABELS, SEVERITY_LABELS, Notice, local
 from ..config import settings
 from .builder import integrity_bad_count
 
-INK, MUTED, LINE, WASH = "#0b0b0b", "#52514e", "#e4e4e1", "#f5f5f3"
-BAD, WARN, GOOD = SEVERITY_COLORS["critical"], SEVERITY_COLORS["warning"], "#2f8f3a"
-EXPORT_LABELS = {"audit.export": "감사로그", "alerts.export": "알림 이력", "events.export": "로그·통계", "compliance.bundle": "심사 증적 묶음",
+# 화면(web/css/app.css)과 같은 원칙: 바탕은 무채색, 색은 문제가 있을 때만 (ADR-079). 메일·인쇄라 늘 밝은 바탕
+INK, MUTED, LINE = "#141414", "#5f5f5b", "#dededa"
+BAD, WARN, GOOD, PLAIN = "#a8101c", "#f2b01e", "#2f8f4e", "#8f8f89"
+EXPORT_LABELS = {"audit.export": "감사 로그", "alerts.export": "알림 이력", "events.export": "로그·통계", "compliance.bundle": "심사 증적 묶음",
                  "access_review.export": "권한 검토 결과", "inspection.export": "접속기록 점검 결과서"}
 LEVEL_LABELS = {"critical": "심각", "error": "오류", "warning": "경고", "info": "정보", "verbose": "상세"}
 STATUS_LABELS = {"open": "처리 안 됨", "acked": "확인함", "resolved": "해결됨"}
@@ -63,7 +64,7 @@ def _lag(sec: int) -> str:
 
 
 def _section(title: str, body: str) -> str:
-    return (f"<h2 style='font-size:15px;margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid {LINE}'>"
+    return (f"<h2 style='font-size:15px;margin:32px 0 8px;padding-top:8px;border-top:1px solid {INK}'>"
             f"{escape(title)}</h2>{body}")
 
 
@@ -85,19 +86,19 @@ CONFIG_SOURCES = {"ui": "화면", "file": "서버 파일 직접 수정", "startu
 def _config_changes(al: dict[str, Any]) -> str:
     """알림 설정 변경·넓은 무음 (ADR-043). 규칙 이름·사유는 사용자가 쓴 값이라 모두 이스케이프한다."""
     rows = [[_e(f"#{c['version']}"), _e(_t(c["at"])), _e(CONFIG_SOURCES.get(c["source"], c["source"])), _e(c["actor"]),
-             ("<b>약해짐</b> " if c["weakened"] else "") + "<br>".join(_e(t) for t in c["changes"])
+             ("<b>탐지 약화</b> " if c["weakened"] else "") + "<br>".join(_e(t) for t in c["changes"])
              + (_e(f" … 외 {c['n'] - len(c['changes']):,}건") if c["n"] > len(c["changes"]) else "")]
             for c in al["config_changes"]]
     more = al["config_changes_total"] - len(al["config_changes"])
     out = ("<div style='margin-top:12px'><b style='font-size:13px'>알림 설정 변경</b>"
-           + _table(["판본", "적용", "방법", "누가", "변경"], rows)
-           + (f"<p style='color:{MUTED};margin:4px 0'>그 전 {more:,}건은 감사로그에 있습니다</p>" if more > 0 else "")
+           + _table(["판본", "적용", "방법", "변경한 사람", "변경 내용"], rows)
+           + (f"<p style='color:{MUTED};margin:4px 0'>이전 {more:,}건은 감사 로그에서 확인하세요.</p>" if more > 0 else "")
            + "</div>")
     silences = [[_e(f"#{s['id']}"), _e(s["rule"] or "모든 규칙"), _e(s["group_key"] if s["group_key"] is not None else "모든 대상"),
                  _e(f"{_t(s['starts_at'])} ~ {_t(s['ends_at'])}"), _e(s["created_by"]), _e(s["reason"])]
                 for s in al["wide_silences"]]
-    return out + ("<div style='margin-top:12px'><b style='font-size:13px'>넓은 무음 (모든 규칙·대상이거나 24시간 넘음)</b>"
-                  + _table(["무음", "규칙", "대상", "기간", "건 사람", "사유"], silences) + "</div>")
+    return out + ("<div style='margin-top:12px'><b style='font-size:13px'>넓은 무음 (모든 규칙, 모든 대상 또는 24시간 초과)</b>"
+                  + _table(["무음", "규칙", "대상", "기간", "만든 사람", "사유"], silences) + "</div>")
 
 
 def _e(value: Any) -> str:
@@ -107,10 +108,10 @@ def _e(value: Any) -> str:
 def _stats(items: list[tuple[str, str, str]]) -> str:
     """(라벨, 값, 보조) 칸 여러 개. 좁은 화면(휴대폰 메일)에서는 다음 줄로 흐르게 inline-block 으로 둔다."""
     cells = "".join(
-        f"<div style='display:inline-block;vertical-align:top;min-width:96px;margin:0 6px 6px 0;padding:10px 12px;"
-        f"background:{WASH};border-radius:6px'>"
+        f"<div style='display:inline-block;vertical-align:top;min-width:96px;margin:0 20px 10px 0;padding:8px 0;"
+        f"border-top:1px solid {LINE}'>"
         f"<div style='font-size:12px;color:{MUTED};white-space:nowrap'>{escape(label)}</div>"
-        f"<div style='font-size:20px;font-weight:700'>{escape(value)}</div>"
+        f"<div style='font-size:22px;font-weight:600'>{escape(value)}</div>"
         f"<div style='font-size:11.5px;color:{MUTED}'>{escape(sub)}</div></div>" for label, value, sub in items)
     return f"<div>{cells}</div>"
 
@@ -128,7 +129,7 @@ def _trend(trend: dict[str, Any]) -> str:
         he = round(e / peak * 60)
         when = local(datetime.fromisoformat(buckets[i]))
         cols.append(f"<td title='{escape(when)} · {n:,}건 (오류 이상 {e:,})' style='vertical-align:bottom;padding:0 1px'>"
-                    f"<div style='height:{max(h - he, 0)}px;background:{SEVERITY_COLORS['info']}'></div>"
+                    f"<div style='height:{max(h - he, 0)}px;background:{PLAIN}'></div>"
                     f"<div style='height:{he}px;background:{BAD}'></div></td>")
         show = (i % 6 == 0) if hourly else True
         label = (when[11:13] + "시") if hourly else when[5:10]
@@ -137,7 +138,7 @@ def _trend(trend: dict[str, Any]) -> str:
                       f"overflow:visible'>{label if show else ''}</td>")
     return (f"<table style='border-collapse:collapse;width:100%;table-layout:fixed;margin:10px 0 4px'>"
             f"<tr style='height:64px'>{''.join(cols)}</tr><tr>{''.join(labels)}</tr></table>"
-            f"<div style='font-size:11.5px;color:{MUTED}'><span style='color:{SEVERITY_COLORS['info']}'>■</span> 전체 "
+            f"<div style='font-size:11.5px;color:{MUTED}'><span style='color:{PLAIN}'>■</span> 전체 "
             f"<span style='color:{BAD}'>■</span> 그중 오류 이상</div>")
 
 
@@ -154,17 +155,17 @@ def html(payload: dict[str, Any], report_id: int | None = None, review: dict[str
     out.append(f"<div style='font-size:12px;color:{MUTED}'>Log Monitor · 정기 점검 보고서{f' #{report_id}' if report_id else ''}</div>"
                f"<h1 style='font-size:20px;margin:4px 0 2px'>{escape(p['title'])}</h1>"
                f"<div style='font-size:12.5px;color:{MUTED}'>기간 {_e(_t(p['period']['start']))} ~ {_e(_t(p['period']['end']))}"
-               f" ({_e(p['period']['tz'])}) · 만든 시각 {_e(_t(p['generated_at']))}</div>")
+               f" ({_e(p['period']['tz'])}) · 생성 {_e(_t(p['generated_at']))}</div>")
 
     # 점검 필요
     if p["attention"]:
-        items = "".join(f"<li style='margin:3px 0'><span style='color:{BAD if a['level'] == 'bad' else WARN}'>●</span> "
+        items = "".join(f"<li style='margin:3px 0'><span style='color:{BAD if a['level'] == 'bad' else WARN}'>■</span> "
                         f"{escape(a['text'])}</li>" for a in p["attention"])
-        out.append(f"<div style='margin:16px 0 0;padding:12px 14px;border-left:4px solid {BAD if s['bad'] else WARN};"
-                   f"background:{WASH}'><b>{escape(s['headline'])}</b><ul style='margin:6px 0 0;padding-left:18px'>{items}</ul></div>")
+        out.append(f"<div style='margin:16px 0 0;padding:2px 0 2px 14px;border-left:3px solid {BAD if s['bad'] else WARN}'>"
+                   f"<b>{escape(s['headline'])}</b><ul style='margin:6px 0 0;padding:0;list-style:none'>{items}</ul></div>")
     else:
-        out.append(f"<div style='margin:16px 0 0;padding:12px 14px;border-left:4px solid {GOOD};background:{WASH}'>"
-                   f"<b>특이 사항 없음</b> — 아래 항목에서 확인이 필요한 것을 찾지 못했습니다.</div>")
+        out.append(f"<div style='margin:16px 0 0;padding:2px 0 2px 14px;border-left:3px solid {GOOD}'>"
+                   f"<b>특이 사항 없음</b></div>")
 
     # 로그 현황
     lv = ev["by_level"]
@@ -172,21 +173,21 @@ def html(payload: dict[str, Any], report_id: int | None = None, review: dict[str
                    ("심각", _n(lv.get("critical", 0)), ""), ("오류", _n(lv.get("error", 0)), ""),
                    ("경고", _n(lv.get("warning", 0)), ""), ("정보", _n(lv.get("info", 0)), "")])
     body += _trend(ev["trend"])
-    body += "<div style='display:block;margin-top:12px'><b style='font-size:13px'>오류(오류 이상)가 많은 PC</b>" + _table(
+    body += "<div style='display:block;margin-top:12px'><b style='font-size:13px'>오류 이상 로그 상위 PC</b>" + _table(
         ["PC", "건수"], [[_e(r["value"]), _e(r["n"])] for r in ev["top_error_hosts"]], right=(1,)) + "</div>"
     body += "<div style='margin-top:12px'><b style='font-size:13px'>분류별</b>" + _table(
         ["분류", "건수"], [[_e(r["value"] or "(없음)"), _e(r["n"])] for r in ev["by_category"]], right=(1,)) + "</div>"
     out.append(_section("로그 현황", body))
 
     # 보안 이벤트
-    rows = [[(f"<span style='color:{BAD if i['attention'] == 'bad' else WARN}'>●</span> " if i["attention"] else "")
+    rows = [[(f"<span style='color:{BAD if i['attention'] == 'bad' else WARN}'>■</span> " if i["attention"] else "")
              + _e(i["label"]), _e(", ".join(str(x) for x in i["event_ids"])), _e(i["n"])] for i in sec["items"]]
     body = _table(["항목", "이벤트 ID", "건수"], rows, right=(2,))
     if sec["logon_failed_users"] or sec["logon_failed_ips"]:
         body += ("<table style='width:100%;margin-top:10px'><tr><td style='vertical-align:top;width:50%;padding-right:8px'>"
-                 "<b style='font-size:13px'>로그온 실패 — 계정</b>"
+                 "<b style='font-size:13px'>로그온 실패 계정</b>"
                  + _table(["계정", "건수"], [[_e(r["value"]), _e(r["n"])] for r in sec["logon_failed_users"]], right=(1,))
-                 + "</td><td style='vertical-align:top;width:50%'><b style='font-size:13px'>로그온 실패 — 출발지 IP</b>"
+                 + "</td><td style='vertical-align:top;width:50%'><b style='font-size:13px'>로그온 실패 출발지 IP</b>"
                  + _table(["IP", "건수"], [[_e(r["value"]), _e(r["n"])] for r in sec["logon_failed_ips"]], right=(1,))
                  + "</td></tr></table>")
     out.append(_section("보안 이벤트", body))
@@ -194,20 +195,20 @@ def html(payload: dict[str, Any], report_id: int | None = None, review: dict[str
     # 알림
     unresolved_total = sum(al["unresolved_by_severity"].values())
     body = _stats([("발생", _n(al["fired"]), " · ".join(f"{SEVERITY_LABELS.get(k, k)} {v:,}" for k, v in al["by_severity"].items())),
-                   ("그중 해결됨", _n(al["by_status"].get("resolved", 0)), f"확인함 {al['by_status'].get('acked', 0):,}"),
-                   ("지금 해결 안 됨", _n(unresolved_total), "보고서를 만든 시각 기준"),
-                   ("해결까지 (중앙값)", f"{al['median_resolve_min']}분" if al["median_resolve_min"] is not None else "-",
+                   ("해결됨", _n(al["by_status"].get("resolved", 0)), f"확인함 {al['by_status'].get('acked', 0):,}"),
+                   ("현재 미해결", _n(unresolved_total), "보고서 생성 시각 기준"),
+                   ("해결 시간 (중앙값)", f"{al['median_resolve_min']}분" if al["median_resolve_min"] is not None else "-",
                     _resolved_note(al))])
-    body += "<div style='margin-top:12px'><b style='font-size:13px'>해결 안 된 알림 (심각한 것·오래된 것부터)</b>" + _table(
+    body += "<div style='margin-top:12px'><b style='font-size:13px'>미해결 알림 (심각도·발생 순)</b>" + _table(
         ["번호", "발생", "심각도", "규칙", "대상", "상태"],
         [[_e(f"#{a['id']}"), _e(_t(a["fired_at"])), _e(SEVERITY_LABELS.get(a["severity"], a["severity"])), _e(a["rule"]),
           _e(a["group_key"] or "-"), _e(STATUS_LABELS.get(a["status"], a["status"]))] for a in al["unresolved_oldest"]]) + "</div>"
     if al.get("resolutions"):   # 종료 분류 (B-44 이전 보고서에는 없다)
         body += ("<div style='margin-top:12px'><b style='font-size:13px'>해결한 알림의 종료 분류</b>"
-                 + _table(["분류", "건수"], [[_e(RESOLUTION_LABELS.get(k, "분류 없음 (B-44 이전)")), _e(v)]
+                 + _table(["분류", "건수"], [[_e(RESOLUTION_LABELS.get(k, "분류 없음")), _e(v)]
                                           for k, v in sorted(al["resolutions"].items(), key=lambda kv: -kv[1])], right=(1,)))
         if al.get("false_positive_rules"):
-            body += (f"<p style='color:{MUTED};margin:6px 0'>오탐이 많은 규칙 — 조건을 고치거나 예외를 검토할 후보: "
+            body += (f"<p style='color:{MUTED};margin:6px 0'>오탐이 많은 규칙 (조건 수정 또는 예외 검토 대상): "
                      + _e(", ".join(f"{r['rule']} {r['n']:,}건" for r in al["false_positive_rules"])) + "</p>")
         body += "</div>"
     if "config_changes" in al:   # ADR-043 이전 보고서에는 없다 (보고서는 고칠 수 없으므로 예전 형식도 그린다)
@@ -218,15 +219,15 @@ def html(payload: dict[str, Any], report_id: int | None = None, review: dict[str
     if "admin" in p:
         ad = p["admin"]
         body = _table(["관리 작업", "건수"], [[_e(g["label"]), _e(g["n"])] for g in ad["groups"]], right=(1,))
-        body += (f"<p style='color:{MUTED};margin:6px 0'>다른 사람에게 바로 알린 관리 작업(받는 곳 약화·관리 권한 부여·보관 파일 복원) "
-                 f"{_n(ad['alerts'])}건 — 내용은 알림 이력의 '관리 작업 알림'과 감사로그에 있습니다</p>")
+        body += (f"<p style='color:{MUTED};margin:6px 0'>즉시 알림을 보낸 관리 작업(받는 곳 축소·관리 권한 부여·보관 파일 복원) "
+                 f"{_n(ad['alerts'])}건. 상세 내용은 알림 이력의 '관리 작업 알림'과 감사 로그에서 확인하세요.</p>")
         out.append(_section("관리 작업 요약", body))
 
     # 알림 규칙 예외 (B-46 이전 보고서에는 없다)
     if (rx := p.get("rule_exceptions")) and rx["active"]:
-        body = f"<p style='margin:0 0 6px'>걸려 있는 예외 {_n(rx['active'])}건 — 이 조건의 이벤트는 알리지 않습니다</p>"
-        for title, items in (("검토일이 지난 예외", rx["review_due"]), ("7일 안에 끝나는 예외", rx["expiring"]),
-                             ("만료가 없는 예외", rx["no_expiry"])):
+        body = f"<p style='margin:0 0 6px'>적용 중인 예외 {_n(rx['active'])}건. 이 조건의 이벤트는 알림을 보내지 않습니다.</p>"
+        for title, items in (("검토일이 지난 예외", rx["review_due"]), ("7일 이내 만료되는 예외", rx["expiring"]),
+                             ("만료일이 없는 예외", rx["no_expiry"])):
             if items:
                 body += f"<b style='font-size:13px'>{_e(title)}</b>" + _table(
                     ["규칙", "제외 조건", "사유", "만든 사람", "만료", "검토일"],
@@ -237,24 +238,24 @@ def html(payload: dict[str, Any], report_id: int | None = None, review: dict[str
     # 개인정보 내려받기 (B-38 이전 보고서에는 없다)
     if "exports" in p:
         ex = p["exports"]
-        body = f"<p style='margin:0 0 6px'>기간 중 개인정보가 든 파일 내려받기 {_n(ex['total'])}건 (사유는 감사로그에 함께 남습니다)</p>"
+        body = f"<p style='margin:0 0 6px'>기간 중 개인정보가 포함된 파일 내려받기 {_n(ex['total'])}건</p>"
         if ex["weak"]:
             body += f"<b style='font-size:13px'>사유가 짧은 내려받기 {_n(ex['weak_total'])}건</b>" + _table(
-                ["일시", "사용자", "무엇", "사유", "건수"],
+                ["일시", "사용자", "대상", "사유", "건수"],
                 [[_e(_t(w["at"])), _e(w["actor"]), _e(EXPORT_LABELS.get(w["action"], w["action"])), _e(w["reason"] or "-"),
                   _e(w["rows"] if w["rows"] is not None else "-")] for w in ex["weak"]], right=(4,))
         out.append(_section("개인정보 내려받기", body))
 
     # 수집 PC
-    body = _stats([("전체", _n(ag["total"]), "보고서를 만든 시각 기준"), ("온라인", _n(ag["online"]), ""),
-                   ("지연", _n(ag["stale"]), ""), ("연락 끊김", _n(ag["offline"]), "")])
-    body += "<div style='margin-top:12px'><b style='font-size:13px'>연락이 끊긴 PC (오래된 것부터)</b>" + _table(
+    body = _stats([("전체", _n(ag["total"]), "보고서 생성 시각 기준"), ("온라인", _n(ag["online"]), ""),
+                   ("지연", _n(ag["stale"]), ""), ("오프라인", _n(ag["offline"]), "")])
+    body += "<div style='margin-top:12px'><b style='font-size:13px'>오프라인 PC (마지막 수신이 오래된 순)</b>" + _table(
         ["PC", "마지막 수신", "마지막 IP"], [[_e(a["host"]), _e(_t(a["last_seen"])), _e(a["last_ip"] or "-")] for a in ag["silent"]]) + "</div>"
     if ag.get("assets"):   # B-55 이전 보고서에는 없다
         ls = ag["assets"]
         body += (f"<div style='margin-top:12px'><b style='font-size:13px'>수집 대상 대조</b>"
                  f"<p style='color:{MUTED};margin:4px 0'>목록의 {_n(ls['total'])}대 중 수집 중 {_n(ls['collecting'])}대 ({_e(ls['percent'])}%)"
-                 f" · 로그가 오지 않음 {_n(ls['missing_total'])}대 (중요 {_n(ls['critical_missing'])}대)</p>")
+                 f" · 로그 수신 없음 {_n(ls['missing_total'])}대 (중요 {_n(ls['critical_missing'])}대)</p>")
         if ls["missing"]:
             body += _table(["시스템", "등급", "상태", "마지막 수신"],
                            [[_e(m["name"]), _e("중요" if m["grade"] == "critical" else "일반"),
@@ -262,13 +263,13 @@ def html(payload: dict[str, Any], report_id: int | None = None, review: dict[str
                             for m in ls["missing"]])
         body += "</div>"
     if ag.get("silent_streams"):   # B-37 이전 보고서에는 없다
-        body += ("<div style='margin-top:12px'><b style='font-size:13px'>늘 오던 로그가 끊긴 채널 (PC 는 보내는 중)</b>" + _table(
+        body += ("<div style='margin-top:12px'><b style='font-size:13px'>수신이 끊긴 채널 (PC 연결은 정상)</b>" + _table(
             ["PC", "소스·채널", "마지막 수신", "평소 하루"],
             [[_e(s["host"]), _e(s["channel"] or s["source"]), _e(_t(s["last_at"])), _e(s["per_day"])] for s in ag["silent_streams"]],
             right=(3,)) + "</div>")
     if ag.get("coverage_gaps"):   # B-37 2단계 이전 보고서에는 없다
-        body += ("<div style='margin-top:12px'><b style='font-size:13px'>규칙이 보는 채널을 보내지 않는 PC</b>" + _table(
-            ["채널", "PC 수", "PC (앞의 5대)", "그 채널을 보는 규칙"],
+        body += ("<div style='margin-top:12px'><b style='font-size:13px'>규칙에 필요한 채널을 보내지 않는 PC</b>" + _table(
+            ["채널", "PC 수", "PC (최대 5대)", "해당 규칙"],
             [[_e(g["channel"]), _e(g["total"]), _e(", ".join(g["hosts"])), _e(", ".join(g["rules"]))] for g in ag["coverage_gaps"]],
             right=(1,)) + "</div>")
     if "ingest" in p:   # B-40 이전 보고서에는 없다
@@ -280,8 +281,8 @@ def html(payload: dict[str, Any], report_id: int | None = None, review: dict[str
     iq = p.get("ingest_quality")   # B-56 이전 보고서에는 없다
     if iq and iq["rows"]:
         cols = list(quality.LABELS)
-        body += ("<div style='margin-top:12px'><b style='font-size:13px'>수집 품질 — 해석이 깨졌거나 늦게 온 로그</b>" + _table(
-            ["PC", "소스 · 채널", "건수", *quality.LABELS.values(), "가장 늦음"],
+        body += ("<div style='margin-top:12px'><b style='font-size:13px'>수집 품질 (해석 오류·지연 수신)</b>" + _table(
+            ["PC", "소스 · 채널", "건수", *quality.LABELS.values(), "최대 지연"],
             [[_e(r["host"]), _e(r["source"] + (" · " + r["channel"] if r["channel"] else "")), _e(r["n"]),
               *(_e(r[c] or "–") for c in cols), _e(_lag(r["max_lag_sec"]))] for r in iq["rows"]],
             right=tuple(range(2, 3 + len(cols) + 1))) + "</div>")
@@ -294,26 +295,26 @@ def html(payload: dict[str, Any], report_id: int | None = None, review: dict[str
         [_e("DB 보관"), _e(f"월 파티션 {rt['partitions']}개 · 약 {rt['rows_estimate']:,}건 · 최근 {rt['db_retention_days']}일")],
         [_e("보관 파일"), _e(f"{rt['archives']}개" + (f" (없는 파일 {rt['archives_missing']}개)" if rt["archives_missing"] else "")
                            + f" · 전체 보관 {rt['retention_days']}일")],
-        [_e("마지막 무결성 확인"), _e(f"{_t(check['at'])} — 문제 {integrity_bad_count(check)}건" if check else "아직 없음")],
+        [_e("마지막 무결성 확인"), _e(f"{_t(check['at'])} · 문제 {integrity_bad_count(check)}건" if check else "아직 없음")],
         *_chain_rows(rt.get("audit_chain")),
         [_e("마지막 백업"), _e(f"{_t(lb['at'])} · {lb['file']}" if lb else "없음")],
-        [_e("마지막 복구 시험"), _e((f"{_t(lv2['at'])} — {'성공' if lv2.get('ok') else '실패'}") if lv2 else "없음")],
+        [_e("마지막 복구 시험"), _e((f"{_t(lv2['at'])} · {'성공' if lv2.get('ok') else '실패'}") if lv2 else "없음")],
     ]
     body = _table(["항목", "상태"], rows)
     if bk["problems"]:
-        body += "".join(f"<div style='color:{BAD};margin-top:6px'>● {escape(t)}</div>" for t in bk["problems"])
+        body += "".join(f"<div style='color:{BAD};margin-top:6px'>■ {escape(t)}</div>" for t in bk["problems"])
     out.append(_section("로그 보관 · 백업", body))
 
     # 끝: 링크·확인
     if report_id and link:
-        out.append(f"<p style='margin:22px 0 0'><a href='{escape(report_link(report_id))}' style='color:#1c5cab'>"
+        out.append(f"<p style='margin:22px 0 0'><a href='{escape(report_link(report_id))}' style='color:{INK}'>"
                    f"Log Monitor 에서 보고서 보기 · 점검 확인 남기기 →</a></p>")
     if review and review.get("reviewed_at"):
         note = (f"<div style='margin-top:4px;white-space:pre-wrap'>{escape(review['review_note'])}</div>"
                 if review.get("review_note") else "")
         out.append(f"<div style='margin-top:18px;padding:10px 12px;border:1px solid {LINE}'><b>점검 확인</b> "
                    f"{_e(review['reviewed_by'])} · {_e(local(review['reviewed_at']))}{note}</div>")
-    out.append(f"<p style='font-size:11.5px;color:{MUTED};margin-top:18px'>이 보고서는 만든 뒤 고칠 수 없게 저장됩니다 (ISMS 2.9.5 점검 증적). — Log Monitor</p>")
+    out.append(f"<p style='font-size:11.5px;color:{MUTED};margin-top:18px'>Log Monitor · 저장된 보고서는 수정할 수 없습니다 (ISMS 2.9.5 점검 증적).</p>")
     return ("<div style='font-family:system-ui,-apple-system,\"Malgun Gothic\",sans-serif;color:" + INK
             + ";max-width:860px;line-height:1.5;font-size:14px'>" + "".join(out) + "</div>")
 
@@ -324,7 +325,7 @@ def page(payload: dict[str, Any], report_id: int, review: dict[str, Any] | None 
     stamp = ""
     if printed:
         stamp = (f"<p style='font-size:11.5px;color:{MUTED};margin:0 0 10px;text-align:right'>출력: {_e(printed['by'])} · "
-                 f"{_e(local(printed['at']))} · {_e(printed['ip'] or '-')} — 보고서 #{_e(report_id)}</p>")
+                 f"{_e(local(printed['at']))} · {_e(printed['ip'] or '-')} · 보고서 #{_e(report_id)}</p>")
     return ("<!doctype html><html lang='ko'><head><meta charset='utf-8'><title>" + escape(payload["title"]) + "</title>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'><link rel='icon' href='data:,'>"
             "<style>body{margin:0;padding:24px;background:#fff}@media print{body{padding:0}}</style></head><body>"
@@ -337,8 +338,8 @@ def text(payload: dict[str, Any], report_id: int | None = None) -> str:
     lines += [summary(p)["headline"]] + [f"- {a['text']}" for a in p["attention"]] + [""]
     ev, al, ag = p["events"], p["alerts"], p["agents"]
     lines.append(f"로그 {ev['total']:,}건 {_change(ev)}".rstrip())
-    lines.append(f"알림 {al['fired']:,}건, 지금 해결 안 됨 {sum(al['unresolved_by_severity'].values()):,}건")
-    lines.append(f"수집 PC {ag['online']:,}/{ag['total']:,} 온라인, 연락 끊김 {ag['offline']:,}대")
+    lines.append(f"알림 {al['fired']:,}건, 현재 미해결 {sum(al['unresolved_by_severity'].values()):,}건")
+    lines.append(f"수집 PC {ag['online']:,}/{ag['total']:,} 온라인, 오프라인 {ag['offline']:,}대")
     lines.append("백업: " + ("정상" if not p["backup"]["problems"] else f"문제 {len(p['backup']['problems'])}건"))
     if report_id:
         lines += ["", f"보고서 보기·점검 확인: {report_link(report_id)}"]
@@ -351,10 +352,10 @@ def notice(payload: dict[str, Any], report_id: int) -> Notice:
     ev, al, ag = p["events"], p["alerts"], p["agents"]
     lines = [s["headline"]] + [f"· {a['text']}" for a in p["attention"][:5]]
     lines += [f"로그 {ev['total']:,}건 {_change(ev)}".rstrip(),
-              f"알림 {al['fired']:,}건 · 지금 해결 안 됨 {sum(al['unresolved_by_severity'].values()):,}건",
+              f"알림 {al['fired']:,}건 · 현재 미해결 {sum(al['unresolved_by_severity'].values()):,}건",
               f"수집 PC {ag['online']:,}/{ag['total']:,} 온라인",
               "백업 " + ("정상" if not p["backup"]["problems"] else f"문제 {len(p['backup']['problems'])}건")]
-    return Notice(title=f"{p['title']} — {s['headline']}", lines=lines, link=report_link(report_id),
+    return Notice(title=f"{p['title']}: {s['headline']}", lines=lines, link=report_link(report_id),
                   severity=s["severity"], html=html(p, report_id), text=text(p, report_id))
 
 
@@ -362,8 +363,8 @@ def _resolved_note(al: dict) -> str:
     """기간 안에 해결한 수. 자동 해결(B-35 2단계)이 있으면 따로 — 중앙값은 사람이 해결한 것만이다.
     예전 보고서 payload 에는 자동 해결 수가 없다 (고칠 수 없으므로 없는 대로 그린다)."""
     auto = al.get("auto_resolved_in_period") or 0
-    text = f"기간 안에 해결 {al['resolved_in_period']:,}건"
-    return f"{text} (자동 {auto:,}건, 중앙값은 사람이 해결한 것만)" if auto else text
+    text = f"기간 내 해결 {al['resolved_in_period']:,}건"
+    return f"{text} (자동 {auto:,}건은 중앙값에서 제외)" if auto else text
 
 
 def _chain_rows(chain: dict | None) -> list[list[str]]:
@@ -372,11 +373,11 @@ def _chain_rows(chain: dict | None) -> list[list[str]]:
     if not chain:
         return []
     v = chain.get("verify")
-    state = (f"{_t(v['at'])} — {'정상' if v['ok'] else '위·변조 의심: ' + (v['problems'] or [''])[0]}") if v else "아직 없음"
+    state = (f"{_t(v['at'])} · {'정상' if v['ok'] else '위·변조 의심: ' + (v['problems'] or [''])[0]}") if v else "아직 없음"
     if v and v.get("superseded"):   # 예전 보고서에는 없다
-        state += f" (DB 복원 전 앵커 {v['superseded']}개는 대조하지 않음)"
-    anchor = f"#{chain['last_id']} · {chain['last_hash']}" if chain.get("last_id") is not None else "체인 머리가 없습니다"
+        state += f" (DB 복원 전 앵커 {v['superseded']}개 제외)"
+    anchor = f"#{chain['last_id']} · {chain['last_hash']}" if chain.get("last_id") is not None else "체인 머리 없음"
     if chain.get("last_at"):
         anchor += f" · {_t(chain['last_at'])}"
-    return [[_e("감사로그 위·변조 검증"), _e(state)], [_e("감사로그 체인 앵커"), _e(anchor)]]
+    return [[_e("감사 로그 위·변조 검증"), _e(state)], [_e("감사 로그 체인 앵커"), _e(anchor)]]
 

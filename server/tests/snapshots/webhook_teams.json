@@ -84,7 +84,7 @@
             "fontType": "Monospace",
             "size": "Small",
             "spacing": "None",
-            "text": "14:00:00 · 경고 · DC-01 · Security 4625 — 계정을 로그온하지 못했습니다.",
+            "text": "14:00:00 · 경고 · DC-01 · Security 4625: 계정을 로그온하지 못했습니다.",
             "type": "TextBlock",
             "wrap": true
           },
@@ -92,7 +92,7 @@
             "fontType": "Monospace",
             "size": "Small",
             "spacing": "None",
-            "text": "13:59:00 · 경고 · DC-01 · Security 4625 — 계정을 로그온하지 못했습니다. 원본 주소: 203.0.113.9",
+            "text": "13:59:00 · 경고 · DC-01 · Security 4625: 계정을 로그온하지 못했습니다. 원본 주소: 203.0.113.9",
             "type": "TextBlock",
             "wrap": true
           }

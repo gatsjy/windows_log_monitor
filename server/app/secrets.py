@@ -24,7 +24,7 @@ class SecretError(Exception):
 
 def _fernet() -> Fernet:
     if not settings.secret_key:
-        raise SecretError("서버에 WLM_SECRET_KEY 가 설정되지 않아 비밀번호를 저장할 수 없습니다 (.env 확인)")
+        raise SecretError("WLM_SECRET_KEY 가 설정되지 않아 비밀번호를 저장할 수 없습니다. 서버의 .env 를 확인하세요")
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(settings.secret_key.encode()).digest()))
 
 
@@ -38,7 +38,7 @@ def decrypt(token: str | None) -> dict[str, Any]:
     try:
         return json.loads(_fernet().decrypt(token.encode()))
     except InvalidToken as exc:
-        raise SecretError("저장된 비밀값을 복호화할 수 없습니다 (WLM_SECRET_KEY 가 바뀌었는지 확인, 다시 입력 필요)") from exc
+        raise SecretError("저장된 비밀값을 복호화할 수 없습니다. WLM_SECRET_KEY 를 확인하거나 비밀값을 다시 입력하세요") from exc
 
 
 def merge(old_token: str | None, updates: dict[str, Any]) -> str | None:

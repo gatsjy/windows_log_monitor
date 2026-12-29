@@ -37,4 +37,4 @@ def test_attention_lines():
     lines = review.attention({**base, "follow_up": ["kim"], "overdue": True, "age_days": 120})
     assert [x["level"] for x in lines] == ["bad", "warn"]
     assert "kim" in lines[0]["text"] and "120일 전('3분기')" in lines[1]["text"]
-    assert "승인한 권한 검토가 없습니다" in review.attention({**base, "overdue": True, "age_days": None})[0]["text"]
+    assert "승인된 권한 검토 없음" in review.attention({**base, "overdue": True, "age_days": None})[0]["text"]

@@ -167,19 +167,19 @@ const SYNC = /* @sync:begin */ {
     "junk_after_quote": "닫는 따옴표 뒤에는 띄어쓰기나 쉼표가 와야 합니다.",
     "quote_in_word": "단어 중간에 따옴표가 있습니다. 전체를 따옴표로 감싸고, 안의 \" 는 \"\" 로 두 번 쓰세요.",
     "empty_quoted": "따옴표 안이 비어 있습니다.",
-    "lone_minus": "'-' 뒤에 제외할 조건이나 단어를 붙여 쓰세요. 예) -user:svc_backup",
-    "double_minus": "'-' 는 한 번만 씁니다. '-' 로 시작하는 글자를 찾으려면 따옴표로 감싸세요. 예) \"--force\"",
+    "lone_minus": "'-' 뒤에 제외할 조건이나 단어를 붙여 쓰세요. 예: -user:svc_backup",
+    "double_minus": "'-' 는 한 번만 씁니다. '-' 로 시작하는 글자를 찾으려면 따옴표로 감싸세요. 예: \"--force\"",
     "wildcard": "와일드카드(*)는 지원하지 않습니다(정확히 일치만). 글자 * 를 찾으려면 따옴표로 감싸세요.",
-    "pipe": "'|' 는 쓸 수 없습니다. 여러 값 중 하나는 쉼표로 씁니다. 예) msg:timeout,refused · host:A,B",
+    "pipe": "'|' 는 쓸 수 없습니다. 여러 값 중 하나는 쉼표로 씁니다. 예: msg:timeout,refused · host:A,B",
     "paren": "괄호 묶음은 지원하지 않습니다. 글자 그대로 찾으려면 따옴표로 감싸세요.",
     "reserved_word": "'{word}' 는 쓸 수 없습니다. 띄어 쓰면 '그리고', 쉼표는 '또는'(host:A,B), 앞의 - 는 '제외'(-host:A)입니다. 글자 그대로 찾으려면 \"{word}\".",
     "operator": "비교·부정 기호 '{ch}' 는 쓸 수 없습니다. 제외는 -host:A 처럼 앞에 - 를 붙입니다.",
     "single_quote": "작은따옴표 대신 큰따옴표(\")로 감싸세요.",
     "missing_key": "':' 앞에 조건 이름이 없습니다. 글자 그대로 찾으려면 따옴표로 감싸세요.",
     "unknown_key": "알 수 없는 조건 '{key}' 입니다.{hint} 글자 그대로 찾으려면 따옴표로 감싸세요.",
-    "hint_suggest": " '{suggest}' 를 찾으셨나요?",
+    "hint_suggest": " 비슷한 이름: '{suggest}'.",
     "time_key": "기간은 문장에 쓰지 않고 위의 기간 선택으로 정합니다.",
-    "bad_path": "원본 필드 경로가 잘못되었습니다. 점으로 이어 씁니다. 예) f.EventData.LogonType",
+    "bad_path": "원본 필드 경로가 잘못되었습니다. 점으로 이어 씁니다. 예: f.EventData.LogonType",
     "bad_index": "배열 위치는 0, 1, 2 처럼 앞자리 0·부호 없이 씁니다.",
     "path_too_long": "원본 필드 경로가 너무 깁니다 (최대 {segments}단계, 단계마다 {segment}자).",
     "empty_value": "'{key}:' 뒤에 값이 없습니다.",
@@ -856,8 +856,17 @@ function pieces(text) {
   return parseTerms(text).map((t) => ({ term: t, text: cps.slice(t.span[0], t.span[1]).join('') }));
 }
 
-/** 드롭다운: 그 키의 포함 조건을 value 하나로 (value 가 비면 '전체' = 포함 조건만 지움). 제외에서 그 값은 뺀다 */
+/** 그 키의 포함 조건에 모두 맞는 값들. 조건이 없으면 [], 조건끼리 겹치지 않으면(host:A host:B) null = 결과 없음 */
+export function includedValues(terms, key) {
+  const inc = terms.filter((t) => t.key === key && !t.neg);
+  if (!inc.length) return [];
+  const both = inc.slice(1).reduce((acc, t) => acc.filter((v) => t.values.includes(v)), [...new Set(inc[0].values)]);
+  return both.length ? both : null;
+}
+
+/** 드롭다운·PC 고르기: 그 키의 포함 조건을 value(값 하나 또는 목록)로. 비면 '전체' = 포함 조건만 지움. 제외에서 그 값은 뺀다 */
 export function setKey(text, key, value) {
+  const values = Array.isArray(value) ? value : value === '' ? [] : [value];
   const out = [];
   let at = -1;
   for (const p of pieces(text)) {
@@ -865,16 +874,38 @@ export function setKey(text, key, value) {
       if (at < 0) at = out.length;
       continue;
     }
-    if (p.term.key === key && p.term.neg && value !== '') {
-      const left = p.term.values.filter((v) => v !== value);
+    if (p.term.key === key && p.term.neg && values.length) {
+      const left = p.term.values.filter((v) => !values.includes(v));
       if (!left.length) continue;
       if (left.length !== p.term.values.length) { out.push(formatTerm({ ...p.term, values: left })); continue; }
     }
     out.push(p.text);
   }
-  if (value !== '') {
-    const term = formatTerm({ key, values: [value], neg: false, path: [] });
+  if (values.length) {
+    const term = formatTerm({ key, values, neg: false, path: [] });
     if (at < 0) out.push(term); else out.splice(at, 0, term);
+  }
+  return out.join(' ');
+}
+
+/** 그 키의 조건을 제외까지 모두 지운다 — '전체'로 돌아가거나, 그 조건만 빼고 셀 때 */
+export function dropKey(text, key) {
+  return pieces(text).filter((p) => p.term.key !== key).map((p) => p.text).join(' ');
+}
+
+/** 이벤트 ID 칩: 포함 조건 하나(event_id:A,B) 안에서 값을 넣고 뺀다. 조건이 여럿이면(서로 겹치는 뜻) 누른 값 하나로 */
+export function toggleId(text, id) {
+  const inc = parseTerms(text).filter((t) => t.key === 'event_id' && !t.neg);
+  if (inc.length !== 1) return setKey(text, 'event_id', id);
+  const on = inc[0].values.includes(id);
+  const out = [];
+  for (const p of pieces(text)) {
+    if (p.term.key !== 'event_id') { out.push(p.text); continue; }
+    // 새로 넣는 값은 제외 조건에서 뺀다 (남기면 결과가 늘 0건)
+    const values = p.term.neg ? p.term.values.filter((v) => on || v !== id)
+      : on ? p.term.values.filter((v) => v !== id) : [...p.term.values, id];
+    if (values.length === p.term.values.length) out.push(p.text);
+    else if (values.length) out.push(formatTerm({ ...p.term, values }));
   }
   return out.join(' ');
 }

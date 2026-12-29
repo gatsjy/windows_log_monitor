@@ -63,7 +63,7 @@ def test_backup_status_problems_over_time(client):
     audit("backup.verify", NOW - timedelta(days=9), {"ok": True, "counts": {"events": 1}})
     audit("backup.create", NOW - timedelta(hours=1), {"bytes": 2048, "seconds": 3, "sha256": "b" * 64}, "wlm-new.dump")
     s = status(client)
-    assert s["problems"] == ["최근 8일 안에 성공한 복구 시험이 없습니다"]
+    assert s["problems"] == ["최근 8일 동안 성공한 복구 시험이 없습니다"]
     assert s["last_backup"]["file"] == "wlm-new.dump" and s["last_backup"]["bytes"] == 2048
 
     # 복구 시험이 성공하면 문제 없음
@@ -110,7 +110,7 @@ def test_status_after_restore(client):
     s = status(client, r + timedelta(hours=30))  # 마지막 backup.create(NOW+2h)에서는 31시간
     assert s["problems"] == [] and s["last_restore"]["file"] == "wlm-20261016-020000.dump"
     assert s["last_restore"]["safety_dump"] == "before-restore-x.dump"
-    assert status(client, r + timedelta(hours=37))["problems"][0].startswith("백업으로 복원한 뒤 37시간 동안 새 백업이 없습니다")
+    assert status(client, r + timedelta(hours=37))["problems"][0].startswith("백업 복원 후 37시간 동안 새 백업이 없습니다")
     audit("backup.create", r + timedelta(hours=38), {"bytes": 1, "seconds": 1, "sha256": "e"}, "wlm-20261018-020000.dump")
     s = status(client, r + timedelta(hours=39))
     assert s["problems"] == [] and s["last_restore"] is None
@@ -127,7 +127,7 @@ def test_verify_stale_warning_can_be_turned_off(client, monkeypatch):
     audit("backup.create", c - timedelta(hours=1), {"bytes": 1, "seconds": 1, "sha256": "g"}, "wlm-20991212-000000.dump")
     audit("backup.verify", c - timedelta(days=9), {"ok": False, "reason": "공간 부족"}, "wlm-20991203-000000.dump")
     on = status(client, c)["problems"]
-    assert "최근 8일 안에 성공한 복구 시험이 없습니다" in on
+    assert "최근 8일 동안 성공한 복구 시험이 없습니다" in on
     assert "복구 시험이 실패했습니다 (wlm-20991203-000000.dump): 공간 부족" in on
 
     # 설정 객체는 바꿀 수 없어서(frozen) 이 모듈이 보는 설정만 바꿔 끼운다
@@ -166,4 +166,4 @@ def test_replica_status_and_problems(client, monkeypatch):
     assert "외부 저장소 복제가 실패했습니다: 복제 폴더에 쓸 수 없습니다" in status(client, c)["problems"]
     audit("backup.replicate", c - timedelta(minutes=30), {"ok": True, "copied": 0, "failed": 0, "missing_locally": 2,
                                                           "files": 40}, "/replica")
-    assert any("만료 전에 사라진 보관 파일 2개" in p for p in status(client, c)["problems"])
+    assert any("만료 전에 이 서버에서 삭제된 보관 파일이 2개" in p for p in status(client, c)["problems"])

@@ -39,8 +39,8 @@ def test_attention_when_overdue():
     base = {"days": 31, "age_days": 10, "last_title": "10월", "overdue": False, "in_progress": []}
     assert inspection.attention(base) == [] and inspection.attention(None) == []
     [line] = inspection.attention({**base, "overdue": True, "age_days": 40})
-    assert line["level"] == "warn" and "40일 전('10월')" in line["text"]
-    assert "승인한 접속기록 점검이 없습니다" in inspection.attention({**base, "overdue": True, "age_days": None})[0]["text"]
+    assert line["level"] == "warn" and "'10월'의 기간 종료 후 40일 경과" in line["text"]
+    assert "승인된 접속기록 점검 없음" in inspection.attention({**base, "overdue": True, "age_days": None})[0]["text"]
     assert [k for k, _, _ in inspection.CHECKLIST] == list(inspection.ITEM_KEYS) and len(inspection.ITEM_KEYS) == 8
 
 
@@ -90,13 +90,13 @@ def test_integrity_evidence_looks_at_the_whole_period():
             _rec("backup.verify", start + timedelta(days=2), {"ok": False, "reason": "복원 실패"}, "wlm-20261002.dump"),
             _rec("backup.verify", start + timedelta(days=2), {"ok": True}, "wlm-20261003.dump")]
     texts = [p["text"] for p in inspection._integrity_period(rows, start, end)["problems"]]
-    assert texts == ["감사로그·수집 로그 위·변조 검증 실패: #12 해시 다름",
+    assert texts == ["감사 로그·수집 로그 위·변조 검증 실패: #12 해시 다름",
                      "보관 파일로 옮긴 로그가 다이제스트와 다름 (events_2026_10): 2026-10-01 03시",
                      "복구 시험 실패 (wlm-20261002.dump): 복원 실패"]
     # 빈 구간·기록 없음: 검증이 첫날 뒤로 끊김, 백업은 아예 없음
     gap = [r for r in daily if r["action"] != "backup.create" and (r["action"] != "integrity.verify" or r["at"] < start + timedelta(days=1))]
     texts = [p["text"] for p in inspection._integrity_period(gap, start, end)["problems"]]
-    assert texts[0].startswith("위·변조 검증 기록이 71시간 비었습니다 (10-01 10:00 뒤)") and texts[1] == "기간에 백업 기록이 없습니다"
+    assert texts[0].startswith("위·변조 검증 기록 공백 71시간 (10-01 10:00 이후)") and texts[1] == "기간 내 백업 기록 없음"
     # 빈 구간·기록 없음이 실패 기록보다 앞 — 스냅샷은 30건만 남는다 (매일 실패한 복제 30건 뒤로 밀려 빠졌다, 검토에서 재현)
     noisy = [*gap, *(_rec("backup.replicate", start + timedelta(hours=h), {"ok": False, "error": "쓸 수 없음"}) for h in range(30))]
     problems = inspection._integrity_period(noisy, start, end)["problems"]
@@ -112,7 +112,7 @@ def test_integrity_gap_crossing_the_period_start():
     late = [_rec(a, datetime(2026, 10, 26, tzinfo=UTC) + timedelta(days=d), {"ok": True} if a == "integrity.verify" else None)
             for d in range(6) for a in ("integrity.verify", "integrity.anchor", "backup.create")]
     texts = [p["text"] for p in inspection._integrity_period(late, start, end)["problems"]]
-    assert len(texts) == 3 and all("시간 비었습니다" in t for t in texts) and texts[0].startswith("위·변조 검증 기록이 609시간")
+    assert len(texts) == 3 and all("기록 공백" in t for t in texts) and texts[0].startswith("위·변조 검증 기록 공백 609시간")
     installed = inspection._integrity_period(late, start, end, since=datetime(2026, 10, 25, 23, tzinfo=UTC),
                                              backup_since=datetime(2026, 10, 26, tzinfo=UTC))
     assert installed["problems"] == []
@@ -121,4 +121,4 @@ def test_integrity_gap_crossing_the_period_start():
     # 업그레이드 전 달: 백업은 있었고 열흘 멈췄다 → 체인 시작으로 재면 '백업 기록 없음'이라고 틀리게 적혔다 (검토에서 재현)
     backups = [_rec("backup.create", start + timedelta(days=d)) for d in (*range(19), *range(29, 31))]
     texts = [p["text"] for p in inspection._integrity_period(backups, start, end, since=end + timedelta(days=1))["problems"]]
-    assert texts[0].startswith("감사로그 체인을 시작하기 전") and "백업 기록이 264시간 비었습니다" in texts[1] and len(texts) == 2
+    assert texts[0].startswith("감사 로그 체인 적용 전") and "백업 기록 공백 264시간" in texts[1] and len(texts) == 2

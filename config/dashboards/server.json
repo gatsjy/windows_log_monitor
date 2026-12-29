@@ -1,6 +1,6 @@
 {
   "title": "서버 상세",
-  "description": "PC 하나를 골라(위의 PC 칸 · 주소 ?var-host=이름) 그 서버의 로그만 봅니다 — 서버마다 대시보드를 복제하지 않습니다",
+  "description": "선택한 PC 의 로그만 표시합니다.",
   "time_range": "24h",
   "refresh_sec": 60,
   "variables": [

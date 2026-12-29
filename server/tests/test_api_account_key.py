@@ -217,7 +217,7 @@ def test_account_url_param_and_tester(admin):
 
     assert _sql_ids({"account": "HOSP\\Kim"}) == [101, 102, 103, 104, 105]
     base = "rules:\n  - name: d\n    kind: count\n    severity: warning\n    notify: [운영팀]\n    threshold: 1\n    window_sec: 300\n"
-    with pytest.raises(ConfigError, match="늘 1개"):
+    with pytest.raises(ConfigError, match="group_by 와 같"):
         parse_text(base + "    group_by: user\n    distinct: {field: account, min: 2}\n    match: {event_id: '4624'}\n")
     [(event_id,)] = sql("SELECT id FROM events WHERE raw->>'_afx' = '103'")   # HOSP\kim
     r = admin.post("/api/alerts/rules/test", headers=CSRF, json={

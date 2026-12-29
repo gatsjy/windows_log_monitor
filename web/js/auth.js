@@ -13,8 +13,8 @@ export const isAdmin = () => me?.role === 'admin';
 /** 기능 권한 (서버 auth/groups.py PERMISSIONS). 관리자는 전부 */
 export const can = (permission) => isAdmin() || (me?.permissions || []).includes(permission);
 
-const POLICY = '영문 대·소문자, 숫자, 특수문자 중 3종류 이상이면 8자 이상, 2종류면 10자 이상. 아이디 포함·같은 문자 4번 연속 불가.'
-  + ' 흔한 낱말에 숫자·기호만 붙인 것(password1!, qwer1234! 등)도 불가.';
+const POLICY = '영문 대·소문자, 숫자, 특수문자 중 3종 이상이면 8자 이상, 2종이면 10자 이상입니다.'
+  + ' 아이디나 4번 이상 연속된 같은 문자를 포함할 수 없습니다. 흔한 비밀번호(password1!, qwer1234! 등)도 사용할 수 없습니다.';
 
 function root() {
   return document.getElementById('auth-root');
@@ -26,13 +26,22 @@ function hide() {
   document.body.classList.remove('auth-open');
 }
 
+// 로그인 화면 왼쪽의 흐르는 줄: [색, 폭(px)…]. 로그 목록을 본뜬 장식이라 글자를 넣지 않고 화면 읽기에서도 뺀다
+const LINES = [['', 46, 120, 260], ['', 60, 90, 340], ['var(--lvl-3)', 46, 150, 210], ['', 52, 110, 300], ['', 46, 70, 380], ['var(--lvl-2)', 60, 130, 290],
+  ['', 46, 100, 240], ['', 52, 160, 320], ['var(--accent)', 46, 90, 360], ['', 60, 120, 200], ['var(--lvl-2)', 46, 80, 330], ['', 52, 140, 270],
+  ['', 46, 110, 350], ['var(--lvl-3)', 60, 90, 230], ['', 46, 130, 310], ['var(--good)', 52, 100, 280], ['', 46, 150, 340], ['', 60, 80, 250]];
+const BRAND = html`<div class="auth-brand"><img src="/favicon.svg" width="20" height="20" alt="">Log Monitor</div>`;
+
 function shell(content) {
   document.body.classList.add('auth-open');
-  root().innerHTML = html`<div class="auth-screen"><div class="auth-card">
-    <div class="brand auth-brand">
-      <img class="brand-mark" src="/favicon.svg" width="40" height="40" alt="">
-      <span>Log Monitor<small>통합 로그 모니터링</small></span>
-    </div>${content}</div></div>`;
+  root().innerHTML = html`<div class="auth-screen">
+    <div class="auth-hero">
+      <div class="auth-lines" aria-hidden="true">${LINES.map(([color, ...widths]) => html`<i style="${color ? `--c:${color}` : ''}">${widths.map((w) => html`<b style="width:${w}px"></b>`)}</i>`)}</div>
+      ${BRAND}
+      <div><p class="auth-lead">서버·PC 로그 통합 모니터링</p>
+        <p class="auth-lead-sub">Windows 이벤트, IIS, SQL Server, Linux, 네트워크 장비 로그의 수집·검색·알림</p></div>
+    </div>
+    <div class="auth-side"><div class="auth-card">${BRAND}${content}</div></div></div>`;
 }
 
 function stopApp() {
@@ -69,8 +78,8 @@ export function showMfaCode(message = '') {
     <form class="auth-form">
       <label>인증 앱의 6자리 코드<input class="input mono" name="code" inputmode="numeric" autocomplete="one-time-code"
         maxlength="20" required autofocus placeholder="123456"></label>
-      <p class="auth-notice" style="margin:0">휴대폰을 잃었으면 등록할 때 받은 복구 코드(abcd-efgh-jk)를 같은 칸에 넣으세요(한 번씩만).
-        들어간 뒤 메뉴 '2단계 인증 > 휴대폰 바꾸기'에서 남은 복구 코드로 다시 등록합니다. 복구 코드도 없으면 관리자에게 '2단계 초기화'를 요청하세요.</p>
+      <p class="auth-notice" style="margin:0">휴대폰을 분실했으면 복구 코드(예: abcd-efgh-jk)를 입력하고, 로그인 후 '2단계 인증 > 휴대폰 바꾸기'에서 남은 복구 코드로 다시 등록하세요.
+        복구 코드가 없으면 관리자에게 '2단계 초기화'를 요청하세요.</p>
       <div data-error></div>
       <button class="btn primary auth-submit" type="submit">확인</button>
       <button class="btn ghost" type="button" data-cancel>로그아웃</button>
@@ -113,13 +122,13 @@ export async function showMfaSetup({ forced = false } = {}) {
   const grouped = setup.secret.match(/.{1,4}/g).join(' ');
   shell(html`
     <h1 class="auth-title">2단계 인증 등록</h1>
-    ${forced ? html`<div class="hint-box" style="margin-bottom:12px">관리 권한이 있는 계정은 2단계 인증을 써야 계속할 수 있습니다.</div>` : ''}
+    ${forced ? html`<div class="hint-box" style="margin-bottom:12px">관리 권한이 있는 계정은 2단계 인증을 등록해야 합니다.</div>` : ''}
     <ol class="auth-steps">
-      <li>휴대폰에 인증 앱(Google Authenticator·Microsoft Authenticator 등)을 엽니다.</li>
-      <li>'키 직접 입력'(설정 키 입력)을 고르고 계정 이름에 <b>${me?.username ?? ''}</b>, 키에 아래 값을 넣습니다 (시간 기준).
+      <li>휴대폰에서 인증 앱(Google Authenticator, Microsoft Authenticator 등)을 엽니다.</li>
+      <li>'설정 키 입력'(키 직접 입력)을 선택하고 계정 이름에 <b>${me?.username ?? ''}</b>, 키에 아래 값을 입력합니다. 키 유형은 시간 기준입니다.
         <div class="mfa-secret mono" data-secret>${grouped}</div>
-        <details class="muted" style="font-size:12px"><summary>등록 주소 (otpauth)</summary><code style="word-break:break-all">${setup.uri}</code></details></li>
-      <li>앱에 나온 6자리 코드를 넣습니다.</li>
+        <details class="muted" style="font-size:var(--fs-12)"><summary>등록 주소 (otpauth)</summary><code style="word-break:break-all">${setup.uri}</code></details></li>
+      <li>앱에 표시된 6자리 코드를 입력합니다.</li>
     </ol>
     <form class="auth-form">
       <label>6자리 코드<input class="input mono" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required autofocus></label>
@@ -146,15 +155,15 @@ function showRecoveryCodes(codes, forced) {
   screen = 'mfa_codes';
   shell(html`
     <h1 class="auth-title">복구 코드</h1>
-    <div class="hint-box" style="margin-bottom:12px">휴대폰을 잃었을 때 인증 코드 대신 한 번씩 쓸 수 있습니다. <b>지금만 보입니다</b> —
-      인쇄하거나 안전한 곳(금고·비밀번호 관리자)에 적어 두세요.</div>
+    <div class="hint-box" style="margin-bottom:12px">휴대폰을 분실했을 때 인증 코드 대신 사용하며, 코드마다 한 번만 쓸 수 있습니다.
+      <b>이 화면을 닫으면 다시 볼 수 없으므로</b> 안전한 곳에 보관하세요.</div>
     <div class="mfa-codes mono">${codes.map((c) => html`<span>${c}</span>`)}</div>
     <div class="auth-form">
       <button class="btn" type="button" data-copy>복사</button>
-      <button class="btn primary auth-submit" type="button" data-done>적어 두었습니다</button>
+      <button class="btn primary auth-submit" type="button" data-done>확인</button>
     </div>`);
   root().querySelector('[data-copy]').addEventListener('click', async (e) => {
-    try { await navigator.clipboard.writeText(codes.join('\n')); e.target.textContent = '복사했습니다'; } catch { /* 클립보드 권한 없음 */ }
+    try { await navigator.clipboard.writeText(codes.join('\n')); e.target.textContent = '복사됨'; } catch { /* 클립보드 권한 없음 */ }
   });
   root().querySelector('[data-done]').addEventListener('click', () => {
     screen = null;
@@ -170,12 +179,12 @@ export async function showMfaPanel() {
   screen = 'mfa_panel';
   shell(html`
     <h1 class="auth-title">2단계 인증</h1>
-    <p class="muted" style="margin:-6px 0 12px">사용 중 · 남은 복구 코드 ${status.recovery_left}개${status.required ? ' · 이 계정은 필수' : ''}</p>
+    <p class="muted" style="margin:-6px 0 12px">사용 중 · 남은 복구 코드 ${status.recovery_left}개${status.required ? ' · 필수 계정' : ''}</p>
     <form class="auth-form">
-      <label>지금 인증 앱의 6자리 코드 (휴대폰 바꾸기는 복구 코드도 됨)<input class="input mono" name="code" autocomplete="one-time-code" maxlength="20" required autofocus></label>
+      <label>인증 앱의 6자리 코드 (휴대폰 바꾸기는 복구 코드도 가능)<input class="input mono" name="code" autocomplete="one-time-code" maxlength="20" required autofocus></label>
       <div data-error></div>
       <button class="btn" type="submit" data-act="recovery">복구 코드 새로 받기</button>
-      <button class="btn" type="submit" data-act="reenroll" title="지금 코드나 남은 복구 코드 하나로 지우고 새 휴대폰에 등록합니다">휴대폰 바꾸기 (다시 등록)</button>
+      <button class="btn" type="submit" data-act="reenroll" title="기존 등록을 삭제하고 새 휴대폰에 등록합니다.">휴대폰 바꾸기 (다시 등록)</button>
       ${status.required ? '' : html`<button class="btn ghost tag-bad" type="submit" data-act="disable">2단계 인증 끄기</button>`}
       <button class="btn ghost" type="button" data-cancel>닫기</button>
     </form>`);
@@ -246,8 +255,8 @@ export function showPasswordChange({ forced = false } = {}) {
   if (screen === 'password') return;
   screen = 'password';
   if (forced) stopApp();
-  const reason = me?.must_change_password ? '임시 비밀번호로 로그인했습니다. 새 비밀번호로 바꿔야 계속할 수 있습니다.'
-    : me?.password_expired ? `비밀번호를 바꾼 지 ${me.password_max_age_days}일이 지났습니다. 새 비밀번호로 바꿔 주세요.` : '';
+  const reason = me?.must_change_password ? '임시 비밀번호로 로그인했습니다. 새 비밀번호로 변경하세요.'
+    : me?.password_expired ? `비밀번호 변경 주기 ${me.password_max_age_days}일이 지났습니다. 새 비밀번호로 변경하세요.` : '';
   shell(html`
     <h1 class="auth-title">비밀번호 변경</h1>
     ${me ? html`<p class="muted" style="margin:-6px 0 12px">${me.display_name || me.username} (${me.username})</p>` : ''}
@@ -267,7 +276,7 @@ export function showPasswordChange({ forced = false } = {}) {
     e.preventDefault();
     const errorEl = form.querySelector('[data-error]');
     if (form.next.value !== form.confirm.value) {
-      errorEl.innerHTML = errorBox(new Error('새 비밀번호와 확인 값이 다릅니다'));
+      errorEl.innerHTML = errorBox(new Error('새 비밀번호와 확인 값이 다릅니다. 다시 입력하세요.'));
       return;
     }
     try {

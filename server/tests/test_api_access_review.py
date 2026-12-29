@@ -74,7 +74,7 @@ def test_review_flow_with_two_step_approval(ctx):
     by = {u["username"]: u for u in r["users"]}
     assert set(by) == {"admin", "boss", "kim", "old"} and r["status"] == "open" and r["active"] == 3
     assert by["kim"]["groups"] == ["의료정보과"] and by["kim"]["permissions"] == ["alerts.handle"] and by["kim"]["scoped"]
-    assert not by["old"]["is_active"] and by["admin"]["permissions"] == ["(관리자 — 모든 기능)"]
+    assert not by["old"]["is_active"] and by["admin"]["permissions"] == ["관리자 (모든 기능)"]
 
     assert _entry(admin, rid, kind="sign").status_code == 422                     # 다 정하기 전에는 서명 못 함
     assert _entry(admin, rid, kind="decision", user_id=ids["kim"], decision="revoke").status_code == 422   # 회수는 사유 필수
@@ -128,7 +128,7 @@ def test_follow_up_overdue_in_readiness_and_report(ctx):
     off = {**facts, "access_review": admin.portal.call(review.overview, now, 0)}
     assert {i.key: i for i in readiness.judge(off)}["access_review"].status == "bad"
     payload = admin.portal.call(builder.build, "daily", now - timedelta(hours=1), now + timedelta(minutes=1))
-    assert any("회수로 정했는데 아직 켜진 계정 1개: kim" in a["text"] for a in payload["attention"])
+    assert any("회수로 결정했으나 활성 상태인 계정 1개: kim" in a["text"] for a in payload["attention"])
     old = {k: v for k, v in payload.items() if k != "access_review"}
     assert builder._attention(old) is not None            # B-72 2단계 이전 보고서도 판단한다
     assert admin.patch(f"/api/users/{kim_id}", json={"is_active": False}, headers=CSRF).status_code == 200

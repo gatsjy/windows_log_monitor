@@ -202,7 +202,7 @@ def test_scheduler_creates_once_and_sends(ctx):
     listed = next(r for r in ctx["reviewer"].get("/api/reports", headers=CSRF).json()["items"] if r["id"] == made[0])
     for seen in (listed, ctx["reviewer"].get(f"/api/reports/{made[0]}", headers=CSRF).json()):
         assert [(d["target"], d["status"]) for d in seen["deliveries"]] == [("보고서수신", "sent"), ("운영팀", "failed")]
-        assert seen["deliveries"][0]["error"] is None and "권한이 있는 사람에게만" in seen["deliveries"][1]["error"]
+        assert seen["deliveries"][0]["error"] is None and "권한이 있는 사용자에게만" in seen["deliveries"][1]["error"]
         assert row["deliveries"][1]["error"] not in str(seen)
     # 다시 보내기 (설정·관리 권한): 기본은 못 받은 곳(운영팀)만 — 이미 받은 웹훅에 또 보내지 않는다
     assert ctx["reviewer"].post(f"/api/reports/{made[0]}/send", headers=CSRF).status_code == 403

@@ -102,7 +102,7 @@ def test_folded_links_mean_the_same(case):
 def test_query_error_text():
     with pytest.raises(QueryError) as info:
         parse_terms("event_id:4625 hots:WEB-01")
-    assert str(info.value) == ("검색 문장 15번째 글자 'hots': 알 수 없는 조건 'hots' 입니다. 'host' 를 찾으셨나요?"
+    assert str(info.value) == ("검색 문장 15번째 글자 'hots': 알 수 없는 조건 'hots' 입니다. 비슷한 이름: 'host'."
                                " 글자 그대로 찾으려면 따옴표로 감싸세요.")
     with pytest.raises(QueryError) as info:
         parse_terms("host:")

@@ -22,7 +22,7 @@ function draw(body, cfg, ctx, st) {
 }
 
 export default {
-  label: '시계열 막대',
+  label: '시간대별 막대',
   async render(body, cfg, ctx) {
     const group = cfg.group || 'level';
     const data = await api.get('/api/stats/timeseries', {

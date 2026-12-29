@@ -1,6 +1,6 @@
 {
   "title": "보안 감사",
-  "description": "Windows 보안 로그 중심. 로그온 실패, 계정 잠금, 권한 상승, 감사 로그 삭제 등 ISMS 점검 항목.",
+  "description": "Windows 보안 로그의 로그온 실패, 계정 잠금, 권한 상승, 감사 로그 삭제입니다.",
   "time_range": "24h",
   "refresh_sec": 60,
   "widgets": [
@@ -116,7 +116,7 @@
       "type": "text",
       "title": "참고",
       "w": 12,
-      "text": "사용자·IP 는 공통 필드(user, ip)라 Windows·IIS·MSSQL·SSH 로그에서 같은 이름으로 찾을 수 있습니다.\nWindows 원본 필드는 이름으로 볼 수 있습니다 (예: f.EventData.LogonType — 10 이면 원격 데스크톱).\n이 대시보드는 config/dashboards/security.json 파일이며, 편집 버튼으로 바로 고칠 수 있습니다."
+      "text": "사용자(user)와 IP(ip)는 Windows·IIS·MSSQL·SSH 로그의 공통 필드입니다.\nWindows 원본 필드는 필드 이름으로 검색합니다. 예: f.EventData.LogonType:10 (원격 데스크톱)\n정의 파일은 config/dashboards/security.json 입니다."
     }
   ]
 }

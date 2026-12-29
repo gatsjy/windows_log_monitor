@@ -132,7 +132,7 @@ class OracleConn:
         kwargs: dict[str, Any] = {"user": self.user, "password": self.password, "tcp_connect_timeout": 10}
         if self.mode == "tns":
             if self.tns_alias.upper() not in {a.upper() for a in tns_aliases()}:
-                raise OracleError(f"tnsnames.ora 에 '{self.tns_alias}' 별칭이 없습니다 (환경설정 > Oracle > tnsnames.ora)")
+                raise OracleError(f"tnsnames.ora 에 '{self.tns_alias}' 별칭이 없습니다. 환경설정 > 외부 연동에서 확인하세요")
             kwargs.update(dsn=self.tns_alias, config_dir=str(tns_dir()))
         elif self.mode == "sid":
             kwargs.update(host=self.host, port=self.port, sid=self.sid)

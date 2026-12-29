@@ -104,7 +104,7 @@ rules:
   - name: 서버 응답 없음
     sid: 1000004
     group: 시스템·서비스
-    description: 에이전트가 멈췄거나 서버가 꺼짐 (하트비트 끊김)
+    description: 에이전트 중지 또는 서버 종료 (하트비트 수신 없음)
     kind: agent_silent
     silent_for: 10m
     hosts: [WEB-01, WEB-02, APP-01, DB-01, DC-01, FILE-01]   # 서버만. 비우면 전체 (퇴근 시 꺼지는 PC 까지 알림)
@@ -115,7 +115,7 @@ rules:
   - name: 늘 오던 로그 끊김
     sid: 1000024
     group: 시스템·서비스
-    description: 서버는 살아 있는데 늘 오던 채널(Security 등)이 끊김 — GPO·감사 정책·에이전트 설정 변경을 확인
+    description: 서버는 동작 중이나 평소 들어오던 채널(Security 등)의 수신이 끊김. GPO·감사 정책·에이전트 설정 변경 확인
     kind: stream_silent
     hosts: [WEB-01, WEB-02, APP-01, DB-01, DC-01, FILE-01]   # 서버만. 비우면 모든 PC (평소 꾸준히 오는 채널만 봄)
     severity: warning
@@ -126,7 +126,7 @@ rules:
   - name: 로그온 실패 급증
     sid: 1000005
     group: 계정·인증 공격
-    description: 한 PC 에 로그온 실패가 몰림 — 계정·출발지 IP 는 상세의 원본 데이터 참고
+    description: 한 PC 에서 로그온 실패가 짧은 시간에 반복됨. 계정·출발지 IP 는 로그 상세에서 확인
     match: { event_id: "4625" }
     window: 10m
     threshold: 20
@@ -138,7 +138,7 @@ rules:
   - name: 무차별 대입 (출발지 IP 기준)
     sid: 1000006
     group: 계정·인증 공격
-    description: 한 IP 가 여러 PC·계정에 로그온을 시도 (password spraying 포함)
+    description: 한 IP 에서 여러 PC·계정으로 로그온 시도 (패스워드 스프레이 포함)
     match: { event_id: "4625,4771" }
     group_by: ip
     window: 10m
@@ -166,7 +166,7 @@ rules:
   - name: 패스워드 스프레이
     sid: 1000021
     group: 계정·인증 공격
-    description: 한 IP 가 짧은 시간에 서로 다른 계정 여러 개로 로그온을 시도 — 계정마다 한두 번씩이라 잠금(4740)을 피한다
+    description: 한 IP 에서 짧은 시간에 서로 다른 계정 여러 개로 로그온 시도. 계정당 시도 횟수가 적으면 계정 잠금(4740)이 발생하지 않음
     match: { event_id: "4625,4771" }
     group_by: ip
     window: 10m
@@ -180,7 +180,7 @@ rules:
   - name: 없는 계정으로 로그온 시도
     sid: 1000022
     group: 계정·인증 공격
-    description: 한 IP 가 존재하지 않는 계정 이름 여러 개로 로그온 (SubStatus 0xc0000064 — 계정 이름 추측)
+    description: 한 IP 에서 존재하지 않는 계정 이름 여러 개로 로그온 시도 (SubStatus 0xc0000064). 계정 이름 추측 의심
     match: { event_id: "4625", f.EventData.SubStatus: "0xc0000064" }
     group_by: ip
     window: 5m
@@ -195,7 +195,7 @@ rules:
   - name: 한 계정이 여러 서버에 원격 데스크톱
     sid: 1000023
     group: 계정·인증 공격
-    description: "한 계정이 30분 안에 서로 다른 PC 3대 이상에 원격 데스크톱(로그온 유형 10)으로 로그온 — 횡적 이동(랜섬웨어 전 단계) 의심. 관리자 작업이면 검색 문장의 -user:이름 으로 뺀다"
+    description: "한 계정이 30분 안에 서로 다른 PC 3대 이상에 원격 데스크톱(로그온 유형 10)으로 로그온. 횡적 이동 의심. 관리자 계정은 검색 문장의 -user:이름 으로 제외"
     match: { event_id: "4624", f.EventData.LogonType: "10" }
     group_by: user
     window: 30m
@@ -209,7 +209,7 @@ rules:
   - name: 원격 데스크톱 새 출발지
     sid: 1000025
     group: 계정·인증 공격
-    description: "계정이 최근 30일 동안 없던 IP 에서 원격 데스크톱(로그온 유형 10)으로 로그온 — 탈취한 계정의 새 출발지 의심. 처음 14일은 배우기만. 관찰 모드로 오탐을 본 뒤 켠다"
+    description: "계정이 최근 30일 동안 접속한 적 없는 IP 에서 원격 데스크톱(로그온 유형 10)으로 로그온. 계정 탈취 의심. 처음 14일은 학습 기간이며, 관찰 모드에서 오탐을 확인한 뒤 활성화"
     kind: new_terms
     mode: observe
     match: { event_id: "4624", f.EventData.LogonType: "10" }
@@ -236,7 +236,7 @@ rules:
   - name: 관리자 그룹에 구성원 추가
     sid: 1000009
     group: 권한·지속성
-    description: 로컬 Administrators 그룹(S-1-5-32-544)에 계정이 추가됨 — 권한 상승 의심
+    description: 로컬 Administrators 그룹(S-1-5-32-544)에 계정이 추가됨. 권한 상승 의심
     match: { event_id: "4732", f.EventData.TargetSid: "S-1-5-32-544" }
     window: 5m
     threshold: 1
@@ -259,7 +259,7 @@ rules:
   - name: 새 서비스 설치
     sid: 1000011
     group: 권한·지속성
-    description: 서비스 설치(7045/4697) — 악성 코드의 지속성 확보에 자주 쓰임. 실행 파일 경로(ImagePath) 확인
+    description: 서비스 설치 (7045, 4697). 악성 코드의 지속성 확보에 자주 사용됨. 실행 파일 경로(ImagePath) 확인
     match: { event_id: "7045,4697" }
     window: 5m
     threshold: 1
@@ -283,7 +283,7 @@ rules:
   - name: 보안 감사 로그 삭제
     sid: 1000013
     group: 흔적 삭제·감사 무력화
-    description: 보안 로그(1102) 또는 다른 이벤트 로그(104)가 지워짐 — 흔적 삭제 시도일 수 있음
+    description: 보안 로그(1102) 또는 다른 이벤트 로그(104)가 삭제됨. 흔적 삭제 시도 의심
     # 이벤트 로그 서비스의 것만 — 104 같은 낮은 번호는 업무 프로그램도 Application 로그에 쓴다 (표본 B-45 에서 찾음).
     # 1102 는 Security, 104 는 System 에만 남는다 — 채널도 적어 두면 규칙별 데이터 유무가 Application 의 104 를 세지 않는다
     match: { event_id: "1102,104", provider: Microsoft-Windows-Eventlog, channel: "Security,System" }
@@ -309,7 +309,7 @@ rules:
   - name: 의심스러운 PowerShell 실행
     sid: 1000015
     group: 실행·악성 코드
-    description: 원격 스크립트 내려받기·인코딩된 명령 등 공격 도구에서 흔한 패턴 (스크립트 블록 로깅 4104 필요)
+    description: 원격 스크립트 내려받기, 인코딩된 명령 등 공격 도구에서 자주 쓰는 패턴 (스크립트 블록 로깅 4104 필요)
     match:
       event_id: "4104"
       q: "DownloadString|DownloadFile|FromBase64String|EncodedCommand|Invoke-Expression|IEX (|Net.WebClient|Invoke-Mimikatz"
@@ -323,7 +323,7 @@ rules:
   - name: 백신 악성 코드 탐지
     sid: 1000016
     group: 실행·악성 코드
-    description: Microsoft Defender 가 악성 코드를 찾았거나 조치함 (1116, 1117)
+    description: Microsoft Defender 의 악성 코드 탐지 또는 조치 (1116, 1117)
     match: { category: defender, event_id: "1116,1117" }
     window: 5m
     threshold: 1
@@ -336,7 +336,7 @@ rules:
   - name: 웹 서버 오류 급증
     sid: 1000017
     group: 웹·DB·Linux
-    description: IIS 5xx 응답이 짧은 시간에 몰림
+    description: IIS 5xx 응답이 짧은 시간에 반복됨
     match: { source: iis, level: "2" }
     window: 5m
     threshold: 20
@@ -349,7 +349,7 @@ rules:
   - name: SQL Server 로그인 실패 급증
     sid: 1000018
     group: 웹·DB·Linux
-    description: 한 IP 에서 SQL Server 로그인 실패가 몰림 — Application 로그(공급자 MSSQLSERVER·MSSQL$인스턴스)로 센다
+    description: 한 IP 에서 SQL Server 로그인 실패가 반복됨. Application 로그(공급자 MSSQLSERVER·MSSQL$인스턴스) 기준
     # 같은 실패가 ERRORLOG(-MssqlErrorlog)로도 온다 — 둘 다 세면 기준 10건이 실제 5번에 울린다(표본 B-45 검토). Application 로그는
     # 에이전트 기본 채널이고 SQL Server 는 로그인 실패를 늘 거기에 남긴다(Microsoft 오류표 'Event logged: Yes').
     # 18456 만이 아니다 — 잠긴 계정(18486)·꺼진 계정(18470)·암호 만료(18487)·암호 변경 필요(18488)도 같은 'Login failed'
@@ -391,7 +391,7 @@ rules:
   - name: 공격 흐름 (여러 전술)
     sid: 1000026
     group: 계정·인증 공격
-    description: "같은 PC·계정·IP 에서 1시간 안에 서로 다른 공격 단계(예: 무차별 대입 → 로그온 → 새 서비스 → 감사 로그 삭제)의 알림이 이어졌습니다 — 한 사고로 보고 묶은 알림을 함께 조사하세요"
+    description: "같은 PC·계정·IP 에서 1시간 안에 서로 다른 공격 단계(예: 무차별 대입 → 로그온 → 새 서비스 → 감사 로그 삭제)의 알림이 발생했습니다. 묶인 알림을 함께 조사하세요."
     kind: correlation
     mode: observe
     window: 1h

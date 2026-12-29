@@ -284,17 +284,17 @@ async def _validate(text: str) -> AlertConfig:
                      | {n for p in config.escalations for s in p.steps for n in s.notify if n not in known}
                      | {n for r in config.routes for n in r.notify if n not in known})
     if unknown:
-        raise HTTPException(422, f"없는 알림 대상: {', '.join(unknown)} — 환경설정에서 수신 그룹·외부 연동을 먼저 만드세요")
+        raise HTTPException(422, f"없는 알림 대상: {', '.join(unknown)}. 환경설정에서 수신 그룹이나 외부 연동을 먼저 추가하세요.")
     wanted = {r.match["saved"] for r in config.rules if r.match.get("saved")}
     if missing := sorted(wanted - await repository.saved_search_names()) if wanted else []:
-        raise HTTPException(422, f"없는 저장한 검색: {', '.join(missing)} — 이벤트 검색에서 먼저 저장하세요")
+        raise HTTPException(422, f"없는 저장한 검색: {', '.join(missing)}. 이벤트 검색에서 먼저 저장하세요.")
     now = datetime.now(UTC)
     for rule in config.rules:   # 저장한 검색·걸린 예외와 합친 조건이 검색 문장 한도 안인지 — 넘으면 평가마다 실패한다(검토)
         if rule.match.get("saved"):
             try:
                 await rule_filter(rule, now)
             except FilterError as exc:
-                raise HTTPException(422, f"규칙 '{rule.name}' 을 저장한 검색과 합치면: {exc}") from exc
+                raise HTTPException(422, f"규칙 '{rule.name}' 의 조건과 저장한 검색을 합친 문장 오류: {exc}") from exc
     return config
 
 
@@ -328,15 +328,15 @@ async def _record_versions(*, strict: bool = False) -> None:
     except Exception as exc:   # 저장 뒤라면 저장은 끝났다 — 판본 기록은 엔진의 다음 주기가 다시 한다
         log.exception("알림 설정 판본 기록 실패")
         if strict and engine.unrecorded_file_change():
-            raise HTTPException(503, "서버에서 고친 알림 설정을 아직 기록하지 못했습니다 — 잠시 뒤 다시 저장하세요") from exc
+            raise HTTPException(503, "서버에서 수정한 알림 설정을 아직 기록하지 못했습니다. 잠시 후 다시 저장하세요.") from exc
 
 
 def _require_readable_file() -> None:
     """파일이 깨졌거나 없으면 규칙 하나만 고치는 저장을 막는다 — 빈 틀에 규칙 하나를 더해 쓰면 나머지 규칙이 모두 사라진다
     (검토에서 재현). '고급 편집'의 전체 저장으로 파일부터 고친다."""
     if engine.config_error:
-        raise HTTPException(409, f"알림 설정 파일을 쓸 수 없는 상태입니다: {engine.config_error[:300]} — "
-                                 "'고급 편집'에서 설정 전체를 저장해 먼저 고치세요")
+        raise HTTPException(409, "알림 설정 파일 오류로 저장할 수 없습니다. 'YAML 편집'에서 설정 전체를 저장하세요. "
+                                 f"오류: {engine.config_error[:300]}")
 
 
 def _current_text() -> str:
@@ -354,7 +354,7 @@ async def save_alert_config(request: Request, confirm_empty: bool = False,
     config = await _validate(text)
     engine.reload()   # 서버에서 고친 파일의 규칙 수로 견준다
     if not config.rules and engine.config.rules and not confirm_empty:
-        raise HTTPException(422, f"저장하면 알림 규칙 {len(engine.config.rules)}개가 모두 없어져 탐지가 멈춥니다. 정말 비우려면 확인이 필요합니다",
+        raise HTTPException(422, f"저장하면 알림 규칙 {len(engine.config.rules)}개가 모두 삭제되고 탐지가 중지됩니다. 확인이 필요합니다.",
                             headers={"X-WLM-Reason": "confirm_empty"})
     await _store(text, admin, request, "alerts.config.save", {"rules": len(config.rules)})
     return {"ok": True, "rules": len(config.rules)}
@@ -365,9 +365,9 @@ def _duration_text(seconds: Any, field: str) -> str:
     try:
         sec = int(seconds)
     except (TypeError, ValueError) as exc:
-        raise HTTPException(422, f"{field}: 숫자(초)여야 합니다") from exc
+        raise HTTPException(422, f"{field}: 숫자(초)로 입력하세요") from exc
     if sec <= 0:
-        raise HTTPException(422, f"{field}: 0보다 커야 합니다")
+        raise HTTPException(422, f"{field}: 1 이상으로 입력하세요")
     for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
         if sec % size == 0:
             return f"{sec // size}{unit}"
@@ -434,7 +434,7 @@ def _clean_rule(raw: dict[str, Any]) -> dict[str, Any]:
     elif kind == "new_terms":
         rule["match"] = {str(k).strip(): str(v).strip() for k, v in (raw.get("match") or {}).items() if str(k).strip() and str(v).strip()}
         rule["fields"] = str_list("fields")
-        for key, label in (("history", "다시 새로 볼 기간"), ("learn", "배우는 기간")):
+        for key, label in (("history", "새 값 판단 기간"), ("learn", "학습 기간")):
             rule[key] = _duration_text(raw.get(f"{key}_sec", 30 * 86400 if key == "history" else 14 * 86400), label)
         for key, default in (("max_terms", 50000), ("burst", 20)):
             try:
@@ -644,7 +644,7 @@ async def _preview_correlation(request: Request, admin: User, rule: Rule, now: d
     """상관 알림 (B-67 2단계) 미리보기: 최근 N시간의 알림에 이 규칙을 적용했다면 — 개체·전술·묶은 알림 수. 그리고 지금 규칙들이
     어느 전술을 덮는지(태그). 상관 알림처럼 모든 규칙·PC 의 알림을 묶으므로 조회 범위가 없는 사람만, 계정·IP 가 보이면 접속기록."""
     if admin.scopes is not None:
-        raise HTTPException(403, "상관 알림은 모든 규칙·PC 의 알림을 묶어 봐서 조회 범위가 있는 사용자는 미리 볼 수 없습니다")
+        raise HTTPException(403, "상관 알림 규칙의 미리보기는 조회 범위 제한이 없는 사용자만 사용할 수 있습니다.")
     rows = await repository.correlation_sources(now - timedelta(hours=hours), now, correlation.SOURCE_MAX + 1)
     found = correlation.preview(correlation.with_tactics(rows[-correlation.SOURCE_MAX:]), rule.entities, rule.min_tactics, rule.window,
                                 rule.hub_hosts)
@@ -688,7 +688,7 @@ class RuleTestBody(BaseModel):
 async def _test_event(body: RuleTestBody, user: User, request: Request, rule_name: str) -> dict[str, Any]:
     """시험할 이벤트 — 저장된 것(조회 범위·접속기록) 또는 붙여 넣은 원본을 수집과 같은 정규화로."""
     if (body.event_id is None) == (body.sample is None):
-        raise HTTPException(400, "이벤트 번호나 원본 중 하나를 주세요")
+        raise HTTPException(400, "이벤트 번호를 입력하거나 원본을 붙여 넣으세요.")
     if body.event_id is not None:
         row = await repository.get_event(body.event_id)
         if row is None or not scopes_allow(user.scopes, row.get("category"), row.get("host")):
@@ -703,12 +703,12 @@ async def _test_event(body: RuleTestBody, user: User, request: Request, rule_nam
     body.sample = _fix_surrogates(body.sample)
     # 크기는 받은 본문 길이로 — json.dumps 로 다시 재면 깊게 겹친 표본에서 RecursionError(500)였다(검토)
     if len(await request.body()) > SAMPLE_MAX_BYTES + 4096:
-        raise HTTPException(413, f"원본은 {SAMPLE_MAX_BYTES // 1024}KB 까지입니다")
+        raise HTTPException(413, f"원본은 최대 {SAMPLE_MAX_BYTES // 1024}KB 입니다")
     now = datetime.now(UTC)
     iis_ctx = await repository.iis_context(layout_keys([body.sample]))
     item = normalize_sample(body.sample, now, iis_ctx)
     if not isinstance(item, Event):
-        raise HTTPException(400, "로그 레코드가 아닙니다 (하트비트나 IIS 머리줄은 저장하지 않습니다)")
+        raise HTTPException(400, "로그 레코드가 아닙니다. 하트비트와 IIS 헤더 줄은 시험할 수 없습니다.")
     return item.to_live(now)
 
 
@@ -734,7 +734,7 @@ async def test_rule(body: RuleTestBody, request: Request, user: User = Depends(r
     elif body.rule:
         rule = _check_one(_clean_rule({**body.rule, "name": body.rule.get("name") or "(시험)"}), need_notify=False)
     else:
-        raise HTTPException(400, "규칙을 주세요")
+        raise HTTPException(400, "시험할 규칙을 지정하세요")
     if rule.kind not in ("count", "new_terms"):
         raise HTTPException(400, "끊김·상관 알림 규칙은 로그 하나로 시험할 수 없습니다")
     now = datetime.now(UTC)
@@ -775,9 +775,9 @@ def _exception_rule(name: str) -> Rule:
     if rule is None:
         raise HTTPException(404, f"규칙 '{name}' 이(가) 없습니다")
     if rule.kind in SILENT_KINDS:
-        raise HTTPException(400, "끊김 규칙에는 예외 대신 대상(hosts)·무음을 씁니다")
+        raise HTTPException(400, "끊김 규칙에는 예외를 추가할 수 없습니다. 대상(hosts)이나 무음을 사용하세요.")
     if rule.kind == "correlation":
-        raise HTTPException(400, "상관 알림은 로그가 아니라 다른 규칙의 알림을 봅니다 — 그 규칙에 예외를 거세요")
+        raise HTTPException(400, "상관 알림 규칙에는 예외를 추가할 수 없습니다. 원인 알림의 규칙에 추가하세요.")
     return rule
 
 
@@ -788,7 +788,7 @@ def _exception_term(text: str) -> str:
     except QueryError as exc:
         raise HTTPException(400, f"조건을 읽을 수 없습니다: {exc}") from exc
     if len(terms) != 1 or terms[0].neg:
-        raise HTTPException(400, "예외는 조건 하나입니다 (예: user:svc_backup, ip:10.0.0.5,10.0.0.6, host:BACKUP-01)")
+        raise HTTPException(400, "예외 조건은 하나만 입력하세요 (예: user:svc_backup, ip:10.0.0.5,10.0.0.6, host:BACKUP-01).")
     if terms[0].key == "account":
         raise HTTPException(400, ACCOUNT_EXCLUDE_ERROR)
     return format_term(terms[0])
@@ -833,10 +833,10 @@ async def add_exception(body: ExceptionBody, request: Request, admin: User = Dep
     rule, term = _exception_rule(body.rule), _exception_term(body.term)
     reason = body.reason.strip()
     if len(reason) < 2:
-        raise HTTPException(400, "예외 사유를 적어 주세요 (예: 백업 서비스 계정 — 매일 02시 정상 로그온)")
+        raise HTTPException(400, "예외 사유를 입력하세요 (예: 백업 서비스 계정, 매일 02시 정상 로그온).")
     now = datetime.now(UTC)
     if body.expires_at and body.expires_at <= now:
-        raise HTTPException(400, "만료 시각은 지금 뒤여야 합니다")
+        raise HTTPException(400, "만료 시각은 현재 시각 이후로 지정하세요")
     effect = await _exception_effect(rule, term, admin, now)
     row = await repository.add_rule_exception(rule.name, term, reason, admin.username, body.expires_at, body.review_at)
     await db.audit(admin.username, "alerts.exception.add", rule.name,
@@ -845,7 +845,7 @@ async def add_exception(body: ExceptionBody, request: Request, admin: User = Dep
                     "review_at": body.review_at.isoformat() if body.review_at else None,
                     "removed_24h": effect["removed"]}, actor_ip=client_ip(request))
     until = local(body.expires_at) if body.expires_at else "만료 없음"
-    await adminwatch.notify(admin.username, "알림 규칙 예외를 더했습니다 — 이 조건의 이벤트는 이제 알리지 않습니다",
+    await adminwatch.notify(admin.username, "알림 규칙 예외를 추가했습니다. 해당 조건의 이벤트는 알리지 않습니다.",
                             [f"규칙 '{rule.name}' 에서 {term} 제외 (최근 24시간 {effect['removed']:,}건)", f"사유: {reason}",
                              f"만료: {until}"])
     return {**row, "state": _exception_state(row, now), **effect}
@@ -856,7 +856,7 @@ async def end_exception(exception_id: int, body: ExceptionEndBody, request: Requ
                         admin: User = Depends(require_permission("alerts.manage"))):
     row = await repository.end_rule_exception(exception_id, admin.username, body.reason.strip() or None)
     if row is None:
-        raise HTTPException(404, "끝낼 예외가 없습니다 (이미 끝났거나 없음)")
+        raise HTTPException(404, "예외가 없거나 이미 종료되었습니다")
     await db.audit(admin.username, "alerts.exception.end", row["rule"], {"id": exception_id, "term": row["term"],
                                                                          "reason": row["end_reason"]}, actor_ip=client_ip(request))
     return {**row, "state": "ended"}
@@ -910,7 +910,7 @@ async def handle_alerts(body: HandleBody, request: Request, user: User = Depends
     note = body.note.strip()
     if body.action == "resolve" and body.resolution is None:
         # 닫을 때 정탐·오탐을 남겨야 규칙을 고치거나 끌지 데이터로 정한다 (B-44)
-        raise HTTPException(422, "종료 분류를 고르세요 (정탐·오탐·판단 불가)")
+        raise HTTPException(422, "종료 분류를 선택하세요 (정탐·오탐·판단 불가).")
     # 같은 규칙·대상·PC(처음 보는 값의 payload 의 PC)의 알림은 보이는지 여부도 같다 → 보이는 알림에서 넓혀도 범위를 벗어나지 않는다
     changed = await repository.handle_alerts(visible, body.action, user.username, note, with_related=body.with_related,
                                              resolution=body.resolution if body.action == "resolve" else None)
@@ -994,8 +994,8 @@ def _check_host_only_target(rule: str | None, group_key: str | None, target: str
     pc_target = (found.kind in ("agent_silent", "stream_silent") or (found.kind == "count" and found.group_by == "host")
                  or (found.kind == "new_terms" and (target == "pc" or tuple(found.terms_fields) == ("host",))))
     if not pc_target:
-        raise HTTPException(422, "조회 범위가 PC 로 정해진 사용자의 무음은 PC 에만 걸립니다 — 이 대상은 PC 가 아닙니다"
-                                 "(처음 보는 값 규칙이면 대상 종류를 'PC 이름'으로 고르세요)")
+        raise HTTPException(422, "조회 범위가 PC 로 제한된 사용자는 PC 에만 무음을 설정할 수 있습니다. "
+                                 "처음 보는 값 규칙은 대상 종류를 'PC 이름'으로 선택하세요.")
 
 
 def _check_silence_scope(user: User, rule: str | None, group_key: str | None, host_only: bool = True) -> None:
@@ -1004,7 +1004,7 @@ def _check_silence_scope(user: User, rule: str | None, group_key: str | None, ho
     if user.scopes is None:
         return
     if not silence_target_visible(user, rule, group_key, host_only):
-        raise HTTPException(403, "조회 범위가 정해진 사용자는 볼 수 있는 규칙·대상 한 개에만 무음을 걸 수 있습니다")
+        raise HTTPException(403, "조회 범위가 제한된 사용자는 조회할 수 있는 규칙과 대상을 하나씩 지정해야 무음을 설정할 수 있습니다.")
 
 
 @router.get("/api/alerts/silences")
@@ -1036,7 +1036,7 @@ async def create_silence(body: SilenceBody, request: Request, user: User = Depen
     starts_at = max(body.starts_at or now, now)  # 지난 시각부터 걸어도 이미 보낸 알림은 바뀌지 않는다
     # 끝 시각을 '지금부터 30일 안'으로 묶는다. 길이만 묶으면 미래에 시작하는 무음을 이어 붙여 60일도 막을 수 있다.
     # 시작 시각을 먼저 확인해야 아주 먼 시각 + 기간 계산이 넘치지(OverflowError → 500) 않는다
-    too_long = HTTPException(422, f"무음은 지금부터 {MAX_SILENCE.days}일 안에 끝나야 합니다. 더 길면 규칙을 끄세요")
+    too_long = HTTPException(422, f"무음은 최대 {MAX_SILENCE.days}일입니다. 더 오래 중지하려면 규칙을 끄세요.")
     if starts_at - now >= MAX_SILENCE:
         raise too_long
     if body.ends_at is not None:
@@ -1044,9 +1044,9 @@ async def create_silence(body: SilenceBody, request: Request, user: User = Depen
     elif body.duration_sec is not None:
         ends_at = starts_at + timedelta(seconds=body.duration_sec)
     else:
-        raise HTTPException(422, "끝나는 시각이나 기간을 정하세요")
+        raise HTTPException(422, "종료 시각이나 기간을 지정하세요")
     if ends_at <= starts_at:
-        raise HTTPException(422, "끝나는 시각이 시작 시각보다 뒤여야 합니다")
+        raise HTTPException(422, "종료 시각은 시작 시각 이후로 지정하세요")
     if ends_at - now > MAX_SILENCE:
         raise too_long
     reason = body.reason.strip()
@@ -1070,7 +1070,7 @@ async def create_silence(body: SilenceBody, request: Request, user: User = Depen
         try:
             await engine.notify_change(
                 f"넓은 무음: {target} ({span})",
-                [f"무음 #{silence_id} {target}: {span}", f"사유: {reason}", f"건 사람: {user.username}"],
+                [f"무음 #{silence_id} {target}: {span}", f"사유: {reason}", f"설정한 사용자: {user.username}"],
                 rules, f"무음 · {user.username}")
         except Exception:
             log.exception("넓은 무음 알림 실패 (무음 #%s)", silence_id)

@@ -80,7 +80,7 @@ def test_report_and_readiness_show_missing_systems(ctx):
     payload = ctx["admin"].portal.call(builder.build, "daily", now - timedelta(hours=1), now + timedelta(minutes=1))
     listed = payload["agents"]["assets"]
     assert listed["total"] == 4 and listed["critical_missing"] == 1
-    assert any("로그가 오지 않는 중요 시스템 1대: EMR-01" in a["text"] for a in payload["attention"])
+    assert any("로그 수신이 없는 중요 시스템 1대: EMR-01" in a["text"] for a in payload["attention"])
     page = render.html(payload, 1)
     assert "수집 대상 대조" in page and "EMR-01" in page and "한 번도 없음" in page
     old = {**payload, "agents": {k: v for k, v in payload["agents"].items() if k != "assets"}}

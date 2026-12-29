@@ -17,6 +17,7 @@ INGEST_PORT=""
 SYSLOG=0
 UPGRADE=0
 PUBLIC_URL=""
+TLS_OPT=0
 while [ $# -gt 0 ]; do
   case "$1" in   # 값을 받는 옵션이 끝에 값 없이 오면 shift 2 가 실패해 같은 자리를 끝없이 돈다
     --target|--pgdata|--docker-data-root|--port|--ingest-port|--public-url|--tls-name|--tls-ip|--tls-cert|--tls-key|--tls-ca)
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
     --upgrade) UPGRADE=1; shift ;;
     --public-url) PUBLIC_URL=$2; shift 2 ;;
     --install-docker|--tls-name|--tls-ip|--tls-cert|--tls-key|--tls-ca)   # install.sh 옵션 — 점검과 무관
-      case "$1" in --install-docker) shift ;; *) shift 2 ;; esac ;;
+      case "$1" in --install-docker) shift ;; *) TLS_OPT=1; shift 2 ;; esac ;;
     -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
     *) echo "알 수 없는 옵션: $1 (--help 참고)" >&2; exit 2 ;;
   esac
@@ -138,9 +139,11 @@ show_disk() {  # 이름 경로 최소KB 권장KB 설명
   elif [ "$free" -lt "$rec" ]; then warn "$what $path → $mnt 남은 공간 $(gib "$free") — $(gib "$rec") 이상 권장. $note"
   else ok "$what $path → $mnt 남은 공간 $(gib "$free")"; fi
 }
-if [ -n "$PGDATA_DIR" ]; then
+DB_DIR=$PGDATA_DIR   # 업그레이드면 설치·옮기기 때 기록한 폴더도 — 아니면 다른 디스크에 있는 DB 몫까지 Docker 디스크에서 요구해 [실패]가 난다
+[ -n "$DB_DIR" ] || [ "$UPGRADE" != 1 ] || [ ! -r "$TARGET/.env" ] || DB_DIR=$(sed -n 's/^WLM_PGDATA_DIR=\([^ #]*\).*/\1/p' "$TARGET/.env" | tail -1)
+if [ -n "$DB_DIR" ]; then
   show_disk "Docker 데이터(이미지)" "$DROOT" "$IMG_NEED" $((20 * 1048576)) "이미지·컨테이너 로그"
-  show_disk "DB 데이터 (--pgdata)" "$PGDATA_DIR" $((10 * 1048576)) $((100 * 1048576)) "PC 50대 기준 100GB (PERFORMANCE.md §5)"
+  show_disk "DB 데이터 (--pgdata)" "$DB_DIR" $((10 * 1048576)) $((100 * 1048576)) "PC 50대 기준 100GB (PERFORMANCE.md §5)"
 else
   show_disk "Docker 데이터(이미지 + DB)" "$DROOT" $((10 * 1048576)) $((100 * 1048576)) "DB 를 다른 디스크에 두려면 --pgdata (§7.6)"
 fi
@@ -171,7 +174,9 @@ fi
 
 # 에이전트가 붙는 수집 포트 — 업그레이드는 install.sh 가 주소·포트 옵션을 쓰지 않으므로 설치된 .env 대로 본다
 # (평문으로 쓰는 서버에 TLS 포트 6977 을 열라고 안내했다 — 리허설에서 발견)
-tls=1; case "$PUBLIC_URL" in http://*) tls=0 ;; esac
+AUTO_URL=""; [ -n "$PUBLIC_URL" ] || AUTO_URL=" (이 서버의 IP — 다른 주소로 접속하면 --public-url)"
+PUBLIC_URL=$(public_url "$PUBLIC_URL" "${PORT:-8080}")
+tls=0; case "$PUBLIC_URL" in https://*) tls=1 ;; esac
 TLS_PORT=6977
 if [ "$UPGRADE" = 1 ] && [ -r "$TARGET/.env" ]; then
   env_val() { tr -d '\r' < "$TARGET/.env" | sed -n "s/^$1=\([^ #]*\).*/\1/p" | tail -1; }
@@ -234,7 +239,14 @@ section "설치 상태"
 if [ -f "$TARGET/.env" ]; then
   if [ "$UPGRADE" = 1 ]; then ok "기존 설치 $TARGET → --upgrade"; else warn "이미 설치되어 있습니다: $TARGET — 새 버전이면 --upgrade"; fi
 else
-  if [ "$UPGRADE" = 1 ]; then bad "업그레이드할 설치가 없습니다: $TARGET/.env — 설치할 때 --target 을 줬으면 같은 --target 을 주세요"; else ok "새 설치 위치 $TARGET"; fi
+  if [ "$UPGRADE" = 1 ]; then bad "업그레이드할 설치가 없습니다: $TARGET/.env — 설치할 때 --target 을 줬으면 같은 --target 을 주세요"; else
+    ok "새 설치 위치 $TARGET"
+    case "${AUTO_URL:+auto}$PUBLIC_URL" in
+      autohttp://localhost:*) warn "서버의 IP 를 찾지 못해 접속 주소를 $PUBLIC_URL 로 적습니다 — 알림 메일의 링크가 열리도록 --public-url <서버 IP>:${PORT:-8080}" ;;
+      *) ok "접속 주소 $PUBLIC_URL$AUTO_URL" ;;
+    esac
+    [ "$TLS_OPT" = 0 ] || [ "$tls" = 1 ] || bad "TLS 로 설치하려면 --public-url 을 https://… 로 주세요"   # install.sh 도 멈춘다
+  fi
 fi
 LINKS=$(config_links "$TARGET")   # install.sh 가 멈추는 경우
 [ -z "$LINKS" ] || bad "config/ 에 심볼릭 링크 등 일반 파일이 아닌 것이 있어 install.sh 가 멈춥니다 — 실제 파일로 바꾸거나 지우세요: $(printf '%s' "$LINKS" | tr '\n' ' ')"

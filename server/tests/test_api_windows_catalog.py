@@ -58,13 +58,13 @@ def _items(client, **params):
 
 def test_list_and_detail_show_summary_and_decoded_codes(client):
     [lock] = _items(client, query="event_id:4740")
-    assert lock["summary"] == "kim 계정 잠김 — 잠금을 일으킨 PC PC-OFFICE-1" and "edata" not in lock
+    assert lock["summary"] == "kim 계정 잠금: 발생 PC PC-OFFICE-1" and "edata" not in lock
     [failed] = _items(client, query="event_id:4625")
-    assert failed["summary"] == "lee 로그온 실패 — 비밀번호가 틀림, 네트워크(공유 폴더·원격 관리 등), 접속지 10.0.0.7"
+    assert failed["summary"] == "lee 로그온 실패: 비밀번호 불일치, 네트워크, 접속지 10.0.0.7"
     detail = client.get(f"/api/events/{failed['id']}", headers=CSRF).json()
     assert detail["summary"] == failed["summary"]
     assert {d["field"]: d["meaning"] for d in detail["decoded"]} == {
-        "Status": "사용자 이름 또는 인증 정보가 틀림", "SubStatus": "비밀번호가 틀림", "LogonType": "네트워크(공유 폴더·원격 관리 등)"}
+        "Status": "사용자 이름 또는 인증 정보 불일치", "SubStatus": "비밀번호 불일치", "LogonType": "네트워크"}
 
 
 def test_live_events_carry_the_summary():

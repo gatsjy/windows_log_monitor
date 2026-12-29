@@ -32,9 +32,9 @@ def _period(since: str, until: str | None) -> tuple[datetime, datetime]:
     except FilterError as exc:
         raise HTTPException(400, str(exc)) from exc
     if start is None or start >= end:
-        raise HTTPException(400, "기간이 잘못되었습니다")
+        raise HTTPException(400, "기간이 올바르지 않습니다")
     if end - start > MAX_PERIOD:
-        raise HTTPException(400, "기간은 400일까지 — 나눠서 받으세요")
+        raise HTTPException(400, "기간은 400일 이하여야 합니다. 나누어 내려받으세요")
     return start, end
 
 

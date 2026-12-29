@@ -73,7 +73,7 @@ def test_route_targets_are_used_targets():
     ("routes:\n  - name: x\n    match: { colour: red }\n    notify: [a]\n", "알 수 없는 조건"),
     ("routes:\n  - name: x\n    match: { rules: [없는 규칙] }\n    notify: [a]\n", "없는 규칙"),
     ("routes:\n  - name: x\n    match: { severity: [urgent] }\n    notify: [a]\n", "severity"),
-    ("routes:\n  - name: x\n    notify: [a]\n    continue: yes please\n", "true/false"),
+    ("routes:\n  - name: x\n    notify: [a]\n    continue: yes please\n", "true 또는 false"),
     ("routes:\n  - name: x\n    notify: [a]\n  - name: x\n    notify: [b]\n", "중복"),
 ])
 def test_bad_routes(text, error):

@@ -47,7 +47,7 @@ def assess(rows: list[dict[str, Any]]) -> dict[str, Any]:
             if len(same) >= SERVER_SHARE * len(known):
                 mid = int(median(r["clock_offset_ms"] for r in same))
                 suspect = {"pcs": len(same), "of": len(known), "median_ms": mid,
-                           "text": f"PC {len(known)}대 중 {len(same)}대가 같은 쪽으로 어긋남(가운데 값 {describe(mid)})"
-                                   f" — 서버 시계가 {'빠를' if sign > 0 else '늦을'} 수 있습니다. 서버의 NTP 부터 확인하세요"}
+                           "text": f"PC {len(known)}대 중 {len(same)}대의 시계 오차가 같은 방향입니다(중앙값: {describe(mid)})"
+                                   f". 서버 시계가 {'빠를' if sign > 0 else '늦을'} 수 있으니 서버의 NTP 설정을 확인하세요"}
     return {"known": len(known), "off": off, "bad": sum(1 for o in off if o["level"] == "bad"),
             "warn": sum(1 for o in off if o["level"] == "warn"), "server_suspect": suspect}

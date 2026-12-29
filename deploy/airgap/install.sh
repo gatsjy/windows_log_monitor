@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # 폐쇄망 서버 설치·업그레이드 — 반입 묶음을 푼 폴더에서 실행한다. 자세한 절차: docs/AIRGAP.md
 #
-#   처음 설치:  sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 [--tls-ip 10.0.0.10] [--syslog]
+#   처음 설치:  sudo ./deploy/airgap/install.sh [--target DIR] [--pgdata DIR] [--syslog]     → http://<서버 IP>:8080
 #   업그레이드: sudo ./deploy/airgap/install.sh --upgrade [--syslog]
 #
 #   --target DIR      설치 위치 (기본 /opt/log-monitor). 묶음 폴더와 달라도 된다.
-#   --public-url URL  사용자가 접속하는 주소 (알림 메일의 링크). 처음 설치 때 필요. https 면 TLS 로 설치(평문 수집 닫힘)
+#   --public-url URL  사용자가 접속하는 주소 (알림 메일의 링크). 없으면 이 서버의 IP 로 적는다. https:// 면 TLS 로 설치(평문 수집 닫힘)
 #   --port N          웹 화면 포트 (기본 8080, 사용자가 접속)
 #   --ingest-port N   에이전트 로그 수집 전용 평문 포트 (기본 6976, 수집 API 만 열림)
 #   --syslog          syslog 수신기(514/udp·tcp, 1514/tcp)도 기동
@@ -27,6 +27,7 @@ set -euo pipefail
 BUNDLE=$(cd "$(dirname "$0")/../.." && pwd)
 TARGET=/opt/log-monitor
 PUBLIC_URL=""
+AUTO_URL=0
 PORT=""
 INGEST_PORT=""
 SYSLOG=0
@@ -152,7 +153,8 @@ if [ "$UPGRADE" = 1 ]; then
   [ -f "$TARGET/.env" ] || die "업그레이드할 설치가 없습니다: $TARGET/.env — 설치할 때 --target 을 줬으면 같은 --target 을 주세요"
 else
   [ ! -f "$TARGET/.env" ] || die "이미 설치되어 있습니다: $TARGET — 새 버전이면 --upgrade 를 붙이세요"
-  [ -n "$PUBLIC_URL" ] || die "--public-url 이 필요합니다 (예: https://logmon.corp.local:8080)"
+  [ -n "$PUBLIC_URL" ] || AUTO_URL=1
+  PUBLIC_URL=$(public_url "$PUBLIC_URL" "${PORT:-8080}")
 fi
 stop_on_config_links
 if [ -n "$TLS_CERT$TLS_KEY$TLS_CA" ]; then
@@ -467,6 +469,18 @@ step "완료 — 버전 ${VERSION}"
 PORT=$(env_get WLM_PORT); PORT=${PORT:-8080}
 IPORT=$(env_get WLM_INGEST_PORT); IPORT=${IPORT:-6976}
 echo "  웹 화면: $(env_get WLM_PUBLIC_URL)  (포트 ${PORT}, 사용자·관리자 PC 에서만 접근하도록 제한 권장 — firewalld·ufw 로는 막히지 않습니다, AIRGAP §7.4)"
+LOGINS=$(compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM users WHERE last_login_at IS NOT NULL"' 2>/dev/null < /dev/null || true)
+URL_NOTE=""
+case "$(env_get WLM_PUBLIC_URL)" in
+  # 쓰고 있는 서버(누가 로그인한 적이 있는)의 업그레이드에는 말하지 않는다. 처음 설치가 끊겨 --upgrade 로 이어서 한 경우에는 말한다
+  http://localhost:*) if [ "$UPGRADE" = 0 ] || [ "$LOGINS" = 0 ]; then
+    URL_NOTE="[확인 필요] 접속 주소가 localhost 로 적혀 있습니다 — 다른 PC 에서는 http://<서버 IP>:${PORT}. 알림 메일의 링크가 열리도록 접속하는 주소로 고치세요:"; fi ;;
+  *) [ "$AUTO_URL" != 1 ] || URL_NOTE="이 서버의 IP 로 적었습니다(알림 메일의 링크·에이전트 설치 묶음에 쓰임). 다른 주소로 접속하면:" ;;
+esac
+if [ -n "$URL_NOTE" ]; then
+  echo "    $URL_NOTE"
+  echo "    $TARGET/.env 의 WLM_PUBLIC_URL 을 고친 뒤: cd $TARGET && sudo docker compose -f docker-compose.yml up -d --no-build --pull never"
+fi
 [ -z "$(env_get WLM_PGDATA_DIR)" ] || echo "  DB 데이터: $(env_get WLM_PGDATA_DIR)  (볼륨 ${PGDATA_VOLUME} — 디스크 용량을 이 폴더 기준으로 보세요)"
 if [ "$(env_get WLM_TLS)" = on ]; then
   TPORT=$(env_get WLM_INGEST_TLS_PORT); TPORT=${TPORT:-6977}
@@ -485,10 +499,10 @@ if [ "$(env_get WLM_TLS)" = on ]; then
   fi
 else
   echo "  에이전트 수집 포트: ${IPORT}/tcp  (모든 PC·서버 → 이 서버)"
-  [ "$UPGRADE" = 0 ] || echo "  [확인 필요] 평문(HTTP) 운영 중입니다 — HTTPS·에이전트 TLS 켜기: docs/AIRGAP.md §7.5"
+  if [ "$UPGRADE" = 1 ]; then echo "  [확인 필요] 평문(HTTP) 운영 중입니다 — HTTPS·에이전트 TLS 켜기: docs/AIRGAP.md §7.5"
+  else echo "  화면·수집 통신은 암호화하지 않습니다(HTTP) — 나중에 켜려면: docs/AIRGAP.md §7.5"; fi
 fi
 # 처음 설치가 .env 를 만든 뒤 끊겨 --upgrade 로 이어서 한 경우도 — 아직 아무도 로그인하지 않았다
-LOGINS=$(compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM users WHERE last_login_at IS NOT NULL"' 2>/dev/null < /dev/null || true)
 if [ "$UPGRADE" = 0 ] || [ "$LOGINS" = 0 ]; then
   echo "  첫 로그인: 아이디 admin, 임시 비밀번호는 아래 한 줄 (첫 로그인 때 변경)"
   compose logs api 2>/dev/null | grep -m1 -o '임시 비밀번호 [^ ]*' | sed 's/^/    /' \

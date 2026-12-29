@@ -1,6 +1,6 @@
 {
   "title": "전체 현황",
-  "description": "모든 PC·서버의 로그를 한눈에. 숫자·막대·카드를 누르면 해당 이벤트를 검색합니다.",
+  "description": "숫자·막대·PC 를 클릭하면 해당 이벤트를 검색합니다.",
   "time_range": "24h",
   "refresh_sec": 60,
   "widgets": [

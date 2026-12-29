@@ -184,9 +184,9 @@ class AlertEngine:
             text = data.decode("utf-8")
             config = parse_text(text) if text.strip() else AlertConfig()
         except FileNotFoundError:
-            error = "설정 파일이 없습니다"
+            error = "알림 설정 파일이 없습니다"
         except UnicodeDecodeError:
-            error = "UTF-8 로 저장된 파일이 아닙니다 (메모장이면 '다른 이름으로 저장'에서 인코딩을 UTF-8 로)"
+            error = "UTF-8 파일이 아닙니다. 인코딩을 UTF-8 로 바꿔 저장하세요."
         except ConfigError as exc:
             error = str(exc)
         except Exception as exc:  # noqa: BLE001 - 검증이 예상하지 못한 모양·읽기 오류도 깨진 파일
@@ -197,7 +197,7 @@ class AlertEngine:
             self.config, self.config_error, self._loaded, self.fallback_version = config, None, True, None
             log.info("알림 규칙 적용: %d개", len(config.rules))
         elif self._loaded:
-            self.config_error = f"{error} — 이전 설정으로 감시를 계속합니다. 파일을 고치면 바로 반영됩니다"
+            self.config_error = f"{error.rstrip('.')}. 이전 설정으로 감시 중입니다. 설정 파일을 수정하세요."
             log.error("알림 설정 오류 (이전 설정 유지): %s", error)
         # 시작할 때 깨졌거나 없으면: record() 가 마지막 판본으로 (처음 설치라 판본이 없으면 규칙 0개)
 
@@ -271,7 +271,7 @@ class AlertEngine:
                 weak = [c for c in item["changes"] if c["weakens"]]
                 who = SOURCE_LABELS[item["source"]] + (f" · {item['actor']}" if item["source"] == "ui" else "")
                 await self.notify_change(
-                    f"탐지를 약하게 하는 알림 설정 변경 {len(weak):,}건 ({who}, 판본 #{item['version']})",
+                    f"탐지 약화 설정 변경 {len(weak):,}건 ({who}, 판본 #{item['version']})",
                     [c["text"] for c in weak], item["rules"], who, item["config"])
                 item["done"].add("notify")
             self._owed.pop(0)
@@ -305,7 +305,7 @@ class AlertEngine:
         for c in changes:
             if c["change"] in ("renamed", "added") and c["rule"] in silenced:
                 c["weakens"] = True
-                c["text"] += " — 이 이름에 걸린 무음이 이 규칙에 적용됩니다"
+                c["text"] += ". 이 이름에 설정된 무음이 적용됩니다."
 
     def unrecorded_file_change(self) -> bool:
         """서버에서 고친 내용을 읽었는데 아직 판본으로 남기지 못했나 (화면 저장이 그것을 덮어 이름을 뒤집어쓰지 않게)."""
@@ -325,13 +325,13 @@ class AlertEngine:
         self._fell_back = True
         applied = self._applied
         if applied["config"] is None:
-            self.config_error = (f"{error} — 마지막 판본도 읽을 수 없어 규칙 없이 돌고 있습니다. "
-                                 "'고급 편집'에서 설정 전체를 저장하세요")
+            self.config_error = (f"{error.rstrip('.')}. 마지막 판본도 읽을 수 없어 적용된 규칙이 없습니다. "
+                                 "'YAML 편집'에서 설정 전체를 저장하세요.")
             log.error("알림 설정 파일 오류 — 마지막 판본도 읽을 수 없음")
             return
         self.config, self.fallback_version = applied["config"], applied["id"]
-        self.config_error = (f"{error} — 마지막으로 적용한 판본 #{applied['id']}({local(applied.get('at'))})으로 "
-                             "감시를 계속합니다. 파일을 고치거나 '고급 편집'에서 설정 전체를 저장하면 바로 반영됩니다")
+        self.config_error = (f"{error.rstrip('.')}. 마지막으로 적용한 판본 #{applied['id']}({local(applied.get('at'))})으로 "
+                             "감시 중입니다. 파일을 수정하거나 'YAML 편집'에서 설정 전체를 저장하세요.")
         log.error("알림 설정 파일 오류 — 마지막 판본 #%s 로 감시 계속", applied["id"])
 
     async def _record_invalid(self, read: dict[str, Any]) -> None:
@@ -344,8 +344,8 @@ class AlertEngine:
             rules = [r for r in self.config.rules if r.enabled] or [
                 r for r in (self._applied["config"] or AlertConfig()).rules if r.enabled]
             await self.notify_change(
-                "알림 설정 파일 오류 — 고치기 전까지 파일의 변경이 반영되지 않습니다",
-                [read["error"][:500], "지금은 이전 설정(또는 마지막 판본)으로 감시하고 있습니다"], rules, SOURCE_LABELS["file"])
+                "알림 설정 파일 오류로 변경 사항이 반영되지 않습니다",
+                [read["error"][:500], "이전 설정 또는 마지막 판본으로 감시 중입니다"], rules, SOURCE_LABELS["file"])
             done.add("notify")
 
     async def notify_change(self, summary: str, lines: list[str], rules: list[Rule], who: str,
@@ -540,7 +540,7 @@ class AlertEngine:
             if n >= rule.threshold:
                 continue   # 아직 계속된다 (재알림 간격이 지나면 다시 알린다)
             await self._resolve(rule, key, now, f"최근 {_window_text(int(rule.window.total_seconds()))} 동안 조건에 맞는 "
-                                                f"이벤트 {n:,}건 — 기준 {rule.threshold:,}건 아래로 내려가 자동으로 해결")
+                                                f"이벤트 {n:,}건. 기준 {rule.threshold:,}건 미만으로 자동 해결")
 
     async def _resolve(self, rule: Rule, key: str, now: datetime, reason: str) -> None:
         # 지금 무음이면 해소 통지도 보내지 않는다 — 점검 중에는 알림처럼 해소도 잡음이다. 관찰 모드(B-52)도 마찬가지
@@ -562,7 +562,7 @@ class AlertEngine:
             # 먼저 해결한다 — 돌아온 PC 와 아직 끊긴 PC 는 겹치지 않는다(지금 끊김 판정 안에 수신이 있어야 돌아온 것)
             for row in await repository.returned_agents(rule.name, now - rule.silent_for):
                 await self._resolve(rule, row["host"], now,
-                                    f"로그/하트비트가 다시 들어와 자동으로 해결 (마지막 수신 {local(row['last_seen'])})")
+                                    f"로그/하트비트 수신 재개로 자동 해결 (마지막 수신 {local(row['last_seen'])})")
         for row in await repository.silent_agents(now - rule.silent_for, rule.hosts):
             last = await repository.last_alert(rule.name, row["host"])
             # 한 번 끊긴 동안에는 한 번만. 다시 살아났다가(last_seen 갱신) 또 끊기면 다시 알린다.
@@ -584,7 +584,7 @@ class AlertEngine:
         if rule.resolve == "auto":
             for row in await repository.returned_streams(rule.name):
                 await self._resolve(rule, row["group_key"], now,
-                                    f"로그가 다시 들어와 자동으로 해결 (마지막 수신 {local(row['last_at'])})")
+                                    f"로그 수신 재개로 자동 해결 (마지막 수신 {local(row['last_at'])})")
         wanted = {c.casefold() for c in rule.channels}
         fired = []
         for row in await repository.silent_streams(now, list(rule.hosts) or None):
@@ -696,7 +696,7 @@ class AlertEngine:
             if policy is None:
                 continue
             seconds = int(policy.ack_timeout.total_seconds())
-            note = f"{row['acked_by']} 이(가) {ack_timeout_text(seconds)} ({policy.name}) — 처리 안 됨으로 다시 엶"
+            note = f"{row['acked_by']} 이(가) {ack_timeout_text(seconds)} ({policy.name}). 처리 안 됨으로 변경"
             done, _ = await repository.reopen_ack_timeout(row["id"], now - policy.ack_timeout, policy.steps[0].notify,
                                                           policy.ack_timeout_action(row["rounds"] + 1), note)
             reopened += done

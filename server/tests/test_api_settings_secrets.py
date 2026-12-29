@@ -351,7 +351,7 @@ def test_moving_a_tns_alias_asks_for_the_password_again(ctx, connections):
     row = next(x for x in ctx["admin"].get("/api/settings/channels").json()["items"] if x["id"] == cid)
     assert not row["has_secret"] and "비밀번호" in row["error"]   # 목록에 보인다
     [notice] = _notices()[before:]   # 규칙이 쓰는 연동이면 다른 사람에게 알린다
-    assert "별칭이 다른 곳을 가리킴" in notice and "'erp-tns'(으)로 이제 보낼 수 없습니다" in notice
+    assert "연동 erp-tns 의 접속처 변경" in notice and "'erp-tns'(으)로 보낼 수 없습니다" in notice
     [(detail,)] = sql("SELECT detail FROM audit_log WHERE action = 'settings.oracle.tnsnames.save' ORDER BY id DESC LIMIT 1")
     assert detail["passwords_dropped"] == ["erp-tns"]
     body = {"name": "erp-tns", "type": "oracle", "config": {"mode": "tns", "tns_alias": "ERP", "user": "LOGMON"}}

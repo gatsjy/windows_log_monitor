@@ -125,7 +125,7 @@ def test_viewer_sees_state_but_not_addresses(ctx, failed_alert):
     assert (targets["당직팀"]["type"], targets["당직팀"]["target"]) == ("email", "수신자 2명")
     assert (targets["erp"]["type"], targets["erp"]["target"]) == ("oracle", "")
     assert targets["당직팀"]["health"]["state"] == "failing" and targets["당직팀"]["health"]["last_error"] == HIDDEN_ERROR
-    assert targets["꺼둔 것"]["error"].startswith("지금 보낼 수 없습니다") and targets["erp"]["health"]["last_error"] is None
+    assert targets["꺼둔 것"]["error"].startswith("전송할 수 없습니다") and targets["erp"]["health"]["last_error"] is None
     # 상태 띠의 문장도 읽을 수 있게 남고 오류 문구만 빠진다
     [text] = [p["text"] for p in cfg["health"]["problems"] if p["code"] == "target_failing" and "당직팀" in p["text"]]
     assert "째 보내지 못하고 있습니다" in text and HIDDEN_ERROR in text and all("error" not in p for p in cfg["health"]["problems"])

@@ -289,14 +289,14 @@ async def _query_rejected(_: Request, exc: query.QueryRejected) -> JSONResponse:
 def _timeout_message(path: str, exc: db.QueryTimeout) -> str:
     """그 화면에서 할 수 있는 고치는 방법만 안내한다 (수집 PC·규칙 미리보기에는 검색 문장 칸이 없다)."""
     if exc.busy:
-        return f"조회가 몰려 {exc.seconds}초 안에 차례가 오지 않았습니다. 잠시 뒤 다시 시도하세요."
+        return f"동시 조회가 많아 {exc.seconds}초 안에 처리하지 못했습니다. 잠시 후 다시 시도하세요."
     if path.startswith(("/api/events", "/api/stats")):
-        return (f"검색이 {exc.seconds}초 안에 끝나지 않아 멈췄습니다. 기간을 줄이거나 PC·이벤트 ID 같은 조건을 더해 보세요."
-                " 2글자 이하 단어는 색인을 쓰지 못해 느립니다 — 붙어 있는 말이면 따옴표로 묶으세요.")
+        return (f"검색 시간이 {exc.seconds}초를 초과해 중단했습니다. 기간을 줄이거나 PC·이벤트 ID 조건을 추가하세요."
+                " 2글자 이하 단어는 앞뒤 단어와 함께 따옴표로 묶으세요.")
     if path.startswith("/api/alerts/rules/preview"):
-        return (f"미리보기가 {exc.seconds}초 안에 끝나지 않아 멈췄습니다. 규칙의 조건을 좁혀 보세요"
-                " (2글자 이하 단어는 따옴표로 묶기).")
-    return f"조회가 {exc.seconds}초 안에 끝나지 않아 멈췄습니다. 기간을 줄여 보세요."
+        return (f"미리보기 시간이 {exc.seconds}초를 초과해 중단했습니다. 규칙 조건을 좁히세요."
+                " 2글자 이하 단어는 앞뒤 단어와 함께 따옴표로 묶으세요.")
+    return f"조회 시간이 {exc.seconds}초를 초과해 중단했습니다. 기간을 줄이세요."
 
 
 @app.exception_handler(db.QueryTimeout)
@@ -319,7 +319,7 @@ async def _bad_value(request: Request, exc: psycopg.DataError) -> JSONResponse:
     if request.url.path == "/api/ingest":   # 수집은 거절 장부에 남긴 상태(500)와 같게, 4xx 면 에이전트가 로그를 버린다
         raise exc
     log.warning("DB 가 받지 못하는 값: %s %s (%s)", request.method, request.url.path, type(exc).__name__)
-    return JSONResponse({"detail": "처리할 수 없는 값이 있습니다. 너무 큰 수나 보이지 않는 글자(NUL)가 섞였는지 확인하세요."},
+    return JSONResponse({"detail": "처리할 수 없는 값이 있습니다. 숫자 범위와 제어 문자(NUL)를 확인하세요."},
                         status_code=400)
 
 
@@ -329,7 +329,7 @@ async def _audit_failed(request: Request, exc: db.AuditError) -> JSONResponse:
     if isinstance(exc.__cause__, psycopg.DataError):   # 조건에 기록할 수 없는 글자 — 서버 장애(503)가 아니다
         return await _bad_value(request, exc.__cause__)
     log.error("접속기록을 남기지 못해 응답을 거부함: %s %s (%s)", request.method, request.url.path, exc)
-    return JSONResponse({"detail": "접속기록을 남기지 못해 조회를 거부했습니다. 잠시 뒤 다시 시도하고, 계속되면 관리자에게 알리세요."},
+    return JSONResponse({"detail": "접속기록을 저장할 수 없어 조회를 거부했습니다. 잠시 후 다시 시도하고, 계속되면 관리자에게 문의하세요."},
                         status_code=503)
 
 

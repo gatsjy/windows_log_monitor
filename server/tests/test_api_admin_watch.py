@@ -98,7 +98,7 @@ def test_removing_a_receiver_from_a_used_group_is_reported_elsewhere(ctx):
     assert r.status_code == 200, r.text
     [(alert_id, key, payload)] = _admin_alerts()
     assert key == "관리 작업 · admin" and payload["kind"] == "config"
-    assert "'보안팀' 에서 받는 사람 1명이 빠졌습니다 (남은 1명)" in payload["description"]
+    assert "'보안팀' 의 수신자 1명이 제외되었습니다 (남은 수신자 1명)" in payload["description"]
     assert _notifiers(alert_id) == ["당직"]   # 약해진 그 곳은 빼고
 
 
@@ -117,7 +117,7 @@ def test_channel_turned_off_or_quieter_is_reported(ctx):
     assert "'당직' 받을 최소 수준 info → critical" in payload["description"] and _notifiers(alert_id) == ["보안팀"]
     assert c.put(url, json={**body, "is_active": False}, headers=CSRF).status_code == 200
     off = _admin_alerts()[-1][2]["description"]
-    assert "'당직'(으)로 이제 보낼 수 없습니다: 사용 안 함" in off
+    assert "'당직'(으)로 보낼 수 없습니다: 사용 안 함" in off
     count = len(_admin_alerts())
     assert c.put(url, json={**body, "is_active": True}, headers=CSRF).status_code == 200   # 되살리는 것은 약화가 아니다
     assert len(_admin_alerts()) == count
@@ -127,15 +127,15 @@ def test_admin_grants_are_reported(ctx):
     c = ctx["c"]
     before = len(_admin_alerts())
     temp = c.post("/api/users", json={"username": "boss", "role": "admin"}, headers=CSRF).json()
-    assert "관리자 계정 'boss' 을(를) 만들었습니다" in _admin_alerts()[-1][2]["description"]
+    assert "관리자 계정 'boss' 을(를) 추가했습니다" in _admin_alerts()[-1][2]["description"]
     viewer = c.post("/api/users", json={"username": "watcher", "role": "viewer"}, headers=CSRF).json()["user"]
     assert len(_admin_alerts()) == before + 1   # 조회자는 알리지 않는다
     assert c.patch(f"/api/users/{viewer['id']}", json={"role": "admin"}, headers=CSRF).status_code == 200
-    assert "'watcher' 을(를) 관리자로 바꿨습니다" in _admin_alerts()[-1][2]["description"]
+    assert "'watcher' 의 역할을 관리자로 변경했습니다" in _admin_alerts()[-1][2]["description"]
     r = c.post("/api/user-groups", json={"name": "운영", "permissions": ["settings.manage"], "member_ids": [temp["user"]["id"]]},
                headers=CSRF)
     assert r.status_code == 200, r.text
-    assert "그룹 '운영' 에 관리 권한 settings.manage 을(를) 주었습니다" in _admin_alerts()[-1][2]["description"]
+    assert "그룹 '운영' 에 관리 권한 settings.manage 을(를) 부여했습니다" in _admin_alerts()[-1][2]["description"]
     count = len(_admin_alerts())
     assert c.post("/api/user-groups", json={"name": "보기만", "permissions": [], "member_ids": [viewer["id"]]},
                   headers=CSRF).status_code == 200
@@ -151,7 +151,7 @@ def test_archive_restore_is_reported(ctx, monkeypatch):
     monkeypatch.setattr(archive, "restore", restored)
     r = ctx["c"].post("/api/settings/retention/restore", json={"partition": "events_2025_01", "hold_days": 7}, headers=CSRF)
     assert r.status_code == 200, r.text
-    assert "보관 파일 events_2025_01 을(를) 다시 검색할 수 있게 했습니다 (1,234건, 7일 동안)" in _admin_alerts()[-1][2]["description"]
+    assert "보관 파일 events_2025_01 을(를) 복원했습니다 (1,234건, 7일간 검색 가능)" in _admin_alerts()[-1][2]["description"]
 
 
 def test_admin_alerts_cannot_be_silenced(ctx):

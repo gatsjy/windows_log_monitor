@@ -22,7 +22,8 @@ function part(v) {
 /** 템플릿 안의 값은 자동 이스케이프된다. 중첩 html`` 은 그대로 들어간다. */
 export function html(strings, ...values) {
   let out = strings[0];
-  values.forEach((v, i) => { out += part(v) + strings[i + 1]; });
+  // 거짓은 빈 글이 되지만(조건 && html``) aria-pressed="" 는 '꺼짐'이 아니라 '속성 없음'으로 읽힌다 — aria-* 값이면 글자 false 로
+  values.forEach((v, i) => { out += (v === false && /\saria-[a-z]+="$/.test(strings[i]) ? 'false' : part(v)) + strings[i + 1]; });
   return new SafeHTML(out);
 }
 
@@ -44,6 +45,25 @@ export function fmtTime(value, { seconds = true, date = true } = {}) {
   const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? ':' + pad(d.getSeconds()) : ''}`;
   return date ? `${day} ${time}` : time;
+}
+
+/** 표에 쓰는 시각 — 고정폭 숫자·같은 색으로 줄끼리 자리가 맞는다 (app.css .ts). 문장 안의 시각은 fmtTime 그대로 */
+export const ts = (value, opt) => (value ? html`<time class="ts">${fmtTime(value, opt)}</time>` : '–');
+
+let locks = 0;
+/** 뒤 화면의 스크롤을 잠근다(수정 패널·확인 창). 돌려준 함수를 부르면 풀린다 — 패널 위에 확인 창이 겹쳐도 마지막 것이 닫힐 때.
+ *  막대가 사라진 폭(--sbw)을 채워 뒤 화면이 옆으로 튀지 않게 한다 */
+export function lockScroll() {
+  if (!locks) document.body.style.setProperty('--sbw', `${innerWidth - document.documentElement.clientWidth}px`);
+  locks += 1;
+  document.body.classList.add('locked');
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    locks -= 1;
+    if (!locks) document.body.classList.remove('locked');
+  };
 }
 
 export function fmtRelative(value) {
@@ -95,13 +115,20 @@ export function navigate(view, params = {}) {
 /** 현재 화면에 머물면서 주소창의 파라미터만 바꾼다 (화면 재마운트 없음) */
 export function replaceParams(view, params = {}) {
   const q = qs(params);
-  history.replaceState(history.state, '', `#/${view}${q ? '?' + q : ''}`);   // pushParams 가 남긴 깊이를 지우지 않게
+  history.replaceState(history.state, '', `#/${view}${q ? '?' + q : ''}`);   // pushParams 가 남긴 구간을 지우지 않게
 }
 
-/** 화면에 머물면서 기록을 하나 더한다 — 브라우저 '뒤로'가 이전 조건으로 (hashchange → 다시 마운트). state.zoom = 쌓은 깊이 */
-export function pushParams(view, params = {}) {
+/** 화면에 머물면서 기록을 하나 더한다 — 브라우저 '뒤로'가 이전 조건으로 (hashchange → 다시 마운트). left = 떠나는 구간 {since, until} */
+export function pushParams(view, params, left) {
   const q = qs(params);
-  history.pushState({ zoom: (history.state?.zoom || 0) + 1 }, '', `#/${view}${q ? '?' + q : ''}`);
+  history.pushState({ ranges: [...pastRanges(), left] }, '', `#/${view}${q ? '?' + q : ''}`);
+}
+/** 좁혀 온 구간들(먼저 본 것부터). 새로 고쳐도 남는다 */
+export const pastRanges = () => history.state?.ranges ?? [];
+export function popRange() {
+  const all = pastRanges();
+  history.replaceState({ ...history.state, ranges: all.slice(0, -1) }, '');
+  return all.at(-1);
 }
 
 export const tzOffset = () => -new Date().getTimezoneOffset();

@@ -90,7 +90,7 @@ def _rules_span(lines: list[str]) -> tuple[int, int]:
     """rules: 줄 번호와 rules 구역이 끝나는 줄 번호(다음 최상위 키 또는 파일 끝)."""
     start = next((i for i, line in enumerate(lines) if re.match(r"^rules:\s*(#.*)?$", line)), None)
     if start is None:
-        raise EditError("rules: 항목을 찾을 수 없습니다 (YAML 직접 편집을 쓰세요)")
+        raise EditError("rules: 항목을 찾을 수 없습니다. 'YAML 편집'에서 수정하세요.")
     end = next((i for i in range(start + 1, len(lines))
                 if lines[i] and not lines[i][0].isspace() and not lines[i].startswith("#")), len(lines))
     return start, end

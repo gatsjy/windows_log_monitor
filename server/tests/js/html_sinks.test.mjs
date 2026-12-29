@@ -7,14 +7,19 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { barList, columnChart, sparkline } from '../../../web/js/charts.js';
+import { html } from '../../../web/js/util.js';
 
 const EVIL = '"><img src=x onerror=alert(1)>';
 const WEB = new URL('../../../web/', import.meta.url);
 
-test('숫자 카드의 스파크라인: 색에 태그를 넣어도 속성 값 안의 글자', () => {
+test('aria-* 의 거짓은 글자 false — 그 밖의 거짓은 빈 글', () => {
+  assert.equal(String(html`<b aria-pressed="${false}" aria-selected="${true}" class="${false}">${false}${null}</b>`), '<b aria-pressed="false" aria-selected="true" class=""></b>');
+});
+
+test('숫자 카드의 작은 막대: 색에 태그를 넣어도 속성 값 안의 글자', () => {
   const svg = String(sparkline([1, 2, 3], EVIL));
   assert.ok(!svg.includes('<img'), svg);
-  assert.ok(svg.includes('stroke="&quot;&gt;&lt;img'), svg);
+  assert.ok(svg.includes('fill="&quot;&gt;&lt;img'), svg);
   assert.ok(String(sparkline([1, 2], 'var(--critical)')).includes('fill="var(--critical)"'));
 });
 
@@ -49,7 +54,7 @@ test('시간대별 막대: 높이·색이 글자여도 태그가 되지 않고, 
     }
     assert.match(draw('150'), /^<svg [^>]*height="150"/);
     assert.match(draw(undefined), /^<svg [^>]*height="200"/);
-    assert.match(draw(120), /<path d="M[\d.,]+V[^"]+Z" fill="var\(--s1\)"\/>/);
+    assert.match(draw(120), /<rect class="bar" x="[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" fill="var\(--s1\)"\/>/);
     assert.ok(!draw(120).includes('NaN'));
   } finally {
     globalThis.ResizeObserver = real;
@@ -113,9 +118,10 @@ test('훑는 도구 자체: html`` 이 아닌 템플릿·정규식·주석을 �
 });
 
 test('태그가 든 템플릿은 html`` 이어야 한다 (이스케이프가 빠진 곳이 다시 생기지 않게)', () => {
-  // 고정 글만 넣는 두 곳: 토스트 틀(글은 esc·html``)과 수준 아이콘(파일 안 상수)
-  const ALLOWED = ['dialog.js', 'levels.js'];
-  const bad = SOURCES.flatMap(([f, src]) => templates(src).filter((t) => !t.tagged && t.text.includes('\0') && /<[a-z/!]/i.test(t.text)).map((t) => [f, t.line]));
+  // 고정 글만 넣는 한 곳: 토스트 틀(글은 esc·html``)
+  const ALLOWED = ['dialog.js'];
+  // eventxml.js 는 HTML 이 아니라 XML 글을 만든다 — 화면에는 html`` 로 감싸 글자로 넣는다(drawer.js)
+  const bad = SOURCES.filter(([f]) => f !== 'eventxml.js').flatMap(([f, src]) => templates(src).filter((t) => !t.tagged && t.text.includes('\0') && /<[a-z/!]/i.test(t.text)).map((t) => [f, t.line]));
   assert.deepEqual(bad.map(([f]) => f).sort(), ALLOWED, `html\`\` 이 아닌 HTML 템플릿: ${JSON.stringify(bad)}`);
   const concat = SOURCES.filter(([, src]) => /(['"])<[^'"\n]*\1\s*\+|\+\s*(['"])<\/?[a-z]/i.test(src)).map(([f]) => f);
   assert.deepEqual(concat, [], '글자를 더해 만든 HTML');
@@ -125,8 +131,7 @@ test('raw() 는 이미 HTML 인 것에만 — 새로 쓰면 이 목록에 이유
   const uses = SOURCES.flatMap(([f, src]) => [...src.matchAll(/(?<!export const )\braw\(([^\n]*?)\)/g)].map((m) => `${f}: ${m[1].slice(0, 24)}`));
   assert.deepEqual(uses.sort(), [
     'charts.js: s',                               // html`` 조각을 이어 붙인 글
-    'dialog.js: dangerIcon',                      // 파일 안 상수
-    'levels.js: `<svg viewBox="0 0 16 16',        // 파일 안 상수
+    'loghist.js: s',                              // html`` 조각을 이어 붙인 글 (PC 이름도 html`` 로)
     'ruleform.js: out.innerHTML',                 // html`` 로 그린 것을 다시
   ]);
 });

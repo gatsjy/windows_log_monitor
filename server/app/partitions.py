@@ -69,7 +69,7 @@ async def _config_error(config: retention.Config, now: datetime) -> None:
     last = (await repository.latest_audit_by_id(["retention.archive_failed"])).get("retention.archive_failed")
     if last is None or last["target"] != "retention.yaml" or now - last["at"] >= timedelta(hours=23):
         await db.audit("system", "retention.archive_failed", "retention.yaml",
-                       {"error": f"보관 등급 설정 오류 — 보관 파일 만들기·삭제를 멈췄습니다: {config.error}"[:500]})
+                       {"error": f"보관 등급 설정 오류로 보관 파일 생성·삭제를 중지했습니다: {config.error}"[:500]})
 
 
 async def list_partitions(conn) -> list[dict]:
@@ -157,17 +157,17 @@ def retention_warnings() -> list[str]:
     config = retention.load()
     # 민감정보 처리 시스템의 접속기록만 2년 등급으로 두는 것이 B-70 의 권장 방법 — 그런 등급이 있으면 2년 미달로 보지 않는다(화면 안내로 확인)
     if settings.sensitive_access_log and settings.retention_days < LEGAL_SENSITIVE_LOG_DAYS and not retention.sensitive_tier(config):
-        out.append(f"로그 보관 {settings.retention_days}일 — 민감정보(진료정보) 처리 시스템의 접속기록 법정 최소 2년(730일)보다 "
+        out.append(f"로그 보관기간 {settings.retention_days}일이 민감정보(진료정보) 처리 시스템의 접속기록 법정 최소 2년(730일)보다 "
                    "짧습니다 (WLM_RETENTION_DAYS, WLM_SENSITIVE_ACCESS_LOG=on)")
     elif settings.retention_days < LEGAL_MIN_LOG_DAYS:
-        out.append(f"로그 보관 {settings.retention_days}일 — 접속기록 법정 최소 1년(365일)보다 짧습니다 (WLM_RETENTION_DAYS)")
+        out.append(f"로그 보관기간 {settings.retention_days}일이 접속기록 법정 최소 1년(365일)보다 짧습니다 (WLM_RETENTION_DAYS)")
     if settings.audit_retention_days < LEGAL_MIN_AUDIT_DAYS:
-        out.append(f"감사로그 보관 {settings.audit_retention_days}일 — 권한 부여·변경·말소 기록 법정 최소 3년(1095일)보다 "
+        out.append(f"감사 로그 보관기간 {settings.audit_retention_days}일이 권한 부여·변경·말소 기록 법정 최소 3년(1095일)보다 "
                    "짧습니다 (WLM_AUDIT_RETENTION_DAYS)")
     if settings.report_retention_days < LEGAL_MIN_LOG_DAYS:
-        out.append(f"점검 보고서 보관 {settings.report_retention_days}일 — 점검 증적을 1년 이상 남기세요 (WLM_REPORT_RETENTION_DAYS)")
+        out.append(f"점검 보고서 보관기간이 {settings.report_retention_days}일입니다. 점검 증적은 1년 이상 보관하세요 (WLM_REPORT_RETENTION_DAYS)")
     if config.error:
-        out.append(f"보관 등급 설정(config/retention.yaml) 오류 — 고칠 때까지 보관 파일 만들기·삭제를 멈춥니다(로그는 DB 에 그대로): {config.error}")
+        out.append(f"보관 등급 설정(config/retention.yaml) 오류로 보관 파일 생성·삭제가 중지되었습니다. 파일을 수정하세요: {config.error}")
     return out
 
 
@@ -287,7 +287,7 @@ async def lock_dormant_accounts() -> None:
     locked = await service.lock_dormant(datetime.now(UTC))
     if locked:
         zone = display_zone()
-        await adminwatch.notify("system", f"장기 미사용 계정 {len(locked)}개를 껐습니다 — {settings.dormant_days}일 동안 로그인하지 않음",
+        await adminwatch.notify("system", f"장기 미사용 계정 {len(locked)}개를 비활성화했습니다 ({settings.dormant_days}일 동안 로그인하지 않음)",
                                 [f"{u['username']} (마지막 사용 {u['last_used'].astimezone(zone):%Y-%m-%d})" for u in locked])
 
 

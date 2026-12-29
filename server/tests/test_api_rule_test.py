@@ -175,7 +175,7 @@ def test_observe_mode_records_without_sending_and_promotes(ctx):
 
     [alert_id] = _fire(admin)
     assert sql("SELECT status, last_error FROM alert_deliveries WHERE alert_id = %s", (alert_id,)) == [
-        ("skipped", "관찰 모드 — 규칙을 켜기 전 시험 중이라 보내지 않음")]
+        ("skipped", "관찰 모드 규칙이라 보내지 않음")]
     item = next(a for a in admin.get("/api/alerts", params={"since": "1h"}).json()["items"] if a["id"] == alert_id)
     assert item["observed"] is True
     assert admin.post("/api/alerts/rules/mode", json={"names": ["PC 끊김"], "mode": "observe"},

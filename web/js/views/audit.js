@@ -1,7 +1,7 @@
 // 감사 로그 (관리자 전용): 누가 언제 어디서 무엇을 했는지. CSV 로 내려받아 심사 증적으로 제출.
 import * as api from '../api.js';
 import { exportCsv } from '../exportcsv.js';
-import { errorBox, fmtNum, fmtTime, html, replaceParams } from '../util.js';
+import { errorBox, fmtNum, html, replaceParams, ts } from '../util.js';
 
 const RANGES = [['24h', '24시간'], ['7d', '7일'], ['30d', '30일'], ['90d', '90일'], ['365d', '1년']];
 const GROUPS = [
@@ -21,12 +21,12 @@ export async function mount(root, params) {
 
   root.innerHTML = html`
     <div class="page-head">
-      <div><h1 class="page-title">감사 로그</h1>
-        <p class="page-sub">로그인·계정 변경·로그 조회·설정 변경 기록입니다. 수정·삭제할 수 없으며(DB 에서 차단), 보관기간이 지나면 자동 파기됩니다.</p></div>
+      <div><h1 class="page-title">감사 로그 <span class="count num" data-count></span></h1>
+        <p class="page-sub">수정·삭제할 수 없습니다. 보관기간이 지나면 자동 파기됩니다.</p></div>
       <div class="toolbar"><button type="button" class="btn" data-csv>CSV 내려받기</button></div>
     </div>
-    <div class="card filterbar" data-filter></div>
-    <section class="card"><div class="card-head"><h2 class="card-title">기록</h2><span class="muted num" data-count style="font-size:12.5px"></span></div>
+    <div class="toolbar filter-row" data-filter></div>
+    <section class="card">
       <div class="card-body flush" data-table><div class="skeleton"></div></div></section>`;
 
   function renderFilter() {
@@ -43,14 +43,14 @@ export async function mount(root, params) {
     });
   }
 
-  root.querySelector('[data-csv]').addEventListener('click', () => exportCsv('/api/audit', { ...state, limit: 10000 }, { what: '감사로그' }));
+  root.querySelector('[data-csv]').addEventListener('click', () => exportCsv('/api/audit', { ...state, limit: 10000 }, { what: '감사 로그' }));
 
   async function load() {
     replaceParams('audit', state);
     const table = root.querySelector('[data-table]');
     try {
       const { items, labels } = await api.get('/api/audit', { ...state, limit: 500 });
-      root.querySelector('[data-count]').textContent = `${fmtNum(items.length)}건${items.length >= 500 ? ' (최근 500건 — 전체는 CSV)' : ''}`;
+      root.querySelector('[data-count]').textContent = `${fmtNum(items.length)}건${items.length >= 500 ? ' (최근 500건만 표시, 전체는 CSV)' : ''}`;
       if (!items.length) {
         table.innerHTML = '<div class="empty">기록이 없습니다.</div>';
         return;
@@ -58,12 +58,12 @@ export async function mount(root, params) {
       table.innerHTML = html`<div class="table-wrap"><table class="table">
         <thead><tr><th>일시</th><th>사용자</th><th>접속 IP</th><th>행위</th><th>대상</th><th>상세</th></tr></thead>
         <tbody>${items.map((r) => html`<tr>
-          <td class="nowrap num muted">${fmtTime(r.at)}</td>
+          <td class="nowrap">${ts(r.at)}</td>
           <td class="nowrap"><b>${r.actor}</b></td>
-          <td class="nowrap num ink-2">${r.actor_ip || '–'}</td>
+          <td class="nowrap mono ink-2">${r.actor_ip || '–'}</td>
           <td class="nowrap ${BAD.has(r.action) ? 'tag-bad' : ''}" title="${r.action}">${labels[r.action] || r.action}</td>
           <td class="nowrap">${r.target || ''}</td>
-          <td class="msg mono" title="${detailText(r.detail)}" style="font-size:12px">${detailText(r.detail)}</td>
+          <td class="msg mono" title="${detailText(r.detail)}" style="font-size:var(--fs-12)">${detailText(r.detail)}</td>
         </tr>`)}</tbody></table></div>`;
     } catch (err) {
       table.innerHTML = errorBox(err);

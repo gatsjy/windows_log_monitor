@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from .. import __version__, accesslog, clock, db, fieldstats, live, repository, wincatalog
@@ -94,7 +94,7 @@ def _check_field(field: str) -> str:
     # 원본 경로는 점으로 나눈 이름이 하나라도 있어야 하고 NUL 이 없어야 한다 — 'f..'·NUL 은 SQL 단계에서 500 이 됐다(검토에서 재현)
     if field in repository.COLUMN_EXPR or (field.startswith("f.") and "\x00" not in field and any(field[2:].split("."))):
         return field
-    raise HTTPException(400, f"알 수 없는 field: {field} (컬럼명 또는 f.<원본 경로>)")
+    raise HTTPException(400, f"알 수 없는 field: {field} (컬럼 이름 또는 f.<원본 경로>)")
 
 
 def agent_status(silent_sec: int) -> str:
@@ -107,7 +107,8 @@ def agent_status(silent_sec: int) -> str:
 
 # ------------------------------------------------------------------ events
 
-EXPORT_MAX_ROWS = 10000   # 이벤트 CSV 한 번에 (넘으면 잘리고 X-WLM-Truncated — 기간을 나눠 받는다)
+FOLLOW_MAX_SEC = 600   # 실시간 이어 보기(follow=<초>)가 거슬러 볼 수 있는 상한
+EXPORT_MAX_ROWS = 10000   # 이벤트 CSV·JSON 한 번에 (넘으면 잘리고 X-WLM-Truncated — 기간을 나눠 받는다)
 EVENT_CSV_HEAD = ["발생 시각(UTC)", "수집 시각(UTC)", "PC", "소스", "분류", "채널", "공급자", "이벤트 ID", "수준", "사용자", "IP",
                   "요약", "메시지(앞 400자)"]
 
@@ -122,29 +123,44 @@ def _summarize(rows: list[dict]) -> list[dict]:
 
 @router.get("/api/events")
 async def list_events(request: Request, limit: int = Query(100, ge=1, le=EXPORT_MAX_ROWS), cursor: str | None = None,
-                      format: str = Query("json", pattern="^(json|csv)$"), reason: str | None = Query(None, max_length=200),
-                      cols: str = Query("", max_length=500), user: User = Depends(require_user)):
-    """목록. cols = 더 볼 열 (B-65 3단계, 최대 LIST_MAX_COLS — 컬럼명 또는 f.<원본 경로>) → 행마다 cols: [값…]. 조건(cols 포함)은 접속기록에."""
+                      format: str = Query("json", pattern="^(json|csv|jsonfile)$"), reason: str | None = Query(None, max_length=200),
+                      cols: str = Query("", max_length=500), follow: int = Query(0, ge=0, le=FOLLOW_MAX_SEC), user: User = Depends(require_user)):
+    """목록. cols = 더 볼 열 (B-65 3단계, 최대 LIST_MAX_COLS — 컬럼명 또는 f.<원본 경로>) → 행마다 cols: [값…]. 조건(cols 포함)은 접속기록에.
+    follow = 이미 연 검색의 새 로그만 이어 보기(검색 화면의 실시간): 최근 follow 초 안에 '받은' 것. 접속기록은 같은 조건 10분에 한 번(ADR-042).
+    발생 시각으로 좁히면 시계가 느린 PC·밀렸다 온 로그가 영영 안 보인다 — 신호(SSE)는 받을 때 오기 때문."""
     f = _filter(request)
+    if follow and format == "json":
+        f = replace(f, received_since=datetime.now(UTC) - timedelta(seconds=follow))
     extra = _fields(cols, LIST_MAX_COLS, "cols")
-    if format == "csv":
-        return await _events_csv(request, user, f, export_reason(reason), extra)
+    if format != "json":   # csv | jsonfile = 파일로 내려받기 (사유 필수, 접속기록)
+        return await _events_file(request, user, f, export_reason(reason), extra, format)
     if limit > 1000:
-        raise HTTPException(400, "limit 은 1000 이하 (CSV 는 10000)")
+        raise HTTPException(400, "limit 은 1000 이하여야 합니다 (CSV 는 10000 이하)")
     position = _cursor(cursor) if cursor else None
     try:
         rows = _with_cols(_summarize(await repository.list_events(f, limit + 1, position, extra)), extra)
     except db.QueryTimeout as exc:
         # 끝나지 않은 검색도 접속기록에 남긴다 — 시도한 조건이 기록에서 빠지지 않게 (ISMS 2.9.4)
-        if cursor is None:
+        if follow:   # 화면이 스스로 다시 부른다 — 사람이 하지 않은 조회로 접속기록이 불어나지 않게 묶는다
+            await _record_follow(request, user, {"timeout_sec": exc.seconds, "busy": exc.busy}, timeout=True)
+        elif cursor is None:
             await _audit_search(request, user, {"timeout_sec": exc.seconds, "busy": exc.busy})
         raise
     has_more = len(rows) > limit
     rows = rows[:limit]
     next_cursor = f"{rows[-1]['ts'].isoformat()}|{rows[-1]['id']}" if has_more else None
-    if cursor is None:   # 다음 페이지 요청은 같은 검색이라 생략
+    if follow:
+        await _record_follow(request, user, {"rows": len(rows)})
+    elif cursor is None:   # 다음 페이지 요청은 같은 검색이라 생략
         await _audit_search(request, user, {"rows": len(rows)}, required=True)
     return {"items": rows, "next_cursor": next_cursor}
+
+
+async def _record_follow(request: Request, user: User, outcome: dict, timeout: bool = False) -> None:
+    """이어 보기의 접속기록: 몇 초마다 되풀이하므로 볼 때마다 달라지는 기간·초를 뺀 조건으로 묶는다."""
+    key = {**accesslog.conditions(request, drop=("limit", "cursor", "follow", "since", "until")), **({"timeout": "1"} if timeout else {})}
+    await accesslog.record(request, user.username, "events.search", None,
+                           {"query": accesslog.conditions(request, drop=("limit", "cursor")), **outcome}, key=key)
 
 
 def _with_cols(rows: list[dict], extra: list[str]) -> list[dict]:
@@ -153,23 +169,36 @@ def _with_cols(rows: list[dict], extra: list[str]) -> list[dict]:
     return rows
 
 
-async def _events_csv(request: Request, user: User, f, reason: str, extra: list[str] = ()):
-    """이벤트 CSV (B-62): 개인정보가 든 파일이라 사유를 받아 접속기록(events.export)에 함께 — 기록 못 하면 내주지 않는다(ADR-042).
-    로그에서 온 값이 엑셀 수식으로 실행되지 않게 csv_response 로. 화면에서 더한 열(cols)은 맨 뒤에."""
+EVENT_JSON_KEYS = ("ts", "received_at", "host", "source", "category", "channel", "provider", "event_id", "level", "username", "src_ip",
+                   "summary", "message")
+
+
+async def _events_file(request: Request, user: User, f, reason: str, extra: list[str] = (), kind: str = "csv"):
+    """이벤트 CSV·JSON 파일 (B-62): 개인정보가 든 파일이라 사유를 받아 접속기록(events.export)에 함께 — 기록 못 하면 내주지 않는다(ADR-042).
+    CSV 는 로그에서 온 값이 엑셀 수식으로 실행되지 않게 csv_response 로. JSON 은 같은 칸을 값 그대로(원본 raw 는 넣지 않는다 — CSV 와 같은 범위).
+    화면에서 더한 열(cols)은 맨 뒤에."""
     rows = _with_cols(_summarize(await repository.list_events(f, EXPORT_MAX_ROWS + 1, extra=extra)), extra)
     truncated = len(rows) > EXPORT_MAX_ROWS
     rows = rows[:EXPORT_MAX_ROWS]
     await db.audit(user.username, "events.export", "events",
                    {"query": accesslog.conditions(request, drop=("limit", "format", "reason")), "rows": len(rows),
-                    "truncated": truncated, "reason": reason}, actor_ip=client_ip(request), required=True)
+                    "truncated": truncated, "reason": reason, "format": "json" if kind == "jsonfile" else "csv"},
+                   actor_ip=client_ip(request), required=True)
+    headers = {"X-WLM-Truncated": "1"} if truncated else {}
+    name = f"events_{datetime.now(UTC):%Y%m%d_%H%M%S}"
+    if kind == "jsonfile":
+        items = [{**{k: r[k] for k in EVENT_JSON_KEYS}, **dict(zip(extra, r["cols"], strict=True))} for r in rows]
+        # 시각은 CSV·목록 API 와 같은 ISO 8601 ('T' 포함) — str() 은 빈칸으로 잇는다
+        text = json.dumps(items, ensure_ascii=False, indent=1, default=lambda v: v.isoformat() if isinstance(v, datetime) else str(v))
+        return Response(text, media_type="application/json",
+                        headers={**headers, "Content-Disposition": f'attachment; filename="{name}.json"'})
     return csv_response([*EVENT_CSV_HEAD, *(STATS_FIELD_LABELS.get(c, c) for c in extra)],
                         ([r["ts"].isoformat(), r["received_at"].isoformat(), r["host"], r["source"], r["category"] or "",
                           r["channel"] or "", r["provider"] or "", r["event_id"] if r["event_id"] is not None else "",
                           LEVEL_LABELS.get(r["level"], r["level"]), r["username"] or "", r["src_ip"] or "", r["summary"] or "",
                           r["message"] or "", *("" if v is None else v for v in r["cols"])]
                          for r in rows),
-                        f"events_{datetime.now(UTC):%Y%m%d_%H%M%S}.csv",
-                        headers={"X-WLM-Truncated": "1"} if truncated else None)
+                        f"{name}.csv", headers=headers)
 
 
 def _cursor(text: str) -> tuple[datetime, int]:
@@ -182,14 +211,8 @@ def _cursor(text: str) -> tuple[datetime, int]:
 
 
 async def _audit_search(request: Request, user: User, outcome: dict, required: bool = False) -> None:
-    """접속기록: 누가 어떤 조건으로 로그를 검색했는지.
-    같은 이름이 여러 번 오면 모두 (실행한 조건과 기록이 어긋나지 않게 — ISMS 2.9.4)."""
-    grouped: dict[str, list[str]] = {}
-    for k, v in request.query_params.multi_items():
-        if k not in ("limit", "cursor"):
-            grouped.setdefault(k, []).append(v)
-    conditions = {k: v[0] if len(v) == 1 else v for k, v in grouped.items()}
-    await db.audit(user.username, "events.search", None, {"query": conditions, **outcome},
+    """접속기록: 누가 어떤 조건으로 로그를 검색했는지."""
+    await db.audit(user.username, "events.search", None, {"query": accesslog.conditions(request, drop=("limit", "cursor")), **outcome},
                    actor_ip=client_ip(request), required=required)
 
 
@@ -221,7 +244,7 @@ async def lockout_cause(event_id: int, request: Request, user: User = Depends(re
     if base is None or not scopes_allow(user.scopes, base.get("category"), base.get("host")):
         raise HTTPException(404, "이벤트를 찾을 수 없습니다")
     if base["event_id"] != LOCKOUT_EVENT or base["source"] != "winevtlog" or not base.get("username"):
-        raise HTTPException(400, "계정 잠김(4740) 이벤트에서만 원인을 찾습니다")
+        raise HTTPException(400, "계정 잠금(4740) 이벤트에서만 원인을 조회할 수 있습니다")
     f = EventFilter(since=base["ts"] - LOCKOUT_BEFORE, until=base["ts"] + LOCKOUT_AFTER, users=[base["username"]],
                     event_ids=LOCKOUT_CAUSES, scopes=user.scopes)
     rows = await repository.group_stats(f, ["ip", "host", "event_id"], [], 51)
@@ -318,6 +341,8 @@ async def stats_timeseries(
 
     return {
         "interval_sec": int(step.total_seconds()),
+        "since": since.isoformat(),   # 실제로 센 구간 — 첫 칸은 이보다 앞에서 시작한다
+        "until": until.isoformat(),
         "buckets": [b.isoformat() for b in axis],
         "series": [{"key": k, "total": sum(series[k]), "values": series[k]} for k in keys],
     }
@@ -346,7 +371,7 @@ async def suggest(request: Request, key: str, prefix: str = Query("", max_length
     """검색 문장 값 자동완성 (B-65): user·host·ip 는 정확 일치·대소문자 구분이라 실제 표기를 모르면 0건이다 — 기간(since·until)·
     조회 범위 안의 실제 값을 많은 순으로(문장 조건은 보지 않음). 사용자·IP 값은 접속기록(events.stats, 10분 묶음)."""
     if key not in SUGGEST_FIELDS:
-        raise HTTPException(400, f"key 는 {', '.join(SUGGEST_FIELDS)} 중 하나")
+        raise HTTPException(400, f"key 는 {', '.join(SUGGEST_FIELDS)} 중 하나여야 합니다")
     # 0(검색 시간 상한 없음)이어도 자동완성은 3초 — min(0, 3) 은 상한·조회 자리 없이 돌았다(검토에서 재현)
     db.limit_statement_time(min(settings.search_timeout_sec or SUGGEST_TIMEOUT_SEC, SUGGEST_TIMEOUT_SEC))
     since = request.query_params.get("since") or "7d"
@@ -373,7 +398,7 @@ STATS_FIELD_LABELS = {"host": "PC", "user": "사용자", "ip": "IP", "event_id":
 def _fields(text: str, most: int, what: str) -> list[str]:
     names = [_check_field(n.strip()) for n in text.split(",") if n.strip()]
     if len(names) > most or len(set(names)) != len(names):
-        raise HTTPException(400, f"{what}는 서로 다른 필드 {most}개까지")
+        raise HTTPException(400, f"{what}에는 서로 다른 필드를 {most}개까지 지정할 수 있습니다")
     return names
 
 
@@ -386,7 +411,7 @@ async def stats_group(request: Request, by: str, distinct: str = "", limit: int 
     사용자·IP·원본 필드가 들면 접속기록(events.stats, 10분 묶음), CSV 는 사유 필수·events.export."""
     keys, counts = _fields(by, GROUP_MAX_BY, "by"), _fields(distinct, GROUP_MAX_DISTINCT, "distinct")
     if not keys:
-        raise HTTPException(400, "by 에 묶을 필드를 하나 이상 주세요 (예: user,host)")
+        raise HTTPException(400, "by 에 필드를 하나 이상 지정하세요 (예: user,host)")
     why = export_reason(reason) if format == "csv" else None   # 사유가 없으면 쿼리를 돌리기 전에 거절
     rows = await repository.group_stats(_filter(request), keys, counts, limit + 1)
     truncated = len(rows) > limit
@@ -565,7 +590,7 @@ async def delete_agents(body: AgentDeleteBody, request: Request, admin: User = D
     """여러 PC 를 한 번에 목록에서 뺀다. 이미 없는 PC 는 missing 으로 알려 주고 나머지는 진행한다."""
     hosts = sorted({h for h in body.hosts if h})
     if not hosts:
-        raise HTTPException(422, "삭제할 PC 를 고르세요")
+        raise HTTPException(422, "삭제할 PC 를 선택하세요")
     return await _delete_agents(hosts, request, admin)
 
 

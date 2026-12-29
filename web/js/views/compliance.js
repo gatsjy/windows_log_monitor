@@ -12,8 +12,7 @@ export async function mount(root) {
   root.innerHTML = html`
     <div class="page-head">
       <div><h1 class="page-title">심사 대응</h1>
-        <p class="page-sub">알림 규칙의 ISMS 태그로 항목마다 탐지 규칙·알림·처리 현황을 봅니다. 기간 증적 묶음(zip)에는 항목별 규칙 정의·알림 처리 기록과
-          모든 파일의 SHA-256(MANIFEST)이 들어 있고, MANIFEST 의 해시는 감사로그에 남습니다.</p></div>
+        <p class="page-sub">ISMS 항목별 탐지 규칙과 알림 처리 현황입니다. 증적 묶음(zip)에는 규칙 정의, 처리 기록, 파일 해시가 들어갑니다.</p></div>
       <div class="toolbar">
         <div class="seg" data-period>${PERIODS.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}">${l}</button>`)}</div>
         <button class="btn primary" data-bundle>증적 묶음 내려받기</button>
@@ -33,14 +32,14 @@ export async function mount(root) {
         <tbody>${data.items.map((i) => html`<tr>
           <td class="nowrap"><b>${i.item}</b></td>
           <td>${i.rules.length ? html`<span class="num">${fmtNum(i.enabled)}/${fmtNum(i.rules.length)}</span> 켜짐
-              <div class="muted" style="font-size:12px">${i.rules.map((r) => r.name).join(', ')}</div>` : html`<span class="muted">지금 이 태그의 규칙 없음</span>`}
-            ${i.no_data.length ? html`<div class="tag-bad" style="font-size:12px">데이터 없음: ${i.no_data.join(', ')}</div>` : ''}</td>
+              <div class="muted" style="font-size:var(--fs-12)">${i.rules.map((r) => r.name).join(', ')}</div>` : html`<span class="muted">현재 규칙 없음</span>`}
+            ${i.no_data.length ? html`<div class="tag-bad" style="font-size:var(--fs-12)">데이터 없음: ${i.no_data.join(', ')}</div>` : ''}</td>
           <td class="r num">${fmtNum(i.alerts)}</td>
           <td class="r num">${fmtNum(i.resolved)}</td>
           <td class="r num ${i.unresolved ? 'tag-bad' : ''}">${fmtNum(i.unresolved)}</td>
           <td class="r num">${i.median_resolve_sec == null ? '–' : fmtDuration(i.median_resolve_sec)}</td>
           <td class="r num">${fmtNum(i.true_positive)} · ${fmtNum(i.false_positive)}</td></tr>`)}</tbody></table>`
-        : html`<div class="empty">ISMS 태그가 달린 규칙이나 알림이 없습니다 — 규칙의 tags 에 'ISMS 2.11.3' 처럼 적습니다.</div>`;
+        : html`<div class="empty">ISMS 태그가 있는 규칙이나 알림이 없습니다. 규칙의 태그에 ISMS 항목을 입력하세요. 예: ISMS 2.11.3</div>`;
     } catch (err) {
       if (alive) box.innerHTML = errorBox(err);
     }
@@ -52,7 +51,7 @@ export async function mount(root) {
     load();
   }));
   root.querySelector('[data-bundle]').addEventListener('click', () => exportCsv('/api/compliance/isms/bundle', { since },
-    { what: '증적 묶음(알림 대상 PC·사용자 이름 포함)', format: null, title: '심사 증적 묶음 내려받기' }));
+    { what: '증적 묶음', format: null, title: '심사 증적 묶음 내려받기' }));
   load();
   return () => { alive = false; };
 }

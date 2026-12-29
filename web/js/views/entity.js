@@ -4,16 +4,16 @@
 import * as api from '../api.js';
 import { alertRows, bindAlertRows } from '../alertdetail.js';
 import { barList, columnChart, legend, seriesColors, seriesLabel } from '../charts.js';
-import { EVENT_HEAD, bindRows, eventRow } from '../eventtable.js';
+import { EVENT_HEAD, bindRows, emptyRow, eventRow } from '../eventtable.js';
 import { categoryLabel, statusBadge } from '../levels.js';
 import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, qs, replaceParams, tzOffset } from '../util.js';
 
 const PERIODS = [['24h', '24시간'], ['7d', '7일'], ['30d', '30일']];
 // 이 개체의 로그에 함께 나온 다른 개체: [검색 필드, 개체 종류, 제목]
 const PEERS = {
-  host: [['account', 'user', '로그에 나온 계정'], ['ip', 'ip', '접속해 온 IP']],
-  user: [['host', 'host', '이 계정이 쓰인 PC'], ['ip', 'ip', '접속해 온 IP']],
-  ip: [['host', 'host', '이 IP 가 접속한 PC'], ['account', 'user', '쓰인 계정']],
+  host: [['account', 'user', '관련 계정'], ['ip', 'ip', '출발지 IP']],
+  user: [['host', 'host', '관련 PC'], ['ip', 'ip', '출발지 IP']],
+  ip: [['host', 'host', '접속 대상 PC'], ['account', 'user', '관련 계정']],
 };
 const RECENT = 20;
 
@@ -23,7 +23,7 @@ export async function mount(root, params, sub) {
   let value = '';
   try { value = decodeURIComponent(sub.slice(slash + 1)); } catch { /* 잘린 % 표기 — 아래에서 잘못된 주소로 */ }
   if (!ENTITY_LABELS[kind] || slash <= 0 || !value) {
-    root.innerHTML = html`<div class="error-box">개체 주소가 잘못되었습니다 — #/entity/host|user|ip/&lt;값&gt;</div>`;
+    root.innerHTML = html`<div class="error-box">개체 주소가 잘못되었습니다. 형식: #/entity/host|user|ip/&lt;값&gt;</div>`;
     return null;
   }
   let since = PERIODS.some(([v]) => v === params.since) ? params.since : '7d';
@@ -34,27 +34,27 @@ export async function mount(root, params, sub) {
   root.innerHTML = html`
     <div class="page-head">
       <div><h1 class="page-title"><span class="muted" style="font-weight:550">${ENTITY_LABELS[kind]}</span> <span data-title>${value}</span></h1>
-        <p class="page-sub">이 ${ENTITY_LABELS[kind]}에 걸린 알림과 로그를 한 곳에서 봅니다.${kind === 'user'
-          ? ' 계정은 표기를 통일해 찾습니다(HOSP\\kim·kim@hosp.local·KIM 이 같은 계정).' : ''} 알림은 조건에 맞은 로그에 이 값이 나온 것까지 포함합니다.</p></div>
+        <p class="page-sub">알림 대상이 이 개체가 아니어도 조건에 맞은 로그에 포함되어 있으면 함께 표시합니다.${kind === 'user'
+          ? ' HOSP\\kim, kim@hosp.local, KIM 은 같은 계정으로 처리합니다.' : ''}</p></div>
       <div class="toolbar">
         <div class="seg" data-period>${PERIODS.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}">${l}</button>`)}</div>
-        <a class="btn" data-search href="#/events">로그 검색에서 보기 →</a>
+        <a class="btn" data-search href="#/events">로그 검색에서 보기</a>
       </div>
     </div>
     <div data-agent></div>
-    <div class="grid" style="margin-bottom:16px" data-stats></div>
-    <section class="card" style="margin-bottom:16px"><div class="card-head"><h3 class="card-title">알림</h3><span class="muted" data-alert-note></span></div>
+    <div class="grid" data-stats></div>
+    <section class="card"><div class="card-head"><h3 class="card-title">알림</h3><span class="muted" data-alert-note></span></div>
       <div class="card-body" data-alerts><div class="skeleton"></div></div></section>
-    <section class="card" style="margin-bottom:16px"><div class="card-head"><h3 class="card-title">로그 흐름</h3></div>
+    <section class="card"><div class="card-head"><h3 class="card-title">시간대별 로그</h3></div>
       <div class="card-body" data-hist><div class="skeleton" style="height:150px"></div></div></section>
-    <div class="grid" style="margin-bottom:16px">
+    <div class="grid">
       ${[['category', '분류'], ...PEERS[kind].map(([f, , t]) => [f, t])].map(([f, t]) => html`
         <section class="card" style="grid-column: span 4"><div class="card-head"><h3 class="card-title">${t}</h3></div>
           <div class="card-body" data-top="${f}"><div class="skeleton" style="height:120px"></div></div></section>`)}
     </div>
     <section class="card"><div class="card-head"><h3 class="card-title">최근 로그 <span class="muted" style="font-weight:400">${RECENT}건</span></h3></div>
       <div class="table-wrap"><table class="table ev-table"><thead>${EVENT_HEAD}</thead><tbody data-events>
-        <tr><td colspan="6"><div class="skeleton"></div></td></tr></tbody></table></div></section>`;
+        <tr class="ev-none"><td colspan="7"><div class="skeleton"></div></td></tr></tbody></table></div></section>`;
 
   // 행 클릭은 한 번만 붙인다 — load 마다 붙이면 기간을 바꾸거나 알림을 처리한 뒤 한 번 누를 때 지난 목록의 로그까지 열려
   // 보지 않은 로그의 열람 기록(events.view, 고칠 수 없음)이 남았다(검토에서 재현)
@@ -80,7 +80,7 @@ export async function mount(root, params, sub) {
     renderAlerts(data);
     const open = data.alerts.filter((a) => a.status !== 'resolved').length;
     root.querySelector('[data-stats]').innerHTML = html`
-      ${stat('알림', data.alerts.length, data.truncated ? '건 넘음' : '건', `해결 안 됨 ${fmtNum(open)}건`)}
+      ${stat('알림', data.alerts.length, data.truncated ? '건 이상' : '건', `미해결 ${fmtNum(open)}건`)}
       <section class="card" style="grid-column: span 4"><div class="card-body"><div class="stat"><div class="stat-meta">로그</div>
         <div class="stat-value" data-count>…</div></div></div></section>
       <section class="card" style="grid-column: span 4"><div class="card-body"><div class="stat"><div class="stat-meta">경고 이상</div>
@@ -118,7 +118,7 @@ export async function mount(root, params, sub) {
       if (stale()) return;
       recent = page.items;
       root.querySelector('[data-events]').innerHTML = page.items.length ? html`${page.items.map((ev, i) => eventRow(ev, i))}`
-        : html`<tr><td colspan="6" class="empty">이 기간에 로그가 없습니다</td></tr>`;
+        : emptyRow('이 기간에 로그가 없습니다.');
     }, root.querySelector('[data-events]'));
   }
 
@@ -133,14 +133,14 @@ export async function mount(root, params, sub) {
       ${statusBadge(agent.status)}<span>마지막 수신 <b>${fmtRelative(agent.last_seen)}</b></span>
       <span class="muted">처음 수신 ${fmtTime(agent.first_seen, { seconds: false })}</span>
       ${agent.last_ip ? html`<span>보낸 곳 IP <a href="${entityHash('ip', agent.last_ip)}">${agent.last_ip}</a></span>` : ''}
-      <a href="#/agents">수집 PC 화면 →</a></div>` : '';
+      <a href="#/agents">수집 PC</a></div>` : '';
   }
 
   function renderAlerts(data) {
     const box = root.querySelector('[data-alerts]');
-    root.querySelector('[data-alert-note]').textContent = data.truncated ? `최근 ${fmtNum(data.alerts.length)}건까지` : '';
+    root.querySelector('[data-alert-note]').textContent = data.truncated ? `최근 ${fmtNum(data.alerts.length)}건만 표시` : '';
     if (!data.alerts.length) {
-      box.innerHTML = html`<div class="empty">이 기간에 이 ${ENTITY_LABELS[kind]}가 걸린 알림이 없습니다</div>`;
+      box.innerHTML = html`<div class="empty">이 기간에 발생한 알림이 없습니다.</div>`;
       return;
     }
     box.innerHTML = alertRows(data.alerts);

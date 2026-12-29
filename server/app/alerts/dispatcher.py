@@ -39,10 +39,10 @@ STALE_CLAIM = timedelta(minutes=10)   # 한 건은 SEND_TIMEOUT_SEC 안에 끝�
 CONCURRENCY = 4
 POLL_SEC = 5
 HOUSEKEEPING_SEC = 60
-RELEASE_ERROR = "서버가 보내는 도중 멈춰 다시 보냅니다 (같은 알림을 두 번 받을 수 있음)"
+RELEASE_ERROR = "전송 중 서버가 중지되어 다시 보냅니다. 같은 알림이 중복될 수 있습니다."
 EXPIRE_ERROR = "하루가 지나 보내지 않았습니다"
-DOWN_NOTE = " (같은 곳으로 방금 보낸 알림이 실패해 이번에는 시도하지 않음)"
-SPLIT_NOTE = " (묶음을 받는 쪽이 거절해 반씩 나눠 다시 보냅니다)"
+DOWN_NOTE = " (같은 받는 곳의 이전 전송 실패로 대기)"
+SPLIT_NOTE = " (묶음 알림이 거절되어 나눠서 다시 전송)"
 GROUP_MAX = 500   # 묶음 한 통에 담는 알림 상한 (B-41) — 넘는 것은 다음 묶음 간격에 '추가 n건'으로
 # 403: 토큰이 막힌 것(받는 곳 문제)인지 방화벽·DLP 가 본문을 막은 것인지 내용 없는 확인 메시지로 가린다 (_content_403)
 PROBE_EVERY = timedelta(minutes=10)    # 확인 메시지도 거절됐으면 이 동안은 다시 묻지 않고 받는 곳 문제로
@@ -130,7 +130,7 @@ class Dispatcher:
         message = AlertMessage(
             rule="정기 시험 알림" if scheduled else "테스트 알림", severity="info", kind="test", group_by="none", group_key="",
             event_count=0, threshold=0, window_sec=0, fired_at=now, alert_id=0, test=True,
-            description=(f"매주 알림 경로가 살아 있는지 확인하는 시험 알림입니다 — 알림 대상 '{name}' ({notifier.type}). 답할 필요는 없습니다"
+            description=(f"알림 경로를 확인하는 주간 시험 알림입니다. 조치할 사항은 없습니다. 알림 대상: '{name}' ({notifier.type})"
                          if scheduled else f"알림 대상 '{name}' ({notifier.type}) 연결 확인"),
             link=f"{settings.public_url}/#/alerts",
         )
@@ -321,8 +321,8 @@ class Dispatcher:
         probe = AlertMessage(
             rule="연결 확인", severity="info", kind="test", group_by="none", group_key="", event_count=0, threshold=0, window_sec=0,
             fired_at=now, alert_id=0, test=True, link=f"{settings.public_url}/#/alerts",
-            description=f"받는 쪽(방화벽·DLP 등)이 알림을 거절해(403) 연결을 확인합니다 — 이 메시지가 보이면 알림 대상 '{name}' 은 정상이고, "
-                        "거절된 알림은 나눠 다시 보냅니다(끝내 거절된 알림은 알림 화면에 '실패'). 답할 필요는 없습니다")
+            description=f"알림이 거절되어(403) 보낸 연결 확인 메시지입니다. 알림 대상 '{name}' 의 연결은 정상입니다. "
+                        "거절된 알림은 나눠서 다시 전송하며, 최종 결과는 알림 화면에 표시됩니다.")
         try:
             await asyncio.wait_for(notifier.send(probe), timeout=SEND_TIMEOUT_SEC)
         except asyncio.CancelledError:
@@ -402,17 +402,17 @@ def _stale(job: dict[str, Any], notifier: Notifier) -> str | None:
         if not job.get("auto_resolved"):
             return "담당자가 해결 처리한 알림이라 자동 해소 통지를 보내지 않습니다"
         if job.get("newer"):
-            return "같은 대상에 새 알림이 있어 지난 알림의 해소 통지를 보내지 않습니다 (새 알림을 닫지 않게)"
+            return "같은 대상에 새 알림이 있어 이전 알림의 해소 통지를 보내지 않습니다"
         if not job.get("delivered"):
-            return "이 곳으로 알림이 전해지지 않아 해소 통지도 보내지 않습니다"
+            return "알림이 전송되지 않은 받는 곳이라 해소 통지를 보내지 않습니다"
         return notifier.accepts_resolve()
     if (job.get("action") or "").startswith(("escalate:", "acktimeout:")):
         # 에스컬레이션 (B-43): 넣을 때가 아니라 보낼 때 본다 — 그 사이 누가 확인·해결했으면 다시 알릴 까닭이 없다.
         # 확인 시간 초과(2단계)는 다시 연 알림이라 그 사이 다시 확인했으면 보내지 않는다
         if job.get("alert_status") == "resolved":
-            return "다시 알리기 전에 해결됨"
+            return "다시 알림 전에 해결됨"
         if (job["action"].endswith(":acked") or job["action"].startswith("acktimeout:")) and job.get("alert_status") == "acked":
-            return "다시 알리기 전에 확인됨"
+            return "다시 알림 전에 확인됨"
         return notifier.accepts_escalation()
     if job.get("auto_resolved"):
         return "보내기 전에 조건이 풀려 자동으로 해결됨"

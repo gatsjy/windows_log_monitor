@@ -296,7 +296,7 @@ def test_redirect_is_not_followed(receiver):
     """넘김(302)을 따라가면 본문 없는 GET 이 '성공'으로 기록되고 인증 헤더가 다른 곳으로 간다 → 오류로."""
     _Receiver.status, _Receiver.location = 302, "http://127.0.0.1:9/login"
     hook = WebhookNotifier("사내", receiver, "json", headers={"Authorization": "Bearer secret"})
-    with pytest.raises(NotifierError, match="302 — 다른 주소로 넘기려 합니다"):
+    with pytest.raises(NotifierError, match=r"302 \(다른 주소로 리디렉션됨"):
         asyncio.run(hook.send(message()))
     assert [data is not None for _, data, _ in _Receiver.received] == [True]  # POST 한 번, 따라간 GET 없음
 

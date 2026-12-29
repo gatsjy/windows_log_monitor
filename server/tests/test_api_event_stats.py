@@ -132,6 +132,78 @@ def test_csv_needs_a_reason_is_logged_and_neutralizes_formulas(ctx):
     assert [(t, d["reason"], d["rows"]) for t, d in exports] == [("stats.group", "월간 점검", 5), ("events", "사고 조사", 10)]
 
 
+def test_json_export_needs_a_reason_is_logged_and_has_the_csv_columns(ctx):
+    admin = ctx["admin"]
+    params = {"since": "2h", "format": "jsonfile", "cols": "f.TaskCategory"}
+    assert admin.get("/api/events", params=params, headers=CSRF).status_code == 400
+    r = admin.get("/api/events", params={**params, "reason": "사고 조사"}, headers=CSRF)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+    assert r.headers["content-disposition"].startswith('attachment; filename="events_') and r.headers["content-disposition"].endswith('.json"')
+    items = r.json()
+    assert len(items) == 10
+    assert list(items[0]) == ["ts", "received_at", "host", "source", "category", "channel", "provider", "event_id", "level", "username",
+                              "src_ip", "summary", "message", "f.TaskCategory"]   # 원본(raw)은 CSV 처럼 넣지 않는다
+    listed = admin.get("/api/events", params={"since": "2h"}).json()["items"]
+    assert "T" in items[0]["ts"]                          # 시각은 목록 API·CSV 와 같은 ISO 8601
+    assert [datetime.fromisoformat(i["ts"]) for i in items] == [datetime.fromisoformat(e["ts"]) for e in listed]
+    target, detail = sql("SELECT target, detail FROM audit_log WHERE action = 'events.export' ORDER BY id DESC LIMIT 1")[0]
+    assert (target, detail["format"], detail["reason"], detail["rows"]) == ("events", "json", "사고 조사", 10)
+
+
+def test_follow_looks_only_at_the_last_minutes_and_is_logged_once(ctx):
+    """실시간 이어 보기: 몇 초마다 부르므로 최근에 받은 것만 보고, 접속기록은 같은 조건 10분에 한 번(기간 값이 달라도)."""
+    from app import accesslog
+    admin = ctx["admin"]
+    # 방금 난 로그 · 두 시간 전에 났지만 지금 받은 로그 · 방금 났다고 적혔지만 예전에 받은 로그
+    sql("INSERT INTO events (ts, received_at, host, source, level, message, raw) VALUES"
+        " (now(), now(), 'PC-NOW', 'winevtlog', 4, 'm', '{}'::jsonb),"
+        " (now() - interval '2 hours', now(), 'PC-LATE', 'winevtlog', 4, 'm', '{}'::jsonb),"
+        " (now(), now() - interval '3 minutes', 'PC-OLD', 'winevtlog', 4, 'm', '{}'::jsonb)")
+    accesslog.forget()
+    before = sql("SELECT count(*) FROM audit_log WHERE action = 'events.search'")[0][0]
+    whole = admin.get("/api/events", params={"since": "30d", "limit": 1000}).json()["items"]
+    assert sql("SELECT count(*) FROM audit_log WHERE action = 'events.search'")[0][0] == before + 1
+    new, late, old = (next(e["id"] for e in whole if e["host"] == h) for h in ("PC-NOW", "PC-LATE", "PC-OLD"))
+    for since, sec in (("30d", 60), ("24h", 90), ("1h", 60)):
+        got = admin.get("/api/events", params={"since": since, "limit": 1000, "follow": sec})
+        assert got.status_code == 200
+        ids = {e["id"] for e in got.json()["items"]}
+        assert new in ids and old not in ids
+        assert (late in ids) == (since != "1h")   # 늦게 도착한 로그도 (기간 조건은 그대로 발생 시각)
+    logged = sql("SELECT count(*) FROM audit_log WHERE action = 'events.search'")[0][0]
+    assert logged == before + 2
+    # 조건이 다르면 따로, 같은 이름이 여러 번이면 모두 적고 그것으로 가린다
+    for users in (["a", "z"], ["b", "z"], ["b", "z"]):
+        admin.get("/api/events", params={"since": "24h", "follow": 60, "user": users})
+    rows = sql("SELECT detail->'query'->'user' FROM audit_log WHERE action = 'events.search' ORDER BY id DESC LIMIT 2")
+    assert [r[0] for r in rows] == [["b", "z"], ["a", "z"]]
+    assert sql("SELECT count(*) FROM audit_log WHERE action = 'events.search'")[0][0] == logged + 2
+    assert admin.get("/api/events", params={"follow": 601}).status_code == 422
+    sql("DELETE FROM events WHERE host IN ('PC-NOW', 'PC-LATE', 'PC-OLD')")   # 이 파일의 다른 시험은 건수를 센다
+
+
+def test_follow_timeouts_are_logged_once(ctx, monkeypatch):
+    """시간 상한에 걸린 이어 보기는 화면이 스스로 다시 부른다 — 부를 때마다 남기면 접속기록이 불어난다. 사람이 한 검색은 매번."""
+    from app import accesslog, db, repository
+
+    async def slow(*args, **kwargs):
+        raise db.QueryTimeout(8)
+
+    monkeypatch.setattr(repository, "list_events", slow)
+    accesslog.forget()
+
+    def count():
+        return sql("SELECT count(*) FROM audit_log WHERE action = 'events.search'")[0][0]
+
+    before = count()
+    for _ in range(3):
+        assert ctx["admin"].get("/api/events", params={"since": "24h", "follow": 60}).status_code == 503
+    assert count() == before + 1
+    for _ in range(2):
+        ctx["admin"].get("/api/events", params={"since": "24h"})
+    assert count() == before + 3
+
+
 def test_exports_fail_closed(ctx, monkeypatch):
     from app import db
 

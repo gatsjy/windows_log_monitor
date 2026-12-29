@@ -88,35 +88,35 @@ def parse(text: str) -> Config:
     except (yaml.YAMLError, ValueError, TypeError, RecursionError) as exc:   # 2026-02-30 같은 날짜 값·깊은 중첩도 (서버 기동이 멈췄다)
         return Config(error=f"YAML 오류: {exc}", exists=True)
     if not isinstance(doc, dict) or not isinstance(doc.get("tiers") or [], list):
-        return Config(error="tiers: 목록이 필요합니다", exists=True)
+        return Config(error="tiers 는 목록이어야 합니다", exists=True)
     if extra := sorted(str(k) for k in doc if k != "tiers"):
-        return Config(error=f"알 수 없는 키: {', '.join(extra)} (tiers 만 씁니다)", exists=True)
+        return Config(error=f"알 수 없는 키: {', '.join(extra)} (tiers 만 사용할 수 있습니다)", exists=True)
     raw = doc.get("tiers") or []
     if len(raw) > MAX_TIERS:
-        return Config(error=f"등급은 {MAX_TIERS}개까지", exists=True)
+        return Config(error=f"등급은 최대 {MAX_TIERS}개까지 설정할 수 있습니다", exists=True)
     tiers, seen = [], set()
     for i, t in enumerate(raw):
         where = f"tiers[{i}]"
         if not isinstance(t, dict):
-            return Config(error=f"{where}: id·name·query·keep_days 를 가진 항목이어야 합니다", exists=True)
+            return Config(error=f"{where} 에 id·name·query·keep_days 를 입력하세요", exists=True)
         if extra := sorted(str(k) for k in t if k not in TIER_KEYS):
-            return Config(error=f"{where}: 알 수 없는 키 {', '.join(extra)} (id·name·query·keep_days 만)", exists=True)
+            return Config(error=f"{where}: 알 수 없는 키 {', '.join(extra)} (id·name·query·keep_days 만 사용할 수 있습니다)", exists=True)
         tid, query, keep = t.get("id"), t.get("query"), t.get("keep_days")
         if not isinstance(tid, str) or not TIER_ID_RE.match(tid):
-            return Config(error=f"{where}.id 는 영문 소문자로 시작하는 32자 이내(소문자·숫자·-) — 보관 파일 이름에 들어갑니다", exists=True)
+            return Config(error=f"{where}.id 는 영문 소문자로 시작하고 소문자·숫자·- 로 32자 이내여야 합니다", exists=True)
         if tid in seen:
-            return Config(error=f"{where}.id 가 겹칩니다 ({tid})", exists=True)
+            return Config(error=f"{where}.id 가 중복되었습니다 ({tid})", exists=True)
         seen.add(tid)
         if not isinstance(query, str) or not query.strip():
-            return Config(error=f"{where}.query 에 검색 문장이 필요합니다 (모든 로그를 고르는 등급은 WLM_RETENTION_DAYS 로)", exists=True)
+            return Config(error=f"{where}.query 에 검색 문장을 입력하세요. 전체 로그의 보관기간은 WLM_RETENTION_DAYS 로 설정합니다", exists=True)
         if isinstance(keep, bool) or not isinstance(keep, int) or not MIN_KEEP_DAYS <= keep <= MAX_KEEP_DAYS:
-            return Config(error=f"{where}.keep_days 는 {MIN_KEEP_DAYS}~{MAX_KEEP_DAYS} 일", exists=True)
+            return Config(error=f"{where}.keep_days 는 {MIN_KEEP_DAYS}~{MAX_KEEP_DAYS} 사이의 정수(일)여야 합니다", exists=True)
         try:
             flt = parse_query(query)
         except QueryError as exc:
             return Config(error=f"{where}.query: {exc}", exists=True)
         if flt.never:
-            return Config(error=f"{where}.query: 어떤 로그에도 맞을 수 없는 문장입니다 (같은 키에 서로 다른 값)", exists=True)
+            return Config(error=f"{where}.query: 일치하는 로그가 있을 수 없는 검색 문장입니다. 같은 키에 서로 다른 값이 있는지 확인하세요", exists=True)
         name = t.get("name")
         tiers.append(Tier(tid, name.strip() if isinstance(name, str) and name.strip() else tid, query.strip(), keep, flt))
     return Config(tuple(tiers), exists=True)
@@ -170,11 +170,11 @@ def notes(config: Config) -> list[str]:
     """화면 안내 — 판정이 아니라 사이트가 확인할 것 (어떤 로그가 접속기록인지는 사이트가 정한다)."""
     out = []
     if settings.sensitive_access_log and settings.retention_days < 730 and (t := sensitive_tier(config)):
-        out.append(f"민감정보 처리 시스템의 접속기록은 등급 '{t.name}'({t.keep_days}일)이 맡습니다 — 그 시스템의 로그가 이 등급 문장에 모두 맞는지 확인하세요")
+        out.append(f"민감정보 처리 시스템의 접속기록은 등급 '{t.name}'({t.keep_days}일)을 적용합니다. 해당 시스템의 로그가 모두 이 등급의 검색 문장에 포함되는지 확인하세요.")
     for t in config.tiers:
         if t.keep_days < settings.db_retention_days:
-            out.append(f"등급 '{t.name}' {t.keep_days}일 — DB 보관기간({settings.db_retention_days}일)보다 짧아 보관 파일을 만들지 않고 "
-                       "DB 에서 지울 때 함께 사라집니다")
+            out.append(f"등급 '{t.name}'({t.keep_days}일)은 DB 보관기간({settings.db_retention_days}일)보다 짧아 보관 파일을 만들지 않습니다. "
+                       "DB 보관기간이 지나면 삭제됩니다.")
         elif t.keep_days < 365:
-            out.append(f"등급 '{t.name}' {t.keep_days}일 — 접속기록(법정 최소 1년)이 이 등급에 들어가지 않는지 확인하세요")
+            out.append(f"등급 '{t.name}'({t.keep_days}일)에 접속기록(법정 최소 1년)이 포함되지 않는지 확인하세요.")
     return out

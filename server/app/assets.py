@@ -41,7 +41,7 @@ def parse(text: str) -> tuple[list[dict[str, str]], list[str]]:
     ('이름' 또는 '이름,중요'). 같은 이름이 여러 번이면 하나로(중요가 이긴다)."""
     lines = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip() and not line.lstrip().startswith("#")]
     if not lines:
-        return [], ["목록이 비어 있습니다"]
+        return [], ["목록이 비어 있습니다. 시스템 이름을 입력하세요."]
     problems: list[str] = []
     try:
         dialect: Any = csv.Sniffer().sniff(lines[0], delimiters=",\t;")
@@ -63,7 +63,7 @@ def parse(text: str) -> tuple[list[dict[str, str]], list[str]]:
             continue
         if not _NAME.match(name):
             if len(problems) < 20:
-                problems.append(f"{n}번째 줄: 이름 '{name[:40]}' 을(를) 알 수 없습니다")
+                problems.append(f"{n}번째 줄: '{name[:40]}' 은(는) 시스템 이름 형식이 아닙니다")
             continue
         host = short_name(name)
         critical = grade.strip().lower() in CRITICAL
@@ -72,9 +72,9 @@ def parse(text: str) -> tuple[list[dict[str, str]], list[str]]:
             continue
         out[host] = {"host": host, "name": name, "grade": "critical" if critical else "normal", "note": note[:200]}
         if len(out) > MAX_ROWS:
-            return [], [f"목록이 너무 깁니다 (최대 {MAX_ROWS:,}대)"]
+            return [], [f"목록은 최대 {MAX_ROWS:,}대까지 등록할 수 있습니다"]
     if not out and not problems:
-        problems.append("이름을 찾지 못했습니다 — 한 줄에 하나씩, 또는 Name 열이 있는 CSV")
+        problems.append("시스템 이름을 찾지 못했습니다. 한 줄에 하나씩 입력하거나 Name 열이 있는 CSV를 붙여 넣으세요.")
     return list(out.values()), problems
 
 

@@ -78,7 +78,7 @@ def _example_message(severity: str) -> AlertMessage:
     return AlertMessage(
         rule="로그온 실패 급증", severity=severity, kind="count", group_by="host", group_key="DC-01", event_count=27,
         threshold=20, window_sec=600, fired_at=now, first_event_at=now - timedelta(minutes=9), last_event_at=now,
-        description="짧은 시간에 로그온 실패가 몰렸습니다 (무차별 대입 의심)", tags=["MITRE T1110", "ISMS 2.11.3"],
+        description="짧은 시간에 로그온 실패가 반복되었습니다 (무차별 대입 의심)", tags=["MITRE T1110", "ISMS 2.11.3"],
         alert_id=1234, samples=samples, link=search_link({"since": (now - timedelta(minutes=10)).isoformat(), "event_id": "4625", "host": "DC-01"}),
     )
 
@@ -576,7 +576,7 @@ async def retention_restore(body: RestoreBody, admin: User = Depends(require_per
         raise HTTPException(400, str(exc)) from exc
     # 지난 로그(개인정보)를 다시 검색할 수 있게 됐다 — 조사 목적이어도 다른 사람이 알게 (B-36)
     await adminwatch.notify(admin.username, "보관 파일 복원",
-                            [f"보관 파일 {body.partition} 을(를) 다시 검색할 수 있게 했습니다 ({rows:,}건, {body.hold_days}일 동안)"])
+                            [f"보관 파일 {body.partition} 을(를) 복원했습니다 ({rows:,}건, {body.hold_days}일간 검색 가능)"])
     return {"rows": rows}
 
 
@@ -607,7 +607,7 @@ async def get_tnsnames():
 async def put_tnsnames(body: TnsBody, request: Request, admin: User = Depends(require_permission("settings.manage"))):
     aliases = oracle.tns_aliases(body.text)
     if body.text.strip() and not aliases:
-        raise HTTPException(422, "별칭을 하나도 찾지 못했습니다. 'ALIAS = (DESCRIPTION = ...)' 형식인지 확인하세요")
+        raise HTTPException(422, "별칭을 찾을 수 없습니다. 'ALIAS = (DESCRIPTION = ...)' 형식으로 입력하세요")
     path = oracle.tns_file()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -619,11 +619,11 @@ async def put_tnsnames(body: TnsBody, request: Request, admin: User = Depends(re
             moved = await targets.moved_by_tnsnames(path.parent, new.parent)
             names = [r["name"] for r in moved]
             if moved and not body.drop_passwords:
-                raise HTTPException(422, f"별칭 {', '.join(sorted({r['config']['tns_alias'] for r in moved}))} 이(가) 다른 곳을 가리키게 됩니다"
-                                         f" — 연동 {', '.join(names)} 에 저장된 비밀번호를 새 주소로 보내지 않게 지우고 저장합니다."
-                                         " 저장한 뒤 외부 연동에서 비밀번호를 다시 입력하세요 (그때까지 그 연동으로는 알림이 가지 않습니다)",
+                raise HTTPException(422, f"별칭 {', '.join(sorted({r['config']['tns_alias'] for r in moved}))} 의 접속처가 변경됩니다."
+                                         f" 저장하면 외부 연동 {', '.join(names)} 의 비밀번호가 삭제되며,"
+                                         " 다시 입력할 때까지 알림을 보내지 않습니다.",
                                     headers={"X-WLM-Reason": "drop_passwords"})
-            what = f"tnsnames.ora 저장 — 연동 {', '.join(names)} 의 별칭이 다른 곳을 가리킴" if moved else "tnsnames.ora 저장"
+            what = f"tnsnames.ora 저장 (연동 {', '.join(names)} 의 접속처 변경)" if moved else "tnsnames.ora 저장"
             async with adminwatch.watch_targets(admin.username, what):   # 받는 곳이 약해지면 알림 (B-36)
                 if moved:   # 파일을 바꾸기 전에 지운다 — 그 사이 저장된 비밀번호로 새 주소에 접속하지 않게
                     await targets.drop_passwords([r["id"] for r in moved], admin.username)

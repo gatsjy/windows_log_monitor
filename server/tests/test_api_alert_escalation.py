@@ -151,7 +151,7 @@ def test_ack_timeout_reopens_and_renotifies_each_round(client):
     assert sql("SELECT status, acked_by, acked_at FROM alerts WHERE id = %s", (late,)) == [("open", None, None)]
     assert ("acktimeout:7200:1", "pending") in _rows(late)
     [(text,)] = sql("SELECT text FROM alert_notes WHERE alert_id = %s AND action = 'ack_timeout'", (late,))
-    assert text == "kim 이(가) 확인한 뒤 2시간 동안 해결되지 않음 (심각 미확인) — 처리 안 됨으로 다시 엶 → 운영팀 에 다시 알림"
+    assert text == "kim 이(가) 확인한 뒤 2시간 동안 해결되지 않음 (심각 미확인). 처리 안 됨으로 변경 → 운영팀 에 다시 알림"
     for quiet in (recent, builtin, resolved):
         assert not [r for r in _rows(quiet) if r[0].startswith("acktimeout:")], quiet
     assert run() == 0                                      # 다시 열었으니 더 할 일이 없다
@@ -159,7 +159,7 @@ def test_ack_timeout_reopens_and_renotifies_each_round(client):
     assert run() == 1 and ("acktimeout:7200:2", "pending") in _rows(late)   # 회차 2
     # 보낼 때 다시 본다 — 그 사이 다시 확인했으면 보내지 않는다
     job = {"action": "acktimeout:7200:2", "alert_status": "acked"}
-    assert _stale(job, Notifier("x")) == "다시 알리기 전에 확인됨"
+    assert _stale(job, Notifier("x")) == "다시 알림 전에 확인됨"
     assert _stale({**job, "alert_status": "open"}, Notifier("x")) is None
     detail = client.get(f"/api/alerts/{late}").json()
     assert [n["action"] for n in detail["notes"]].count("ack_timeout") == 2

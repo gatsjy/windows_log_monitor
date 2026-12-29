@@ -199,8 +199,8 @@ class Watchdog:
                 ENGINE_STALL_RULE, "", "critical", now,
                 f"알림 규칙 평가가 멈췄습니다 (마지막 진행 {local(progress)})",
                 [f"평가 중이던 규칙: {snap['current_rule'] or '없음'}",
-                 "평가 작업을 다시 시작했습니다" if restarted else "다시 시작은 10분에 한 번까지라 이번에는 하지 않았습니다",
-                 "그 사이 들어온 로그는 규칙으로 확인되지 않았을 수 있습니다 — 서버 로그를 확인하세요"])
+                 "평가 작업을 다시 시작했습니다" if restarted else "평가 작업을 다시 시작하지 않았습니다 (재시작 간격 10분)",
+                 "중단된 동안 수신한 로그에는 규칙이 적용되지 않았을 수 있습니다. 서버 로그를 확인하세요"])
         elif stalled and now - self._last_restart.get("engine", datetime.min.replace(tzinfo=UTC)) >= RESTART_MIN_GAP:
             self._restart("engine", now)
         elif not stalled and self.engine_down_since is not None:
@@ -249,8 +249,8 @@ class Watchdog:
                 await self._system_alert(
                     TARGET_DOWN_RULE, name, "error", now,
                     f"'{name}'(으)로 {int((now - t.failing_since).total_seconds() // 60)}분째 알림을 보내지 못하고 있습니다",
-                    [f"마지막 오류: {(t.last_error or '')[:300]}", f"보내지 못하고 기다리는 알림 {queued:,}건",
-                     "환경설정 > 메일 서버·외부 연동을 확인한 뒤 알림 화면 > 알림 대상에서 '테스트 발송'을 누르면 바로 다시 보냅니다"],
+                    [f"마지막 오류: {(t.last_error or '')[:300]}", f"전송 대기 알림 {queued:,}건",
+                     "환경설정 > 메일 서버·외부 연동을 확인한 뒤 알림 > 알림 대상에서 '테스트 발송'을 실행하면 다시 전송합니다"],
                     exclude=name)
             elif not t.failing_since and name in self.targets_down:
                 self.targets_down.discard(name)
@@ -266,8 +266,8 @@ class Watchdog:
                 hint = ("조건을 좁히고(기간·PC·이벤트 ID) 규칙 편집의 미리보기로 확인하세요" if run.error_kind == "timeout"
                         else "규칙 조건을 확인하세요")
                 await self._system_alert(
-                    RULE_BROKEN_RULE, name, "error", now, f"알림 규칙 '{name}' 이(가) 동작하지 않습니다 ({run.errors_in_row}번 잇달아 실패)",
-                    [f"오류: {(run.error or '')[:300]}", hint, "고칠 때까지 이 규칙으로는 알림이 오지 않습니다"])
+                    RULE_BROKEN_RULE, name, "error", now, f"알림 규칙 '{name}' 이(가) 동작하지 않습니다 (연속 {run.errors_in_row}회 실패)",
+                    [f"오류: {(run.error or '')[:300]}", hint, "해결될 때까지 이 규칙은 알림을 보내지 않습니다"])
             elif run.errors_in_row == 0 and name in self.rules_broken:
                 self.rules_broken.discard(name)
                 await db.audit("system", "alerts.health.rule_recovered", name, {"at": now.isoformat()})

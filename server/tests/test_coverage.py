@@ -151,10 +151,10 @@ def test_stream_silent_wording():
     m = AlertMessage(rule="늘 오던 로그 끊김", severity="warning", kind="stream_silent", group_by="host", group_key="DC-01 · Security",
                      event_count=0, threshold=0, window_sec=6 * 3600, fired_at=NOW, last_event_at=NOW - timedelta(hours=7),
                      stream={"host": "DC-01", "source": "winevtlog", "channel": "Security", "per_day": 5000})
-    assert "DC-01 · Security 로그가 6시간 넘게 들어오지 않습니다 — PC 는 살아 있습니다 (평소 하루 5,000건" in m.summary()
+    assert "DC-01 · Security 로그가 6시간 넘게 수신되지 않습니다 (평소 하루 5,000건" in m.summary() and "PC 연결은 정상입니다" in m.summary()
     assert m.to_dict()["stream"]["channel"] == "Security"
     resolved = AlertMessage.from_dict({**m.to_dict(), "event_action": "resolve", "resolved_at": NOW.isoformat()})
-    assert resolved.summary().startswith("DC-01 · Security 로그가 다시 들어옵니다")
+    assert resolved.summary().startswith("DC-01 · Security 로그 수신이 재개되어")
     plain = AlertMessage(rule="x", severity="info", kind="count", group_by="host", group_key="h", event_count=1, threshold=1,
                          window_sec=60, fired_at=NOW)
     assert "stream" not in plain.to_dict()   # 다른 알림의 payload 는 예전과 같다

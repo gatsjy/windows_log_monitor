@@ -105,14 +105,14 @@ async def deliver(report_id: int, payload: dict[str, Any], names: list[str]) -> 
         notice = render.notice(payload, report_id)
     except Exception as exc:  # 설정·비밀값(키 변경)·렌더링 문제: 받는 곳마다 실패로 남긴다
         log.exception("점검 보고서 #%s 보내기 준비 실패", report_id)
-        results = [_result(name, "failed", f"보내기 준비 실패: {exc}") for name in names]
+        results = [_result(name, "failed", f"전송 준비 실패: {exc}") for name in names]
     else:
         results = []
         for name in names:
             notifier = notifiers.get(name)
             try:
                 if notifier is None:
-                    raise NotifierError(errors.get(name) or f"받는 곳 '{name}' 이 설정에 없습니다")
+                    raise NotifierError(errors.get(name) or f"받는 곳 '{name}' 이(가) 설정에 없습니다")
                 await asyncio.wait_for(notifier.send_notice(notice), timeout=SEND_TIMEOUT_SEC)
                 results.append(_result(name, "sent"))
             except Exception as exc:  # noqa: BLE001 - 하나가 실패해도 나머지는 보낸다, 사유는 그대로 남긴다
@@ -149,7 +149,7 @@ class ReportScheduler:
                 return made
             try:
                 # 보내다가 멈춘 보고서: 하루 안이면 남은 곳으로 이어서, 그보다 오래되었으면 실패로
-                await repository.expire_pending_deliveries(now - PENDING_RETRY, "보내는 중에 서버가 멈췄습니다 (하루가 지나 다시 보내지 않음)")
+                await repository.expire_pending_deliveries(now - PENDING_RETRY, "전송 중 서버가 중지되었습니다. 하루가 지나 다시 보내지 않습니다.")
                 for row in await repository.reports_pending_delivery(now - PENDING_RETRY):
                     names = [d["target"] for d in row["deliveries"] if d["status"] == "pending"]
                     log.warning("점검 보고서 #%s: 보내다가 멈춘 곳으로 다시 보냅니다 (%s)", row["id"], ", ".join(names))

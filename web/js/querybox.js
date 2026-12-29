@@ -1,22 +1,23 @@
 // 검색 문장 입력 칸 (B-01, ADR-033) — 이벤트 검색·실시간 화면의 필터 막대와 알림 규칙 편집기가 쓴다.
-// 입력 중에는 네트워크 없이 그 자리에서 해석해 '해석:' 한 줄 또는 틀린 곳(⚠ n번째 글자 …)을 보여 주고,
+// 입력 중에는 네트워크 없이 그 자리에서 해석해 우리말 한 줄 또는 틀린 곳(⚠ n번째 글자 …)을 보여 주고,
 // Enter·포커스를 잃을 때 확정(onCommit)한다. 틀린 문장은 확정하지 않는다 (이전 결과 유지).
 // 해석 규칙은 querylang.js(서버 querylang.py 와 같은 알고리즘), 여기는 화면만.
+import { icon } from './icons.js';
 import { CATEGORY_LABELS, LEVELS } from './levels.js';
 import { KEYS, LEVEL_NAMES, QueryError, accountKey, cpToUtf16, formatValue, parseTerms, tokenAt } from './querylang.js';
 import { html } from './util.js';
 
 export const KEY_LABELS = {
-  host: 'PC', channel: '채널', provider: '공급자', source: '소스', category: '분류', user: '사용자', account: '계정(표기 통일)', ip: '출발지 IP',
+  host: 'PC', channel: '채널', provider: '공급자', source: '소스', category: '분류', user: '사용자', account: '계정', ip: '출발지 IP',
   level: '수준', event_id: '이벤트 ID', msg: '메시지', f: '원본 필드',
 };
 
 const EXAMPLES = [
   ['event_id:4625 -user:svc_backup', '로그온 실패 중 백업 계정 제외'],
-  ['account:kim', '표기가 달라도 같은 계정 (HOSP\\kim·kim@hosp.local·KIM)'],
-  ['host:WEB-01,WEB-02 level:오류,심각', 'PC 두 대의 오류·심각'],
-  ['"잘못된 암호" -ip:10.0.0.5', '구절 포함, 이 IP 제외'],
-  ['msg:timeout,refused', '둘 중 하나라도 포함 (예전의 a|b)'],
+  ['account:kim', 'HOSP\\kim, kim@hosp.local, KIM을 같은 계정으로 검색'],
+  ['host:WEB-01,WEB-02 level:오류,심각', 'PC 2대의 오류·심각'],
+  ['"잘못된 암호" -ip:10.0.0.5', '구문 포함, IP 제외'],
+  ['msg:timeout,refused', '둘 중 하나 포함'],
   ['f.EventData.LogonType:10', '원본 필드 값'],
 ];
 
@@ -57,14 +58,14 @@ export function contradiction(terms) {
 export function lint(terms, { since } = {}) {
   const out = [];
   const conflict = contradiction(terms);
-  if (conflict) out.push({ text: `조건이 서로 겹치지 않아 결과가 없습니다 (${KEY_LABELS[conflict]})` });
+  if (conflict) out.push({ text: `${KEY_LABELS[conflict]} 조건이 서로 겹치지 않아 결과가 없습니다.` });
   const msgs = terms.filter((t) => t.key === 'msg' && !t.neg);
   const indexed = terms.some((t) => !t.neg && t.key !== 'msg' && t.key !== 'f');
   if (msgs.length && !indexed && !msgs.some((t) => t.values.every((v) => Array.from(v).length >= 3))) {
-    out.push({ text: '2글자 이하 단어는 색인을 못 써서 긴 기간에서는 느립니다. "다시 부팅" 처럼 따옴표로 묶어 보세요.', fix: mergeShortWords(terms) });
+    out.push({ text: '2글자 이하 단어는 검색이 느립니다. "다시 부팅"처럼 따옴표로 묶으세요.', fix: mergeShortWords(terms) });
   }
   if (terms.length && terms.every((t) => t.neg) && ['7d', '30d', '90d'].includes(since)) {
-    out.push({ text: '제외 조건만으로 긴 기간을 세면 느릴 수 있습니다. 포함 조건(PC·이벤트 ID 등)을 함께 쓰면 빨라집니다.' });
+    out.push({ text: '제외 조건만 있으면 검색이 느립니다. PC나 이벤트 ID 조건을 추가하세요.' });
   }
   return out;
 }
@@ -81,7 +82,7 @@ function mergeShortWords(terms) {
   if (!runs.length) return null;
   const target = runs[0];
   return {
-    label: '구절로 합치기 (붙어 있는 문구만 찾게 바뀝니다)',
+    label: '하나의 구문으로 묶기',
     apply(text) {
       const cps = Array.from(text);
       const [start] = target[0].span;
@@ -121,7 +122,7 @@ export function quickFixes(err) {
   const token = cps.slice(from, te).join('');
   const suggest = err.params?.suggest;
   if (suggest && suggest !== 'f.경로' && ['unknown_key', 'bad_category'].includes(err.code)) {
-    fixes.push({ label: `'${suggest}' 로 고치기`, apply: () => splice(err.start, err.end, suggest) });
+    fixes.push({ label: `'${suggest}'(으)로 변경`, apply: () => splice(err.start, err.end, suggest) });
   }
   if (err.code === 'single_quote') {
     // 이 자리에서 시작하는 '…' 한 쌍만 큰따옴표 구절로 (안의 따옴표는 두 번 쓰기)
@@ -129,25 +130,25 @@ export function quickFixes(err) {
     if (close > err.start) {
       const inner = cps.slice(err.start + 1, close).join('');
       const quoted = `"${Array.from(inner).map((c) => (QUOTE_CHARS.includes(c) ? c + c : c)).join('')}"`;
-      fixes.push({ label: '큰따옴표로 바꾸기', apply: () => splice(err.start, close + 1, quoted) });
+      fixes.push({ label: '큰따옴표로 변경', apply: () => splice(err.start, close + 1, quoted) });
     }
   }
   if (['unknown_key', 'missing_key', 'wildcard', 'paren', 'reserved_word', 'single_quote', 'operator', 'time_key'].includes(err.code) && token) {
     const phrase = formatValue(token, 'word');
-    fixes.push({ label: '따옴표로 감싸기 (글자 그대로 찾기)', apply: () => splice(from, te, phrase.startsWith('"') ? phrase : `"${phrase}"`) });
+    fixes.push({ label: '따옴표로 묶기', apply: () => splice(from, te, phrase.startsWith('"') ? phrase : `"${phrase}"`) });
   }
   if (err.code === 'pipe' && token.includes('|')) {
     const colon = token.indexOf(':');
     const key = colon > 0 ? token.slice(0, colon).toLowerCase() : '';
     if (key && (KEYS.includes(key) || key.startsWith('f.'))) {
       // host:A|B → host:A,B (그 키 안의 '또는')
-      fixes.push({ label: `${token.replaceAll('|', ',')} 로 바꾸기`, apply: () => splice(from, te, token.replaceAll('|', ',')) });
+      fixes.push({ label: `${token.replaceAll('|', ',')}(으)로 변경`, apply: () => splice(from, te, token.replaceAll('|', ',')) });
     } else {
       const parts = token.split('|').filter(Boolean);
-      if (parts.length > 1) fixes.push({ label: `msg:${parts.join(',')} 로 바꾸기`, apply: () => splice(from, te, `msg:${parts.map((p) => formatValue(p)).join(',')}`) });
+      if (parts.length > 1) fixes.push({ label: `msg:${parts.join(',')}(으)로 변경`, apply: () => splice(from, te, `msg:${parts.map((p) => formatValue(p)).join(',')}`) });
     }
   }
-  if (err.code === 'space_after_colon') fixes.push({ label: '띄어쓰기 지우기', apply: () => splice(err.start + 1, err.end, '') });
+  if (err.code === 'space_after_colon') fixes.push({ label: '띄어쓰기 삭제', apply: () => splice(err.start + 1, err.end, '') });
   return fixes.filter((f) => {
     try { parseTerms(f.apply()); return true; } catch (next) { return next instanceof QueryError && next.start > err.start; }
   });
@@ -163,15 +164,14 @@ function marked(text, start, end) {
 
 function helpCard() {
   return html`<div class="qb-help-body">
-    <p><b>띄어쓰기</b> = 그리고 · <b>쉼표</b> = 또는 (<code>host:A,B</code>) · 앞의 <b><code>-</code></b> = 제외 (<code>-user:svc</code>) ·
-      <b><code>"…"</code></b> = 구절. 따옴표 안의 <code>"</code> 는 <code>""</code> 로 두 번 씁니다. 키 이름이 아닌데 <code>:</code> 가 든 말(<code>Error:</code>)은 따옴표로 감싸세요.</p>
+    <dl class="qb-syntax"><dt><code>A B</code></dt><dd>모두 포함</dd><dt><code>host:A,B</code></dt><dd>둘 중 하나</dd><dt><code>-user:svc</code></dt><dd>제외</dd>
+      <dt><code>"잘못된 암호"</code></dt><dd>구문</dd><dt><code>"Error:"</code></dt><dd>콜론이 포함된 단어</dd><dt><code>"a""b"</code></dt><dd>구문 안의 따옴표</dd></dl>
     <div class="qb-keys">${Object.entries(KEY_LABELS).map(([k, l]) => html`<button type="button" class="chip" data-insert="${k === 'f' ? 'f.' : `${k}:`}">${l} <code>${k === 'f' ? 'f.경로' : k}</code></button>`)}</div>
     <div class="qb-examples">${EXAMPLES.map(([q, d]) => html`<button type="button" class="qb-example" data-example="${q}"><code>${q}</code><span class="muted">${d}</span></button>`)}</div>
     <ul class="muted">
-      <li>제외해도 그 값이 없는 로그(예: 사용자가 없는 로그)는 남습니다.</li>
-      <li>PC·사용자·IP 는 대소문자를 구분하고, 메시지는 구분하지 않습니다. 와일드카드(*)·괄호는 아직 없습니다.</li>
-      <li>제외 조건만 쓴 긴 기간 검색은 느릴 수 있습니다.</li>
-      <li>공유 링크를 받은 사람의 조회 범위가 더 좁으면 그 안의 결과만 보입니다. '링크 복사'는 지금 구간으로 고정합니다.</li>
+      <li>제외 조건은 해당 값이 없는 로그를 제외하지 않습니다.</li>
+      <li>PC·사용자·IP는 대소문자를 구분하고, 메시지는 구분하지 않습니다.</li>
+      <li>와일드카드(*)와 괄호는 지원하지 않습니다.</li>
     </ul>
   </div>`;
 }
@@ -180,8 +180,8 @@ function helpCard() {
  * @param {HTMLElement} el
  * @param {{value?: string, onCommit: (text: string) => void, onAnalyze?: (terms|null) => void, since?: () => string,
  *          suggestions?: () => Record<string, string[]>, fieldBudget?: () => number, placeholder?: string, label?: string,
- *          slashShortcut?: boolean, staleNote?: boolean,
- *          fetchValues?: (key: string, prefix: string) => Promise<string[]>}} opt   staleNote: 틀린 동안 '이전 결과' 안내 (검색 화면만)
+ *          slashShortcut?: boolean, staleNote?: boolean, plain?: boolean,
+ *          fetchValues?: (key: string, prefix: string) => Promise<string[]>}} opt   staleNote: 틀린 동안 '이전 결과' 안내 (검색 화면만) · plain: 우리말 풀이 없이 오류·안내만
  *   fetchValues: 서버의 실제 값 자동완성 (B-65, /api/suggest) — 입력을 멈춘 뒤 한 번, 같은 (키, 앞 글자)는 다시 묻지 않음
  */
 const REMOTE_KEYS = new Set(['host', 'user', 'account', 'ip', 'channel', 'provider', 'source']);
@@ -200,11 +200,12 @@ export function queryBox(el, opt) {
   const remoteCache = new Map();   // '키\n앞 글자' → 값들
 
   el.innerHTML = html`<div class="qb">
-    <div class="qb-row">
+    <div class="qb-row">${icon('search')}
       <input class="input grow qb-input" type="search" spellcheck="false" autocomplete="off" enterkeyhint="search"
         role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="${opt.label ?? '검색 문장'}"
-        placeholder="${opt.placeholder ?? '예) event_id:4625 -user:svc_backup level:오류,심각 "잘못된 암호"'}">
-      <button type="button" class="btn ghost sm qb-help-btn" aria-expanded="false" title="검색 문장 도움말">?</button>
+        placeholder="${opt.placeholder ?? '예: event_id:4625 -user:svc_backup level:오류,심각 "잘못된 암호"'}">
+      ${opt.slashShortcut ? html`<kbd class="qb-kbd" aria-hidden="true">${/mac|iphone|ipad/i.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'}</kbd>` : ''}
+      <button type="button" class="btn ghost sm qb-help-btn" aria-expanded="false" aria-label="검색 문장 도움말" title="검색 문장 도움말">${icon('help')}</button>
     </div>
     <ul class="qb-ac" role="listbox" hidden></ul>
     <div class="qb-line" aria-live="polite"></div>
@@ -243,9 +244,9 @@ export function queryBox(el, opt) {
     if (error) {
       const fixes = quickFixes(error);
       line.className = 'qb-line qb-error';
-      line.innerHTML = html`<div>⚠ ${error.display}</div>${marked(error.text, error.start, error.end)}
+      line.innerHTML = html`<div>${icon('alert')} ${error.display}</div>${marked(error.text, error.start, error.end)}
         ${fixes.length ? html`<div class="qb-fixes">${fixes.map((f, i) => html`<button type="button" class="btn sm" data-fix="${i}">${f.label}</button>`)}</div>` : ''}
-        ${opt.staleNote !== false && input.value !== committed ? html`<div class="muted">문장에 오류가 있어 이전 결과를 보여 줍니다.</div>` : ''}`;
+        ${opt.staleNote !== false && input.value !== committed ? html`<div class="muted">이전 검색 결과를 표시하고 있습니다.</div>` : ''}`;
       line.querySelectorAll('[data-fix]').forEach((b) => b.addEventListener('click', () => {
         set(fixes[Number(b.dataset.fix)].apply(), { commit: true });
         input.focus();
@@ -254,8 +255,10 @@ export function queryBox(el, opt) {
     }
     const lints = lint(terms, { since: opt.since?.() });
     line.className = `qb-line${stale ? ' qb-stale' : ''}`;
-    line.innerHTML = html`<div class="muted">해석: ${describe(terms)}</div>
-      ${lints.map((l, i) => html`<div class="qb-lint">${l.text}${l.fix ? html` <button type="button" class="btn ghost sm" data-lint="${i}">${l.fix.label}</button>` : ''}</div>`)}`;
+    // 검색·실시간 화면(plain)은 우리말 풀이를 두지 않는다 — 칩을 누를 때마다 줄이 생겼다 사라지면 아래 단추들이 밀려 다음 클릭이 빗나간다
+    // 알릴 것이 없으면 정말 비운다(:empty) — 줄바꿈만 남아도 빈 줄이 자리를 차지해 검색 칸 아래만 간격이 넓었다
+    line.innerHTML = html`${opt.plain ? '' : html`<div class="muted">${describe(terms)}</div>`}${lints.map((l, i) => html`<div class="qb-lint">${l.text}${
+      l.fix ? html` <button type="button" class="btn ghost sm" data-lint="${i}">${l.fix.label}</button>` : ''}</div>`)}`;
     line.querySelectorAll('[data-lint]').forEach((b) => b.addEventListener('click', () => {
       set(lints[Number(b.dataset.lint)].fix.apply(input.value), { commit: true });
     }));
@@ -436,6 +439,8 @@ export function queryBox(el, opt) {
     get value() { return input.value; },
     get committed() { return committed; },
     get terms() { return terms; },
+    /** 고치는 중인 틀린 문장이 있다 — 밖에서 문장을 바꾸면 입력하던 글이 사라진다 */
+    get broken() { return Boolean(error) && input.value !== committed; },
     set,
     /** 서버가 400 + query_error 로 거절했을 때 (파서 불일치 대비 — 보통은 화면에서 먼저 막힌다) */
     showServerError(qe, text) {

@@ -20,9 +20,14 @@ EVERY = 600.0
 _seen: dict[tuple[str, str, str, str], float] = {}
 
 
-def conditions(request: Request, drop: tuple[str, ...] = ("limit",)) -> dict[str, str]:
-    """조회 조건(쿼리 문자열) — 건수 상한처럼 무엇을 봤는지와 상관없는 것은 뺀다."""
-    return {k: v for k, v in request.query_params.items() if k not in drop}
+def conditions(request: Request, drop: tuple[str, ...] = ("limit",)) -> dict[str, str | list[str]]:
+    """조회 조건(쿼리 문자열) — 건수 상한처럼 무엇을 봤는지와 상관없는 것은 뺀다.
+    같은 이름이 여러 번 오면 모두 — 필터는 모두 쓰므로 하나만 적으면 본 것과 기록이 어긋난다 (ISMS 2.9.4)."""
+    grouped: dict[str, list[str]] = {}
+    for k, v in request.query_params.multi_items():
+        if k not in drop:
+            grouped.setdefault(k, []).append(v)
+    return {k: v[0] if len(v) == 1 else v for k, v in grouped.items()}
 
 
 async def record(request: Request, username: str, action: str, target: str | None, detail: dict[str, Any],

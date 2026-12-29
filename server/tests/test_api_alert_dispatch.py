@@ -121,7 +121,7 @@ def test_failures_back_off_and_a_down_target_is_tried_once(client):
     assert timedelta(seconds=55) < next_at - before < timedelta(seconds=70)   # 1분 뒤
     # 미룬 행은 시도로 세지 않는다 — 보지도 않은 알림이 남의 실패로 다섯 번 만에 버려지지 않게
     status, attempts, error, deferred_to, _ = _delivery(second, "멈춤")
-    assert (status, attempts, deferred_to) == ("pending", 0, next_at) and "이번에는 시도하지 않음" in error
+    assert (status, attempts, deferred_to) == ("pending", 0, next_at) and "이전 전송 실패로 대기" in error
 
 
 def test_one_rejected_message_does_not_bury_the_others(client):

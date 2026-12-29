@@ -161,6 +161,11 @@ def win_templates():
                 "먼저 시스템을 정상적으로 종료하지 않고 시스템이 다시 부팅되었습니다. 이 오류는 시스템이 응답을 멈추었거나, 충돌하였거나, 예기치 않게 전원이 꺼진 경우 발생할 수 있습니다.",
                 {"BugcheckCode": "0", "BugcheckParameter1": "0x0", "SleepInProgress": "0", "PowerButtonTimestamp": "0"})
 
+    def dirty_shutdown():
+        # 클래식 원본 EventLog 의 6008: 시각·날짜 뒤에 빈 칸과 켜져 있던 초(5번째) — 이름 없는 7칸
+        return ("System", "EventLog", "", 6008, 2, CLASSIC, "2026-10-03의 오전 3:12:41에 시스템이 예기치 않게 종료되었습니다.",
+                ["오전 3:12:41", "2026-10-03", "", "", str(random.randint(3_600, 900_000)), "", ""])
+
     def app_error():
         # 실제 에이전트처럼 15개(윈도 CI 실측 모양 — 앱·모듈·예외 코드·오프셋·프로세스·경로·보고서 ID, 패키지 두 칸은 비어 있음).
         # 개수가 다르면 서버가 '템플릿 불일치'로 센다(수집 품질)
@@ -213,7 +218,7 @@ def win_templates():
 
     return [
         (30, logon_ok), (8, logon_fail), (10, special_priv), (0.3, lockout), (0.05, log_cleared),
-        (25, svc_state), (1.2, svc_crash), (1.5, disk_warn), (4, dcom), (0.15, kernel_power),
+        (25, svc_state), (1.2, svc_crash), (1.5, disk_warn), (4, dcom), (0.15, kernel_power), (0.15, dirty_shutdown),
         (2.5, app_error), (1, dotnet), (12, app_info), (3, powershell), (0.05, powershell_suspicious),
         (0.04, account_created), (0.02, admin_group_add), (0.03, service_installed), (0.02, defender_detect),
         (1.5, rdp_logon),

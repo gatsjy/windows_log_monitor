@@ -78,7 +78,7 @@ def payload(**overrides) -> dict:
         "retention": {"db_retention_days": 90, "retention_days": 365, "partitions": 3, "rows_estimate": 100,
                       "oldest_partition": None, "archives": 0, "archives_missing": 0, "last_integrity_check": None},
         "backup": {"problems": [], "last_backup": None, "last_verify": None, "last_verify_ok_at": None},
-        "attention": [{"level": "bad", "text": "감사·시스템 로그 삭제 1건"}, {"level": "warn", "text": "연락이 끊긴 PC 1대"}],
+        "attention": [{"level": "bad", "text": "감사·시스템 로그 삭제 1건"}, {"level": "warn", "text": "오프라인 PC 1대"}],
     }
     p.update(overrides)
     return p
@@ -106,7 +106,7 @@ def test_summary_and_notice():
     assert render.summary(payload(attention=[{"level": "warn", "text": "x"}]))["severity"] == "warning"
     assert render.summary(payload(attention=[]))["severity"] == "info"
     n = render.notice(payload(), 9)
-    assert n.title.endswith("— 점검 필요 2건") and n.link.endswith("#/reports/9") and n.html and "로그 1,200건" in n.text
+    assert n.title.endswith(": 점검 필요 2건") and n.link.endswith("#/reports/9") and n.html and "로그 1,200건" in n.text
 
 
 def test_config_validation():
@@ -162,7 +162,7 @@ def test_daily_compares_with_same_weekday_last_week():
     assert s == datetime(2026, 3, 23, tzinfo=berlin) and e - s == timedelta(hours=24)
     ev = {**payload()["events"], "total": 100, "previous": 1000, "previous_label": "지난주 같은 요일"}
     p = payload(events=ev, security={**payload()["security"], "items": []})
-    assert {"level": "warn", "text": "로그 수가 지난주 같은 요일보다 90% 줄었습니다 — 수집 PC 상태를 확인하세요"} in builder._attention(p)
+    assert {"level": "warn", "text": "로그 수가 지난주 같은 요일보다 90% 감소했습니다. 수집 PC 상태를 확인하세요"} in builder._attention(p)
     assert "지난주 같은 요일 대비 -90%" in render.page(p, 1)
 
 
@@ -179,10 +179,10 @@ def test_alerting_problems_are_in_attention():
     p = payload()
     assert not [a for a in builder._attention(p) if a["text"].startswith("알림 기능")]
     p["alerting"] = {"problems": [{"level": "bad", "code": "evaluator_down", "text": "알림 규칙 평가가 12분째 멈춰 있습니다"},
-                                  {"level": "warn", "code": "gave_up", "text": "최근 24시간 동안 보내지 못하고 재시도를 멈춘 알림 2건"}]}
+                                  {"level": "warn", "code": "gave_up", "text": "최근 24시간 동안 최종 전송 실패한 알림 2건"}]}
     lines = [a for a in builder._attention(p) if a["text"].startswith("알림 기능")]
     assert lines == [{"level": "bad", "text": "알림 기능: 알림 규칙 평가가 12분째 멈춰 있습니다"},
-                     {"level": "warn", "text": "알림 기능: 최근 24시간 동안 보내지 못하고 재시도를 멈춘 알림 2건"}]
+                     {"level": "warn", "text": "알림 기능: 최근 24시간 동안 최종 전송 실패한 알림 2건"}]
 
 
 def test_stored_problems_carry_no_raw_error(monkeypatch):

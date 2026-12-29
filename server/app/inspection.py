@@ -21,7 +21,7 @@ from .config import display_zone, settings
 from .csvexport import weak_reason
 
 RESULTS = {"ok": "적정", "issue": "부적정", "na": "해당 없음"}
-STATUS_LABELS = {"open": "진행 중", "signed": "서명 — 승인 대기", "approved": "승인됨"}
+STATUS_LABELS = {"open": "진행 중", "signed": "승인 대기", "approved": "승인됨"}
 WORK_HOURS = (8, 19)          # 업무시간 (표시 시간대 08~19시, 평일) — 밖의 로그인은 '업무시간 외'
 MASS_VIEWS = 300              # 기간에 개인정보 조회 접속기록이 이만큼 넘는 사람은 '대량 조회' 후보
 MIN_PERIOD = timedelta(days=1)   # 이보다 짧은 기간은 한 회차로 치지 않는다 (한 시간짜리 점검을 승인해 주기 경고를 끄지 못하게)
@@ -73,15 +73,15 @@ def last_month(now: datetime) -> tuple[datetime, datetime]:
 # 위·변조 방지 항목: 기간 안의 기록 중 문제인 것 (동작 → 문구). 지금 상태(integrity.status)만 보면 기간 안에 있었다가 풀린
 # 검증 실패·보관 때 다이제스트 불일치(30일 뒤 상태에서 빠짐)가 가려져 '정상'으로 남는다 — 검토에서 재현
 _PERIOD_PROBLEMS = {
-    "integrity.verify": "감사로그·수집 로그 위·변조 검증 실패",
+    "integrity.verify": "감사 로그·수집 로그 위·변조 검증 실패",
     "integrity.events_mismatch": "보관 파일로 옮긴 로그가 다이제스트와 다름",
-    "integrity.anchor_failed": "감사로그 체인 앵커 실패",
-    "retention.purge_audit_refused": "감사로그 만료 삭제 멈춤 (체인과 맞지 않음)",
-    "retention.archive_failed": "보관 파일 만들기 실패",
+    "integrity.anchor_failed": "감사 로그 체인 앵커 실패",
+    "retention.purge_audit_refused": "감사 로그 만료 삭제 중지 (체인 불일치)",
+    "retention.archive_failed": "보관 파일 생성 실패",
     "backup.failed": "백업 실패",
     "backup.verify": "복구 시험 실패",
     "backup.replicate": "외부 저장소 복제 실패",
-    "backup.restore": "DB 를 백업으로 복원함 (그 사이 감사로그는 백업 시점으로 돌아감)",
+    "backup.restore": "DB 백업 복원 (감사 로그도 백업 시점으로 복원됨)",
 }
 _OK_WHEN = {"integrity.verify", "backup.verify", "backup.replicate"}   # detail.ok 가 참이면 문제가 아니다
 _RUNS = (("integrity.verify", "위·변조 검증", integrity.STALE_AFTER), ("integrity.anchor", "체인 앵커", integrity.STALE_AFTER),
@@ -106,7 +106,7 @@ def _integrity_period(rows: list[dict[str, Any]], start: datetime, end: datetime
     runs = {}
     if lead >= end:
         gaps.append({"at": start.isoformat(), "action": "audit_chain",
-                     "text": "감사로그 체인을 시작하기 전(업그레이드 전) 기간입니다 — 위·변조 검증·앵커 기록이 없습니다"})
+                     "text": "감사 로그 체인 적용 전 기간으로 위·변조 검증·앵커 기록 없음"})
     for action, label, stale in _RUNS:
         times = [r["at"] for r in rows if r["action"] == action and not (action == "integrity.verify" and (r["detail"] or {}).get("ok") is not True)]
         runs[action] = len(times)
@@ -116,13 +116,13 @@ def _integrity_period(rows: list[dict[str, Any]], start: datetime, end: datetime
         if first >= end:
             continue
         if not times:
-            gaps.append({"at": first.isoformat(), "action": action, "text": f"기간에 {label} 기록이 없습니다"})
+            gaps.append({"at": first.isoformat(), "action": action, "text": f"기간 내 {label} 기록 없음"})
             continue
         # 빈 구간: 기간 시작(체인 시작 뒤)→첫 기록, 기록 사이, 마지막 기록→기간 끝. 기간 경계를 넘는 멈춤이 어느 점검에도 안 잡혔다(검토에서 재현)
         for a, b in zip([first, *times], [*times, end], strict=True):
             if b - a > stale:
                 gaps.append({"at": a.isoformat(), "action": action,
-                             "text": f"{label} 기록이 {int((b - a).total_seconds() // 3600)}시간 비었습니다 ({a.astimezone(zone):%m-%d %H:%M} 뒤)"})
+                             "text": f"{label} 기록 공백 {int((b - a).total_seconds() // 3600)}시간 ({a.astimezone(zone):%m-%d %H:%M} 이후)"})
                 break
     return {"runs": runs, "problems": gaps + failures}
 
@@ -148,34 +148,34 @@ async def evidence(start: datetime, end: datetime, now: datetime) -> list[dict[s
     raw = {
         "retention": ({"log_days": settings.retention_days, "db_days": settings.db_retention_days,
                        "audit_days": settings.audit_retention_days, "warnings": warnings},
-                      " · ".join(warnings) or f"로그 {settings.retention_days}일(DB {settings.db_retention_days}일)·감사로그 "
-                                               f"{settings.audit_retention_days}일 보관 — 법정 최소 이상"),
+                      " · ".join(warnings) or f"로그 {settings.retention_days}일(DB {settings.db_retention_days}일)·감사 로그 "
+                                               f"{settings.audit_retention_days}일 보관 (법정 최소 기간 충족)"),
         "integrity": ({"runs": runs, "problems": period["problems"][:30], "problem_count": len(period["problems"]),
                        "notices": chain["notices"], "backup_problems": backup["problems"]},
-                      (f"기간 중 문제 {len(period['problems'])}건 — " + " · ".join(p["text"] for p in period["problems"][:3])
+                      (f"기간 중 문제 {len(period['problems'])}건: " + " · ".join(p["text"] for p in period["problems"][:3])
                        if period["problems"] else
                        f"기간 중 위·변조 검증 {runs['integrity.verify']}회·체인 앵커 {runs['integrity.anchor']}회·백업 "
-                       f"{runs['backup.create']}회 — 실패·빈 구간 없음")
-                      + (" / 지금: " + " · ".join(current) if current else "")),
+                       f"{runs['backup.create']}회, 실패·기록 공백 없음")
+                      + (" / 현재: " + " · ".join(current) if current else "")),
         "downloads": ({"total": len(exports), "weak": [{"at": e["at"].isoformat(), "actor": e["actor"], "action": e["action"],
                                                         "reason": e["reason"] or "", "rows": e["rows"]} for e in weak[:30]]},
-                      f"내려받기 {len(exports)}건" + (f", 사유가 짧은 것 {len(weak)}건 — 확인 필요" if weak else ", 모두 사유 있음")),
+                      f"내려받기 {len(exports)}건" + (f", 사유가 짧은 내려받기 {len(weak)}건 확인 필요" if weak else ", 모두 사유 있음")),
         "off_hours": ({"logins": [{"actor": r["actor"], "n": r["n"], "off_hours": r["off_hours"]} for r in off[:30]],
                        "work_hours": list(WORK_HOURS)},
-                      (f"업무시간({WORK_HOURS[0]}~{WORK_HOURS[1]}시, 평일) 밖 로그인 {sum(r['off_hours'] for r in off)}건 — "
-                       + ", ".join(f"{r['actor']} {r['off_hours']}건" for r in off[:5])) if off else "업무시간 밖 로그인 없음"),
+                      (f"업무시간({WORK_HOURS[0]}~{WORK_HOURS[1]}시, 평일) 외 로그인 {sum(r['off_hours'] for r in off)}건: "
+                       + ", ".join(f"{r['actor']} {r['off_hours']}건" for r in off[:5])) if off else "업무시간 외 로그인 없음"),
         "auth_failures": ({"failed": stats["failed"], "locked": stats["locked"], "failed_ips": stats["failed_ips"]},
                           f"로그인 실패 {stats['failed']}건(보낸 곳 {stats['failed_ips']}곳)·계정 잠금 {stats['locked']}건"),
         "privilege": ({"actions": privilege},
-                      f"권한·계정 관리 작업 {sum(privilege.values())}건" + (" — " + ", ".join(f"{a} {n}" for a, n in
+                      f"권한·계정 관리 작업 {sum(privilege.values())}건" + (": " + ", ".join(f"{a} {n}" for a, n in
                                                                                 sorted(privilege.items())[:6]) if privilege else "")),
         "mass_access": ({"views": [{"actor": r["actor"], "n": r["n"]} for r in stats["views"]], "threshold": MASS_VIEWS},
-                        (f"개인정보 조회 {MASS_VIEWS}회 넘은 사람: " + ", ".join(f"{r['actor']} {r['n']}회" for r in mass))
-                        if mass else f"개인정보 조회가 {MASS_VIEWS}회를 넘은 사람 없음"),
+                        (f"개인정보 조회 {MASS_VIEWS}회 이상 사용자: " + ", ".join(f"{r['actor']} {r['n']}회" for r in mass))
+                        if mass else f"개인정보 조회 {MASS_VIEWS}회 이상 사용자 없음"),
         "accounts": ({"logins": [{"actor": r["actor"], "n": r["n"], "first_at": r["first_at"].isoformat(),
                                   "last_at": r["last_at"].isoformat()} for r in stats["logins"]]},
-                     f"로그인한 계정 {len(stats['logins'])}개 — " + (", ".join(r["actor"] for r in stats["logins"][:10]) or "없음")
-                     + " (외부 업체·서비스 계정이 정해진 시간·목적대로 썼는지 확인)"),
+                     f"로그인한 계정 {len(stats['logins'])}개: " + (", ".join(r["actor"] for r in stats["logins"][:10]) or "없음")
+                     + " (외부 업체·서비스 계정의 사용 시간·목적 확인)"),
     }
     return [{"key": k, "label": label, "basis": basis, "evidence": raw[k][0], "summary": raw[k][1]} for k, label, basis in CHECKLIST]
 
@@ -202,7 +202,7 @@ def state(inspection: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str
 async def start(title: str, start_at: datetime, end_at: datetime, actor: str, now: datetime) -> int:
     # 근거는 지금까지의 기록으로 모은다 — 끝이 미래면 그 뒤는 비어 있는 채 '한 회차'가 된다 (몇 분 차이는 시계 차이로 봐준다)
     if not (start_at >= PERIOD_FLOOR and end_at - start_at >= MIN_PERIOD and end_at <= now + timedelta(minutes=5)):   # 더하기는 9999년에서 넘친다(500)
-        raise InspectionError("점검 기간이 올바르지 않습니다 (2000년 이후, 하루 이상, 끝은 지금까지)", 422)
+        raise InspectionError("점검 기간은 2000년 이후로 하루 이상이어야 하며, 종료 시각은 현재보다 늦을 수 없습니다.", 422)
     items = await evidence(start_at, end_at, now)
     async with db.pool().connection() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(%s)", (_START_LOCK,))
@@ -212,7 +212,7 @@ async def start(title: str, start_at: datetime, end_at: datetime, actor: str, no
             (start_at, end_at))
         if dup := await cur.fetchone():
             # 점검 행은 지울 수 없다 — 겹쳐 시작한 것은 영영 '진행 중'으로 남는다
-            raise InspectionError(f"같은 기간의 점검이 진행 중입니다 (#{dup['id']}) — 그 점검을 이어서 하세요")
+            raise InspectionError(f"같은 기간의 점검이 진행 중입니다 (#{dup['id']}). 해당 점검을 계속 진행하세요.")
         cur = await conn.execute(
             "INSERT INTO inspections (kind, title, period_start, period_end, started_by, items) VALUES ('access_log', %s, %s, %s, %s, %s::jsonb)"
             " RETURNING id", (title, start_at, end_at, actor, json.dumps(items, ensure_ascii=False, default=str)))
@@ -224,7 +224,7 @@ async def _load(conn: Any, inspection_id: int, lock: bool) -> tuple[dict[str, An
                              " WHERE id = %s" + (" FOR UPDATE" if lock else ""), (inspection_id,))
     inspection = await cur.fetchone()
     if inspection is None:
-        raise InspectionError("점검이 없습니다", 404)
+        raise InspectionError("점검을 찾을 수 없습니다.", 404)
     cur = await conn.execute("SELECT id, kind, item, result, note, author, at FROM inspection_entries WHERE inspection_id = %s"
                              " ORDER BY id", (inspection_id,))
     return inspection, await cur.fetchall()
@@ -248,27 +248,27 @@ async def add(inspection_id: int, kind: str, actor: str, *, item: str | None = N
         st = state(inspection, entries)
         if kind == "result":
             if st["status"] != "open":
-                raise InspectionError("서명한 점검은 결과를 바꿀 수 없습니다 — 책임자가 반려하면 다시 바꿀 수 있습니다")
+                raise InspectionError("서명한 점검의 결과는 변경할 수 없습니다. 변경하려면 책임자의 반려가 필요합니다.")
             if item not in {i["key"] for i in inspection["items"]}:
-                raise InspectionError("이 점검에 없는 항목입니다", 422)
+                raise InspectionError("이 점검에 없는 항목입니다.", 422)
             if result not in RESULTS:
-                raise InspectionError(f"결과는 {', '.join(RESULTS)} 중 하나", 422)
+                raise InspectionError(f"결과는 {', '.join(RESULTS)} 중 하나여야 합니다.", 422)
             if result == "issue" and len(note) < 2:
-                raise InspectionError("부적정은 조치 내용을 적으세요", 422)
+                raise InspectionError("부적정 항목은 조치 내용을 입력하세요.", 422)
         elif kind == "sign":
             if st["status"] != "open":
-                raise InspectionError("이미 서명했거나 승인한 점검입니다")
+                raise InspectionError("이미 서명했거나 승인한 점검입니다.")
             if st["missing"]:
-                raise InspectionError(f"결과를 정하지 않은 항목 {len(st['missing'])}개", 422)
+                raise InspectionError(f"결과를 선택하지 않은 항목이 {len(st['missing'])}개 있습니다.", 422)
         elif kind in ("approve", "reject"):
             if st["status"] != "signed":
-                raise InspectionError("서명한(승인 대기) 점검만 승인·반려합니다")
+                raise InspectionError("승인 대기 상태의 점검만 승인하거나 반려할 수 있습니다.")
             if st["signed"]["author"] == actor:
-                raise InspectionError("서명한 사람이 아닌 다른 사람이 승인·반려합니다 (2단계 결재)", 403)
+                raise InspectionError("본인이 서명한 점검은 승인하거나 반려할 수 없습니다. 다른 사용자가 처리해야 합니다.", 403)
             if kind == "reject" and len(note) < 2:
-                raise InspectionError("반려 사유를 적으세요", 422)
+                raise InspectionError("반려 사유를 입력하세요.", 422)
         else:
-            raise InspectionError("알 수 없는 동작", 422)
+            raise InspectionError("지원하지 않는 동작입니다.", 422)
         cur = await conn.execute(
             "INSERT INTO inspection_entries (inspection_id, kind, item, result, note, author) VALUES (%s, %s, %s, %s, %s, %s)"
             " RETURNING id, kind, item, result, note, author, at",
@@ -322,7 +322,7 @@ def attention(o: dict[str, Any] | None) -> list[dict[str, str]]:
     """점검 필요 문구 — 점검 보고서·운영 준비도 공용."""
     if not o or not o["overdue"]:
         return []
-    when = (f"마지막 승인한 점검의 기간 끝이 {o['age_days']}일 전('{o['last_title']}')" if o["age_days"] is not None
-            else "승인한 접속기록 점검이 없습니다")
+    when = (f"마지막 승인 점검 '{o['last_title']}'의 기간 종료 후 {o['age_days']}일 경과" if o["age_days"] is not None
+            else "승인된 접속기록 점검 없음")
     grace = f" + 여유 {o['grace_days']}일" if o.get("grace_days") else ""   # 옛 보고서에는 없다
-    return [{"level": "warn", "text": f"접속기록 점검 주기({o['days']}일{grace})를 넘겼습니다 — {when}. 점검 보고서 > 접속기록 점검"}]
+    return [{"level": "warn", "text": f"접속기록 점검 주기({o['days']}일{grace})를 초과했습니다 ({when}). 점검 보고서 > 접속기록 점검에서 진행하세요"}]

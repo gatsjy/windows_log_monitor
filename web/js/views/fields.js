@@ -16,18 +16,18 @@ export async function mount(root, params) {
   root.innerHTML = html`
     <div class="page-head">
       <div><h1 class="page-title">필드 탐색</h1>
-        <p class="page-sub">에이전트가 보내는 원본 데이터에 어떤 필드가 있는지 보여줍니다. 필드를 누르면 실제 값의 분포를 봅니다.</p></div>
+        <p class="page-sub">원본 로그의 필드와 값 분포를 조회합니다.</p></div>
     </div>
     <div class="split">
       <section class="card">
         <div class="card-head">
           <div class="seg" data-sources></div>
-          <input class="input" data-search placeholder="필드 이름 찾기" style="width:180px">
+          <input class="input" data-search placeholder="필드 이름 검색" style="width:180px">
         </div>
         <div class="card-body flush" data-list><div class="skeleton"></div></div>
       </section>
       <section class="card sticky-card"><div class="card-body" data-detail>
-        <div class="empty">목록에서 필드를 고르면 실제 값의 분포가 여기에 보입니다.</div></div></section>
+        <div class="empty">필드를 선택하세요.</div></div></section>
     </div>`;
 
   const listEl = root.querySelector('[data-list]');
@@ -48,15 +48,15 @@ export async function mount(root, params) {
   function renderList() {
     const rows = all.filter((f) => (!source || f.source === source) && (!search || f.path.toLowerCase().includes(search)));
     if (!rows.length) {
-      listEl.innerHTML = '<div class="empty">필드가 없습니다. 아직 수집된 로그가 없을 수 있습니다.</div>';
+      listEl.innerHTML = '<div class="empty">표시할 필드가 없습니다.</div>';
       return;
     }
     listEl.innerHTML = html`<div class="table-wrap"><table class="table">
-      <thead><tr><th>필드</th><th>타입</th><th class="r">수신</th><th>마지막</th><th>예시 값</th></tr></thead>
+      <thead><tr><th>필드</th><th>타입</th><th class="r">누적 수신</th><th>마지막 수신</th><th>예시 값</th></tr></thead>
       <tbody>${rows.map((f) => {
         const key = `${f.source}|${f.path}`;
         return html`<tr class="clickable field-row ${key === selected ? 'sel' : ''}" data-key="${key}">
-          <td class="nowrap"><span class="mono">${f.path}</span>${source ? '' : html` <span class="muted" style="font-size:11.5px">${sourceLabel(f.source)}</span>`}</td>
+          <td class="field-name"><span class="mono">${f.path}</span>${source ? '' : html` <span class="muted" style="font-size:var(--fs-12)">${sourceLabel(f.source)}</span>`}</td>
           <td><span class="type-tag">${f.json_type}</span></td>
           <td class="r num nowrap">${fmtCompact(f.seen)}</td>
           <td class="nowrap muted">${fmtRelative(f.last_seen)}</td>
@@ -77,18 +77,18 @@ export async function mount(root, params) {
     const doc = fieldDoc(field.source, field.path);
     detailEl.innerHTML = html`
       <div class="toolbar" style="justify-content:space-between;margin-bottom:10px">
-        <div><div class="mono" style="font-size:15px;font-weight:600">${field.path}</div>
-          <div class="muted" style="font-size:12.5px">${sourceLabel(field.source)} · <span class="type-tag">${field.json_type}</span></div></div>
+        <div><div class="mono" style="font-size:var(--fs-15)">${field.path}</div>
+          <div class="muted" style="font-size:var(--fs-12)">${sourceLabel(field.source)} · <span class="type-tag">${field.json_type}</span></div></div>
         <div class="seg" data-since>${[['1h', '1시간'], ['24h', '24시간'], ['7d', '7일']].map(([v, l]) =>
           html`<button data-v="${v}" class="${v === since ? 'on' : ''}">${l}</button>`)}</div>
       </div>
       ${doc ? html`<div class="hint-box" style="margin-bottom:12px">${doc}</div>` : ''}
       <dl class="kv">
         <dt>누적 수신</dt><dd class="num">${fmtNum(field.seen)}회</dd>
-        <dt>처음 본 시각</dt><dd>${fmtTime(field.first_seen)}</dd>
-        <dt>마지막</dt><dd>${fmtTime(field.last_seen)} (${fmtRelative(field.last_seen)})</dd>
+        <dt>첫 수신</dt><dd>${fmtTime(field.first_seen)}</dd>
+        <dt>마지막 수신</dt><dd>${fmtTime(field.last_seen)} (${fmtRelative(field.last_seen)})</dd>
       </dl>
-      <div class="section-title">자주 나오는 값 — 누르면 그 값으로 검색</div>
+      <div class="section-title" title="값을 클릭하면 이벤트를 검색합니다.">상위 값</div>
       <div data-values><div class="skeleton"></div></div>`;
     detailEl.querySelectorAll('[data-since] button').forEach((b) => b.addEventListener('click', () => {
       since = b.dataset.v;

@@ -234,7 +234,7 @@ def test_purge_refuses_to_launder_tampered_rows(client, rechain):
     refused = sql("SELECT detail FROM audit_log WHERE action = 'retention.purge_audit_refused'")
     assert len(refused) == 1 and f"#{victim}" in refused[0][0]["problems"][0]
     notices = client.portal.call(integrity.status)["notices"]
-    assert any(n["level"] == "bad" and "만료 삭제를 멈췄습니다" in n["text"] for n in notices)
+    assert any(n["level"] == "bad" and "만료 삭제를 중지했습니다" in n["text"] for n in notices)
     assert_clean(client, rechain)
     client.portal.call(partitions.purge_audit)            # 고쳐진 행이 없으면 다시 지운다
     assert sql("SELECT count(*) FROM audit_log WHERE id = %s", (victim,))[0][0] == 0
@@ -286,7 +286,7 @@ def test_tampering_is_detected(client, rechain):
     superuser(("DELETE FROM audit_log WHERE id = %s", (ids[3],)),
               "INSERT INTO audit_log (actor, action, target) VALUES ('ghost', 'user.create', 'backdoor')")
     problems = problems_of(client)
-    assert any(f"#{ids[4]} 앞 행(#{ids[2]})과 이어지지 않습니다" in p for p in problems)
+    assert any(f"#{ids[4]} 앞 행(#{ids[2]})과 연결되지 않습니다" in p for p in problems)
     assert any("해시가 없습니다" in p and "user.create" in p for p in problems)
     superuser("DELETE FROM audit_log WHERE actor = 'ghost'")
     assert_clean(client, rechain)
@@ -340,7 +340,7 @@ def test_prefix_deletion_is_not_explained_by_a_forged_purge_record(client, recha
     superuser("SET wlm.audit_purge = 'on'", ("DELETE FROM audit_log WHERE id <= %s", (anchored,)))
     problems = problems_of(client)
     assert any("체인의 시작이 맞지 않습니다" in p for p in problems)
-    assert any(f"앵커 {name} 의 #{anchored} 가 없습니다 — 보관기간 안인데" in p for p in problems)
+    assert any(f"앵커 {name} 의 #{anchored} 가 없습니다. 보관기간 내에 삭제" in p for p in problems)
     # 꾸민 기록 2: 앞뒤가 맞는 보관기간 — 체인 시작은 통과해도 보관기간 안의 앵커가 잡는다
     sql("INSERT INTO audit_log (actor, action, target, detail) VALUES ('system', 'retention.purge_audit', 'audit_log', %s)",
         (json.dumps({"deleted": 1, "retention_days": 1095, "cutoff": (datetime.now(UTC) - timedelta(days=1095)).isoformat(),
@@ -414,7 +414,7 @@ def test_api_cli_and_report_show_a_broken_chain(client, rechain, tmp_path):
     # 복제본 경로를 틀리면 아무것도 대조하지 않고 '정상'이 나왔다 — 문제로 알린다
     typo = subprocess.run([sys.executable, "-m", "app.cli", "verify-chain", "--anchors", str(tmp_path / "no-such")],
                           check=False, capture_output=True, text=True, env=env, timeout=120)
-    assert typo.returncode != 0 and "앵커(integrity-*.json)가 하나도 없습니다" in typo.stdout, typo.stdout + typo.stderr
+    assert typo.returncode != 0 and "앵커 파일(integrity-*.json)이 없습니다" in typo.stdout, typo.stdout + typo.stderr
     superuser(("UPDATE audit_log SET target = '다시 씀' WHERE id = %s", (last_id,)))
     rechain()
     bad = subprocess.run([sys.executable, "-m", "app.cli", "verify-chain", "--anchors", str(replica)],
@@ -432,7 +432,7 @@ def test_api_cli_and_report_show_a_broken_chain(client, rechain, tmp_path):
     payload = client.portal.call(builder.build, "daily", now - timedelta(hours=1), now + timedelta(minutes=1))
     chain = payload["retention"]["audit_chain"]
     assert chain["verify"]["ok"] is False and chain["last_at"]
-    assert any("감사로그 위·변조 검증 실패" in a["text"] for a in payload["attention"])
+    assert any("감사 로그 위·변조 검증 실패" in a["text"] for a in payload["attention"])
     assert_clean(client, rechain)
 
 
@@ -466,8 +466,8 @@ def test_stale_verify_and_anchor_are_warned(client):
 
     client.portal.call(integrity.daily)
     fresh = client.portal.call(integrity.status)["notices"]
-    assert not [n for n in fresh if "이틀" in n["text"]], fresh
+    assert not [n for n in fresh if "2일 넘게" in n["text"]], fresh
     later = client.portal.call(integrity.status, datetime.now(UTC) + timedelta(days=3))["notices"]
     texts = " ".join(n["text"] for n in later)
-    assert "검증이 이틀 넘게 없습니다" in texts and "앵커를 이틀 넘게" in texts
+    assert "2일 넘게 감사 로그 위·변조 검증 기록이 없습니다" in texts and "2일 넘게 감사 로그 체인 앵커를" in texts
     clear_anchors()

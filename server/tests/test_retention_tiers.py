@@ -34,7 +34,7 @@ def test_parse_good_config():
     ("tiers: x", "tiers"),
     ("tiers:\n  - id: Web\n    query: 'source:iis'\n    keep_days: 30", "id"),
     ("tiers:\n  - id: web.x\n    query: 'source:iis'\n    keep_days: 30", "id"),       # 파일 이름·backup.sh 에 들어간다
-    ("tiers:\n  - id: web\n    query: 'source:iis'\n    keep_days: 30\n  - id: web\n    query: 'host:a'\n    keep_days: 9", "겹칩니다"),
+    ("tiers:\n  - id: web\n    query: 'source:iis'\n    keep_days: 30\n  - id: web\n    query: 'host:a'\n    keep_days: 9", "중복되었습니다"),
     ("tiers:\n  - id: web\n    query: ''\n    keep_days: 30", "query"),
     ("tiers:\n  - id: web\n    query: 'hots:x'\n    keep_days: 30", "query"),
     ("tiers:\n  - id: web\n    query: 'source:iis'\n    keep_days: 0", "keep_days"),
@@ -97,7 +97,7 @@ def test_shipped_config_and_its_example_are_valid():
     ("tiers:\n  - id: a\n    query: 'host:x'\n    keep_days: 30\n    keep_days: 9", "두 번"),
     ("tier: []", "알 수 없는 키"),
     ("tiers:\n  - id: a\n    query: 'host:x'\n    keep: 30\n    keep_days: 9", "알 수 없는 키 keep"),
-    ("tiers:\n  - id: a\n    query: 'host:x host:y'\n    keep_days: 30", "맞을 수 없는"),
+    ("tiers:\n  - id: a\n    query: 'host:x host:y'\n    keep_days: 30", "일치하는 로그가 있을 수 없는"),
     ("tiers:\n  - id: a\n    name: 2026-02-30\n    query: 'host:x'\n    keep_days: 30", "YAML"),       # 없는 날짜 → ValueError
     ("tiers: " + "[" * 2000 + "]" * 2000, "YAML"),
 ])

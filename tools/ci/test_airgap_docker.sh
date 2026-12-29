@@ -346,6 +346,46 @@ for k in POSTGRES_PASSWORD WLM_INGEST_API_KEYS WLM_COLLECTOR_API_KEY WLM_SECRET_
   ! grep -qF "$v" "$ST/sed-args" || fail "$k is visible on a command line (sed argument)"
 done
 
+echo "  새 설치, --public-url 없이: 이 서버의 IP 로 8080 에 평문으로 — 물어보거나 멈추지 않는다"
+cat > "$F/ip" <<'FAKE'
+#!/bin/sh
+case "$*" in *route*) printf "$FAKE_ROUTE" ;; *) printf "$FAKE_ADDR" ;; esac
+FAKE
+chmod +x "$F/ip"
+A_DOCKER='3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\n4: br-0a1b2c3d4e5f    inet 172.18.0.1/16 scope global br-0a1b2c3d4e5f\n'
+A_TWO='2: eth0    inet 10.0.0.10/24 brd 10.0.0.255 scope global eth0\n5: eth1    inet 192.0.2.7/24 scope global eth1\n'
+address() {   # 이름 기대주소 옵션... — 사전 점검이 말한 주소와 설치가 적은 주소가 같아야 한다
+  local name=$1 want=$2; shift 2
+  fresh_state; must "$name" "$@"
+  grep -qxF "WLM_PUBLIC_URL=$want" "$FT/.env" || fail "$name: $(grep '^WLM_PUBLIC_URL' "$FT/.env")"
+  ! grep -q '^WLM_TLS=on' "$FT/.env" || fail "$name: TLS must stay off"
+  says "$name" "웹 화면: $want "; says "$name" "에이전트 수집 포트: 6976/tcp "
+  rm -f "$FT/.env"; out=$(FAKE_ST="$ST" PATH="$F:$WORK/bin:$PATH" bash "$FB/deploy/airgap/preflight.sh" --target "$FT" "$@" 2>&1 || true); says "$name, preflight" "$want"
+  silent "$name, preflight" "6977"
+}
+export FAKE_ROUTE='default via 192.0.2.1 dev eth1 proto static\n' FAKE_ADDR="$A_DOCKER$A_TWO"
+address "address: the card of the default route" http://192.0.2.7:8080
+address "address: own port" http://192.0.2.7:9090 --port 9090
+address "address given without http://" http://logmon.ci.local:8080 --public-url logmon.ci.local:8080
+address "address given with HTTP://" http://logmon.ci.local:8080 --public-url HTTP://logmon.ci.local:8080
+export FAKE_ROUTE='default via 10.1.0.1 dev br-fe\n' FAKE_ADDR="${A_DOCKER}6: eth1    inet 192.0.2.7/24 scope global eth1\n7: br-fe    inet 10.1.0.10/24 scope global br-fe\n"
+address "address: a bridge made by the operator" http://10.1.0.10:8080
+export FAKE_ADDR="$A_DOCKER$A_TWO"
+out=$(FAKE_ST="$ST" PATH="$F:$WORK/bin:$PATH" bash "$FB/deploy/airgap/preflight.sh" --target "$FT" --public-url HTTPS://logmon.ci.local:8080 2>&1 || true)
+says "preflight, HTTPS:// is https" "https://logmon.ci.local:8080"; says "preflight, HTTPS:// is https" "6977"
+export FAKE_ROUTE=''
+address "address: no default route, skip docker bridges" http://10.0.0.10:8080
+export FAKE_ADDR="$A_DOCKER"
+address "address: none found" http://localhost:8080
+fresh_state; must "no address" ; says "no address" "접속 주소가 localhost 로"
+# 처음 설치가 .env 를 만든 뒤 끊겨 --upgrade 로 이어서 했을 때도(아직 아무도 로그인하지 않음)
+FAKE_LOGINS=0 must "no address, continued" --upgrade; says "no address, continued" "접속 주소가 localhost 로"
+fresh_state; if out=$(full --tls-name logmon.ci.local); then fail "TLS options without an https address must stop"; fi
+says "TLS without https" "https://… 로 주세요"; [ ! -e "$FT/.env" ] || fail "TLS without https: .env written"
+out=$(FAKE_ST="$ST" PATH="$F:$WORK/bin:$PATH" bash "$FB/deploy/airgap/preflight.sh" --target "$FT" --tls-name logmon.ci.local 2>&1 || true)
+says "preflight, TLS without https" "[실패] TLS 로 설치하려면"
+rm -f "$F/ip"
+
 echo "  예시 비밀값: 이름만 알리고 바꾸지 않는다"
 installed; must "upgrade, good secrets" --upgrade
 silent "good secrets" "예시 값입니다"
@@ -474,6 +514,8 @@ eval "$(sed -n '/^env_set() {/,/^}/p' "$REPO/deploy/airgap/install.sh")"
 echo "== 사전 점검: firewalld·ufw 는 Docker 포트를 막지 못한다"
 printf '#!/bin/sh\necho "8080/tcp 6977/tcp"\n' > "$WORK/bin/firewall-cmd"; chmod +x "$WORK/bin/firewall-cmd"
 out=$(FAKE_ACTIVE=firewalld PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" 2>&1 || true)
+says "firewalld, no address option = plain" "열리지 않은 포트: 6976/tcp"
+out=$(FAKE_ACTIVE=firewalld PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" --public-url https://logmon.ci.local:8080 2>&1 || true)
 says "firewalld" "[통과] firewalld: 필요한 포트가 열려 있음"; says "firewalld" "[확인] firewalld 규칙은 Docker 가 게시한 포트"; says "firewalld" "DOCKER-USER"
 out=$(PATH="$WORK/bin:$PATH" bash "$BU/deploy/airgap/preflight.sh" --target "$WORK/target" 2>&1 || true)
 silent "no OS firewall" "DOCKER-USER"
@@ -487,6 +529,10 @@ installed; printf 'WLM_TLS=on\n' >> "$FT/.env"; upgrade_ports
 says "upgrade, TLS" "[통과] firewalld: 필요한 포트가 열려 있음 (8080/tcp 6977/tcp)"
 installed; printf 'WLM_TLS=on\nWLM_INGEST_TLS_PORT=7977\n' >> "$FT/.env"; upgrade_ports
 says "upgrade, own TLS port" "열리지 않은 포트: 7977/tcp ("
+# DB 를 다른 디스크에 둔 서버: --pgdata 없이 돌려도 기록한 폴더를 잰다 (Docker 디스크에 DB 몫 10GB 까지 요구해 [실패]가 났다)
+installed; upgrade_ports; says "upgrade, DB on the Docker disk" "Docker 데이터(이미지 + DB)"
+installed; printf 'WLM_PGDATA_DIR=%s\n' "$WORK/pgdata-rec" >> "$FT/.env"; upgrade_ports
+says "upgrade, recorded pgdata" "DB 데이터 (--pgdata) $WORK/pgdata-rec"; silent "upgrade, recorded pgdata" "이미지 + DB"
 
 echo "== make-bundle.sh (docker 흉내): 들어가는 파일과 판 기록"
 : > "$ST/calls"
