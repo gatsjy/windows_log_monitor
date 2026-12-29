@@ -56,7 +56,7 @@ function labelTable(table) {
     [...tr.children].forEach((td, i) => {
       if (heads[i] && !td.dataset.label) td.dataset.label = heads[i];
       // 카드로 쌓을 때 긴 값(메시지·규칙 조건 등)은 한 줄 전체를 쓴다
-      td.classList.toggle('wide', td.textContent.trim().length > 22 || !!td.querySelector('.dlv, .btn, .type-tag'));
+      td.classList.toggle('wide', td.textContent.trim().length > 22 || !!td.querySelector('.dlv, .btn, .type-tag, .tag.mitre, .tag.isms'));
     });
   });
 }

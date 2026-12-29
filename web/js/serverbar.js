@@ -3,7 +3,7 @@
 import { icon } from './icons.js';
 import { chooseHosts, hostList, hostScope, loadHosts, onHosts, openHostPicker, statusDot, statusOf } from './hostpicker.js';
 import { onSearchChange } from './searchctx.js';
-import { fmtCompact, fmtNum, html } from './util.js';
+import { fmtCompact, fmtNum, html, wheelX } from './util.js';
 
 const MAX_TABS = 8;
 const byName = new Intl.Collator('ko', { numeric: true }).compare;
@@ -27,7 +27,7 @@ export function serverBar(el) {
     tabs = tabNames(now, tabs, errors);
   }
 
-  const errorsOf = (h) => counts?.[h] ?? (counts && complete ? 0 : null);
+  const errorsOf = (h) => (counts && Object.hasOwn(counts, h) ? counts[h] : null) ?? (counts && complete ? 0 : null);
   function render() {
     if (el.querySelector('[aria-expanded="true"]')) return;   // 고르기 창이 열린 동안은 그 창의 기준 단추를 갈아 끼우지 않는다
     const { picked: now, excluded } = hostScope();
@@ -45,15 +45,31 @@ export function serverBar(el) {
         ${tabs.map((h) => { const n = errorsOf(h); return html`<button type="button" class="srv-tab" data-host="${h}" aria-pressed="${on.has(h)}"
           title="${h}${n == null ? '' : `, 심각·오류 ${fmtNum(n)}건`}">${statusDot(statusOf(h))}<span class="srv-name">${h}</span>${cut.has(h) ? html`<span class="muted">제외</span>` : n ? html`<span class="srv-err num">${fmtCompact(n)}</span>` : ''}</button>`; })}
       </div>
-      <button type="button" class="btn sm" data-pick aria-haspopup="dialog" aria-expanded="false">${icon('server', 18)}PC 선택${on.size > 1 ? html`<span class="num muted">${on.size}</span>` : ''}</button>`;
-    el.querySelector('.srv-tabs').scrollLeft = scrolled;
+      <button type="button" class="btn ghost sm" data-pick title="PC 여러 대 선택" aria-haspopup="dialog" aria-expanded="false">${icon('server')}<span class="lbl">PC 선택</span>${on.size > 1 ? html`<span class="num muted">${on.size}</span>` : ''}<span class="srv-more num" data-more hidden></span></button>`;
+    const row = el.querySelector('.srv-tabs');
+    row.scrollLeft = scrolled;
+    row.addEventListener('scroll', more, { passive: true });
+    wheelX(row);
     const strip = JSON.stringify([tabs, [...on]]);   // PC 목록이 늦게 와 탭이 늘 때도 고른 탭이 줄 밖으로 밀려난다
     if (lastStrip !== strip) { lastStrip = strip; reveal(); }
+    more();
     if (focused) {
       const same = 'pick' in focused ? el.querySelector('[data-pick]') : 'all' in focused ? el.querySelector('[data-all]')
         : focused.host ? el.querySelector(`[data-host="${CSS.escape(focused.host)}"]`) : null;
       same?.focus({ preventScroll: true });
     }
+  }
+
+  /** 줄 밖으로 밀린 탭의 수를 고르기 단추에 적는다 — 막대가 없는 줄이라 더 있는 줄 모른다 */
+  function more() {
+    const row = el.querySelector('.srv-tabs');
+    const box = row.getBoundingClientRect();
+    if (!box.width) return;
+    const out = [...row.querySelectorAll('[data-host]')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < box.left - 2 || r.right > box.right + 2; }).length;
+    const mark = el.querySelector('[data-more]');
+    mark.hidden = !out;
+    mark.textContent = `+${out}`;
+    mark.title = `이 줄에 보이지 않는 PC ${out}대`;
   }
 
   /** 고른 탭이 하나도 안 보이면 첫 탭이 보이게 줄만 민다 (링크로 들어오거나 고르기 창에서 골랐을 때) */
@@ -80,7 +96,9 @@ export function serverBar(el) {
     const h = b.dataset.host;
     if (h) chooseHosts(now.includes(h) ? now.filter((x) => x !== h) : [...now, h]);
   });
-  const off = [onHosts(render), onSearchChange(render)];
+  const watch = new ResizeObserver(() => { if (el.querySelector('.srv-tabs')) more(); });
+  watch.observe(el);
+  const off = [onHosts(render), onSearchChange(render), () => watch.disconnect()];
   render();
   loadHosts().catch(() => {});
   return {

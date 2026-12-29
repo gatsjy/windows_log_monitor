@@ -31,11 +31,11 @@ export function openSavedSearches(ctx) {
     body.innerHTML = html`
       <section class="form-section">
         <h3>현재 검색 저장</h3>
-        ${current ? html`<code class="saved-q">${current}</code>
+        ${current ? html`<code class="saved-q saved-now">${current}</code>
           <div class="form">
             <label class="field"><span>이름</span><input class="input" data-new-name maxlength="100" placeholder="예: 관리자 계정 로그온 실패"></label>
             <label class="field"><span>설명 (선택)</span><input class="input" data-new-desc maxlength="500" placeholder="예: 주간 점검용"></label>
-            <div class="toolbar" style="gap:14px;flex-wrap:wrap">
+            <div class="toolbar saved-opts">
               <label><input type="checkbox" data-new-shared> 모두에게 공유</label>
               ${isAdmin() ? html`<label title="관리자만 수정하거나 삭제할 수 있습니다."><input type="checkbox" data-new-protected> 보호</label>` : ''}
             </div>
@@ -50,7 +50,7 @@ export function openSavedSearches(ctx) {
         <h3>최근 검색 <span class="muted">30일</span></h3>
         ${recent.length ? html`<ul class="saved-list">${recent.map((r, i) => html`<li class="saved-item">
             <button type="button" class="btn ghost sm saved-apply" data-recent="${i}" title="이 문장으로 검색"><code>${r.query}</code></button>
-            <span class="muted">${fmtRelative(r.last_at)}</span></li>`)}</ul>`
+            <span class="muted small">${fmtRelative(r.last_at)}</span></li>`)}</ul>`
           : html`<p class="muted">최근 30일 검색 기록이 없습니다.</p>`}
       </section>`;
 
@@ -85,15 +85,15 @@ export function openSavedSearches(ctx) {
   function item(s) {
     const badges = [s.shared ? '공유' : '비공개', s.protected ? '보호' : '', s.used_by.length ? `알림 규칙 ${s.used_by.length}개에서 사용` : ''].filter(Boolean);
     if (editing === s.id) {
-      return html`<li class="saved-item editing"><div class="form" style="flex:1">
+      return html`<li class="saved-item editing"><div class="form">
         <label class="field"><span>이름</span><input class="input" data-edit-name maxlength="100" value="${s.name}" ${s.used_by.length ? 'disabled' : ''} title="${s.used_by.length ? '알림 규칙에서 사용 중이라 이름을 바꿀 수 없습니다.' : ''}"></label>
-        <label class="field"><span>검색 문장</span><input class="input" data-edit-query value="${s.query}"></label>
+        <label class="field"><span>검색 문장</span><input class="input mono" data-edit-query value="${s.query}"></label>
         <label class="field"><span>설명</span><input class="input" data-edit-desc maxlength="500" value="${s.description}"></label>
-        <div class="toolbar" style="gap:14px;flex-wrap:wrap">
+        <div class="toolbar saved-opts">
           <label><input type="checkbox" data-edit-shared ${s.shared ? 'checked' : ''}> 모두에게 공유</label>
           ${isAdmin() ? html`<label><input type="checkbox" data-edit-protected ${s.protected ? 'checked' : ''}> 보호</label>` : ''}
         </div>
-        ${s.used_by.length ? html`<p class="muted" style="font-size:var(--fs-12);margin:0">알림 규칙에서 사용 중: ${s.used_by.join(', ')}. 검색 문장을 바꾸면 규칙의 조건도 바뀌며 관리자에게 알립니다.</p>` : ''}
+        ${s.used_by.length ? html`<p class="muted small">알림 규칙에서 사용 중: ${s.used_by.join(', ')}. 검색 문장을 바꾸면 규칙의 조건도 바뀌며 관리자에게 알립니다.</p>` : ''}
         <div class="toolbar"><button class="btn primary" data-edit-save>저장</button><button class="btn ghost" data-edit-cancel>취소</button></div>
       </div></li>`;
     }

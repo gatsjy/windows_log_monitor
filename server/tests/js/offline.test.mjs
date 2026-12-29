@@ -6,7 +6,7 @@ import { test } from 'node:test';
 const WEB = new URL('../../../web/', import.meta.url);
 const FILES = readdirSync(WEB, { recursive: true }).map((f) => String(f).replaceAll('\\', '/')).filter((f) => /\.(js|css|html|svg)$/.test(f))
   .map((f) => [f, readFileSync(new URL(f, WEB), 'utf8').replaceAll('\r', '')]);
-const css = FILES.find(([f]) => f === 'css/app.css')[1];
+const css = FILES.filter(([f]) => f.startsWith('css/')).map(([, src]) => src).join('\n');
 
 test('외부 주소를 적은 곳은 이름공간·안내 글뿐이다', () => {
   // 받아 오는 주소가 아닌 것만: SVG·이벤트 XML 이름공간, 입력 칸의 예시 글

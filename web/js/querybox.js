@@ -2,6 +2,7 @@
 // 입력 중에는 네트워크 없이 그 자리에서 해석해 우리말 한 줄 또는 틀린 곳(⚠ n번째 글자 …)을 보여 주고,
 // Enter·포커스를 잃을 때 확정(onCommit)한다. 틀린 문장은 확정하지 않는다 (이전 결과 유지).
 // 해석 규칙은 querylang.js(서버 querylang.py 와 같은 알고리즘), 여기는 화면만.
+// 구문 색: 글자가 투명한 입력 칸 바로 아래에 같은 글꼴의 색칠한 층을 겹친다 — 입력·선택·한글 조합·되돌리기는 브라우저의 입력 칸이 그대로 맡는다.
 import { icon } from './icons.js';
 import { CATEGORY_LABELS, LEVELS } from './levels.js';
 import { KEYS, LEVEL_NAMES, QueryError, accountKey, cpToUtf16, formatValue, parseTerms, tokenAt } from './querylang.js';
@@ -50,6 +51,12 @@ export function contradiction(terms) {
     const next = prev ? prev.filter((v) => values.includes(v)) : [...values];
     if (!next.length) return t.key;
     seen.set(t.key, next);
+  }
+  // 넣은 값을 모두 뺀 문장(host:A -host:A) — 상세 패널의 − 한 번으로 만들어진다
+  for (const t of terms) {
+    if (!t.neg || !seen.has(t.key)) continue;
+    const out = t.key === 'account' ? t.values.map(accountKey) : t.values;
+    if (seen.get(t.key).every((v) => out.includes(v))) return t.key;
   }
   return null;
 }
@@ -111,6 +118,66 @@ function tokenSpan(cps, at) {
 }
 const QUOTE_CHARS = ['"', '“', '”'];
 
+const ENUM_KEYS = new Set(['level', 'category']);   // 정해진 값만 받는 키
+
+/**
+ * 문장을 칠할 조각으로 [{cls, text}]. 조건의 경계·키는 파서(parseTerms 의 span)가 정하고, 여기서는 그 안의 부호·쉼표·따옴표만 나눈다.
+ * 틀린 문장은 틀린 토큰의 앞과 뒤를 따로 읽는다 — 한 글자 잘못 쳤다고 문장 전체의 색이 사라지지 않게.
+ * cls: neg(제외) · key · op · num · enum · str · phrase(따옴표) · bad(틀린 곳) · ''(그 밖)
+ */
+export function highlight(text, { fieldBudget } = {}) {
+  const cps = Array.from(text);
+  const out = [];
+  const push = (cls, a, b) => { if (b > a) out.push({ cls, text: cps.slice(a, b).join('') }); };
+  const paintTerm = (t, a, b) => {
+    let i = a;
+    if (t.neg) { push('neg', i, i + 1); i += 1; }
+    const keyed = t.key !== 'msg' || cps.slice(i, i + 4).join('').toLowerCase() === 'msg:';
+    if (keyed) {
+      const colon = cps.indexOf(':', i);
+      push(t.neg ? 'neg' : 'key', i, colon);
+      push('op', colon, colon + 1);
+      i = colon + 1;
+    }
+    const kind = t.key === 'event_id' || t.key === 'ip' ? 'num' : ENUM_KEYS.has(t.key) ? 'enum' : keyed ? 'str' : '';
+    const value = (x, y) => push(QUOTE_CHARS.includes(cps[x]) ? 'phrase' : kind, x, y);
+    let from = i;
+    let inQuote = false;
+    for (let k = i; k < b; k += 1) {
+      if (QUOTE_CHARS.includes(cps[k])) inQuote = !inQuote;
+      else if (keyed && !inQuote && cps[k] === ',') { value(from, k); push('op', k, k + 1); from = k + 1; }
+    }
+    value(from, b);
+  };
+  const read = (from, to, depth) => {
+    if (from >= to) return;
+    const part = cps.slice(from, to);
+    let terms;
+    try { terms = parseTerms(part.join(''), fieldBudget === undefined ? {} : { fieldBudget }); } catch (err) {
+      if (!(err instanceof QueryError)) throw err;
+      if (depth > 3) { push('', from, to); return; }
+      const [ts, te] = tokenSpan(part, err.start);
+      const end = Math.min(part.length, Math.max(err.end, err.start + 1));
+      const stop = Math.max(te, end);
+      read(from, from + ts, depth + 1);
+      push('', from + ts, from + err.start);
+      push('bad', from + err.start, from + end);
+      push('', from + end, from + stop);
+      read(from + stop, to, depth + 1);
+      return;
+    }
+    let at = from;
+    for (const t of terms) {
+      push('', at, from + t.span[0]);
+      paintTerm(t, from + t.span[0], from + t.span[1]);
+      at = from + t.span[1];
+    }
+    push('', at, to);
+  };
+  read(0, cps.length, 0);
+  return out;
+}
+
 // 오류마다 빠른 고침 단추. 고친 문장이 다시 틀리면(같은 자리 또는 그 앞에서) 내놓지 않는다
 export function quickFixes(err) {
   const fixes = [];
@@ -154,6 +221,7 @@ export function quickFixes(err) {
   });
 }
 
+// 틀린 곳은 입력 칸 안에 칠한다. 색을 못 쓰는 고대비 모드에서만 이 줄이 보인다 (logs.css)
 function marked(text, start, end) {
   const cps = Array.from(text);
   const before = cps.slice(0, start).join('');
@@ -201,9 +269,10 @@ export function queryBox(el, opt) {
 
   el.innerHTML = html`<div class="qb">
     <div class="qb-row">${icon('search')}
-      <input class="input grow qb-input" type="search" spellcheck="false" autocomplete="off" enterkeyhint="search"
-        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="${opt.label ?? '검색 문장'}"
-        placeholder="${opt.placeholder ?? '예: event_id:4625 -user:svc_backup level:오류,심각 "잘못된 암호"'}">
+      <div class="qb-field"><div class="qb-paint" aria-hidden="true"><span class="qb-ink"></span></div>
+        <input class="input qb-input" type="search" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="search"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="${opt.label ?? '검색 문장'}"
+          placeholder="${opt.placeholder ?? '예: event_id:4625 -user:svc_backup level:오류,심각 "잘못된 암호"'}"></div>
       ${opt.slashShortcut ? html`<kbd class="qb-kbd" aria-hidden="true">${/mac|iphone|ipad/i.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'}</kbd>` : ''}
       <button type="button" class="btn ghost sm qb-help-btn" aria-expanded="false" aria-label="검색 문장 도움말" title="검색 문장 도움말">${icon('help')}</button>
     </div>
@@ -216,10 +285,39 @@ export function queryBox(el, opt) {
   const ac = el.querySelector('.qb-ac');
   const help = el.querySelector('.qb-help');
   const helpBtn = el.querySelector('.qb-help-btn');
+  const ink = el.querySelector('.qb-ink');
   input.value = committed;
+
+  // ------------------------------------------------------------ 구문 색 (입력 칸 아래의 층)
+  let composing = null;   // 한글 조합 중인 자리 [시작, 끝] (UTF-16). 글자가 투명해 브라우저의 밑줄이 보이지 않으므로 직접 긋는다
+  let painted = null;
+  function paint() {
+    const text = input.value;
+    const key = `${text}\n${composing ?? ''}`;
+    if (key !== painted) {
+      painted = key;
+      let at = 0;
+      const pieces = [];
+      for (const seg of highlight(text, { fieldBudget: opt.fieldBudget?.() ?? 10 })) {
+        // 조합 중인 자리에서 조각을 나눈다
+        const cuts = [0, ...(composing ?? []).map((x) => x - at).filter((x) => x > 0 && x < seg.text.length), seg.text.length];
+        for (let i = 0; i + 1 < cuts.length; i += 1) {
+          const from = at + cuts[i];
+          pieces.push({ cls: seg.cls, text: seg.text.slice(cuts[i], cuts[i + 1]), ime: Boolean(composing) && from >= composing[0] && from < composing[1] });
+        }
+        at += seg.text.length;
+      }
+      ink.innerHTML = html`${pieces.map((p) => html`<span class="${p.cls ? `q-${p.cls}` : ''}${p.ime ? ' q-ime' : ''}">${p.text}</span>`)}`;
+    }
+    follow();
+  }
+  // 긴 문장은 입력 칸이 안에서 옆으로 민다 — 색칠한 층도 같은 만큼
+  function follow() { ink.style.transform = input.scrollLeft ? `translateX(${-input.scrollLeft}px)` : ''; }
+  const followSoon = () => { follow(); requestAnimationFrame(follow); };
 
   function analyze() {
     const text = input.value;
+    paint();
     try {
       terms = parseTerms(text, { fieldBudget: opt.fieldBudget?.() ?? 10 });
       error = null;
@@ -244,9 +342,9 @@ export function queryBox(el, opt) {
     if (error) {
       const fixes = quickFixes(error);
       line.className = 'qb-line qb-error';
-      line.innerHTML = html`<div>${icon('alert')} ${error.display}</div>${marked(error.text, error.start, error.end)}
-        ${fixes.length ? html`<div class="qb-fixes">${fixes.map((f, i) => html`<button type="button" class="btn sm" data-fix="${i}">${f.label}</button>`)}</div>` : ''}
-        ${opt.staleNote !== false && input.value !== committed ? html`<div class="muted">이전 검색 결과를 표시하고 있습니다.</div>` : ''}`;
+      line.innerHTML = html`<span class="qb-why">${icon('alert')}${error.display}</span>${marked(error.text, error.start, error.end)}${
+        fixes.map((f, i) => html`<button type="button" class="btn sm" data-fix="${i}">${f.label}</button>`)}${
+        opt.staleNote !== false && input.value !== committed ? html`<span class="muted">이전 검색 결과를 표시하고 있습니다.</span>` : ''}`;
       line.querySelectorAll('[data-fix]').forEach((b) => b.addEventListener('click', () => {
         set(fixes[Number(b.dataset.fix)].apply(), { commit: true });
         input.focus();
@@ -379,12 +477,16 @@ export function queryBox(el, opt) {
     input.setAttribute('aria-activedescendant', `qb-ac-${acIndex}`);
   }
 
+  input.addEventListener('compositionstart', () => { const at = input.selectionStart ?? 0; composing = [at, at]; });
+  input.addEventListener('compositionupdate', (e) => { if (composing) composing = [composing[0], composing[0] + (e.data ?? '').length]; });
+  for (const type of ['scroll', 'keydown', 'keyup', 'pointermove', 'focus', 'blur', 'select']) input.addEventListener(type, followSoon, { passive: true });
   input.addEventListener('input', (e) => {
+    paint();   // 글자가 투명하므로 색칠한 층은 입력하는 즉시 따라가야 한다 (해석·안내는 잠시 멈춘 뒤)
     clearTimeout(timer);
     timer = setTimeout(analyze, 150);
     if (!e.isComposing) openAc();
   });
-  input.addEventListener('compositionend', () => openAc());
+  input.addEventListener('compositionend', () => { composing = null; paint(); openAc(); });
   input.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;    // 한글 조합 중 Enter 는 글자 확정
     if (!ac.hidden && acItems.length) {
