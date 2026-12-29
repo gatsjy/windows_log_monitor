@@ -360,7 +360,7 @@ export async function mount(root, params, sub) {
       <label class="field"><span>사유 <em>*</em></span><input class="input" data-reason maxlength="500" placeholder="예: 정기 패치 작업 (변경 요청 CR-1234)"></label>
       <p class="ad-note">모든 규칙·모든 대상으로 지정하면 해당 기간에 알림을 보내지 않습니다. 감사 로그에 기록됩니다.</p>
       <div data-msg></div></div>
-      <div class="form-actions"><button type="button" class="btn primary" data-save>무음 걸기</button><button type="button" class="btn ghost" data-cancel>취소</button></div>`;
+      <div class="form-actions"><span class="grow"></span><button type="button" class="btn" data-cancel>취소</button><button type="button" class="btn primary" data-save>무음 걸기</button></div>`;
     body.querySelector('[data-cancel]').addEventListener('click', closeDrawer);
     const startEl = body.querySelector('[data-start]');
     const endEl = body.querySelector('[data-end]');
@@ -709,7 +709,7 @@ export async function mount(root, params, sub) {
       <p class="ad-note">여러 규칙을 한 번에 옮기거나 주석을 수정할 때 사용합니다. 오류가 있으면 저장되지 않습니다.</p>
       <textarea class="input editor yaml" spellcheck="false" data-yaml aria-label="규칙 파일">${config?.yaml ?? ''}</textarea>
       <div class="form-actions yaml-foot"><div data-msg></div>
-        <button type="button" class="btn primary" data-save>검증 후 저장</button><button type="button" class="btn ghost" data-cancel>취소</button></div>`;
+        <button type="button" class="btn" data-cancel>취소</button><button type="button" class="btn primary" data-save>검증 후 저장</button></div>`;
     body.querySelector('[data-cancel]').addEventListener('click', closeDrawer);
     const msg = body.querySelector('[data-msg]');
     const save = async (confirmed) => {
@@ -835,8 +835,8 @@ export async function mount(root, params, sub) {
         <label class="field"><span>만료 (선택)</span><input class="input" type="date" data-expires></label>
         <label class="field"><span>검토일 (선택)</span><input class="input" type="date" data-review></label></div>
       <div data-effect aria-live="polite"></div></div>
-      <div class="form-actions"><button type="button" class="btn primary" data-save>예외 추가</button>
-        <button type="button" class="btn" data-preview>미리보기 (최근 24시간)</button></div>`;
+      <div class="form-actions"><button type="button" class="btn" data-preview>미리보기 (최근 24시간)</button><span class="grow"></span>
+        <button type="button" class="btn primary" data-save>예외 추가</button></div>`;
     body.querySelector('[data-term]').value = preset.term || '';
     const value = () => ({ rule: body.querySelector('[data-rule]').value, term: body.querySelector('[data-term]').value.trim(),
       reason: body.querySelector('[data-reason]').value.trim(), expires_at: date(body.querySelector('[data-expires]').value),

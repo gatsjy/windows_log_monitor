@@ -1,6 +1,7 @@
 // 로그인 화면, 비밀번호 변경, 현재 사용자 상태.
 // main.js 가 init({ onReady, onSignedOut }) 으로 시작한다.
 import * as api from './api.js';
+import { icon } from './icons.js';
 import { errorBox, html } from './util.js';
 
 let me = null;
@@ -26,23 +27,20 @@ function hide() {
   document.body.classList.remove('auth-open');
 }
 
-// 로그인 화면 왼쪽의 흐르는 줄: [색, 폭(px)…]. 로그 목록을 본뜬 장식이라 글자를 넣지 않고 화면 읽기에서도 뺀다
-const LINES = [['', 46, 120, 260], ['', 60, 90, 340], ['var(--lvl-3)', 46, 150, 210], ['', 52, 110, 300], ['', 46, 70, 380], ['var(--lvl-2)', 60, 130, 290],
-  ['', 46, 100, 240], ['', 52, 160, 320], ['var(--accent)', 46, 90, 360], ['', 60, 120, 200], ['var(--lvl-2)', 46, 80, 330], ['', 52, 140, 270],
-  ['', 46, 110, 350], ['var(--lvl-3)', 60, 90, 230], ['', 46, 130, 310], ['var(--good)', 52, 100, 280], ['', 46, 150, 340], ['', 60, 80, 250]];
-const BRAND = html`<div class="auth-brand"><img src="/favicon.svg" width="20" height="20" alt="">Log Monitor</div>`;
-
-function shell(content) {
+/** 화면 하나 = 제품 이름, 접속한 서버와 전송 방식, 양식. foot = 맨 아래 안내 */
+function shell(content, foot = '') {
+  const tls = location.protocol === 'https:';
   document.body.classList.add('auth-open');
-  root().innerHTML = html`<div class="auth-screen">
-    <div class="auth-hero">
-      <div class="auth-lines" aria-hidden="true">${LINES.map(([color, ...widths]) => html`<i style="${color ? `--c:${color}` : ''}">${widths.map((w) => html`<b style="width:${w}px"></b>`)}</i>`)}</div>
-      ${BRAND}
-      <div><p class="auth-lead">서버·PC 로그 통합 모니터링</p>
-        <p class="auth-lead-sub">Windows 이벤트, IIS, SQL Server, Linux, 네트워크 장비 로그의 수집·검색·알림</p></div>
-    </div>
-    <div class="auth-side"><div class="auth-card">${BRAND}${content}</div></div></div>`;
+  root().innerHTML = html`<div class="auth-screen"><main class="auth-panel">
+    <div class="auth-brand"><img src="/favicon.svg" width="20" height="20" alt=""><b>Log Monitor</b>
+      <span class="auth-host"><span class="mono">${location.host}</span>
+        <span class="tag ${tls ? 'tls' : 'plain'}" title="${tls ? '이 화면은 암호화된 연결로 열려 있습니다.' : '이 화면은 암호화되지 않은 연결로 열려 있습니다.'}">${tls ? 'TLS' : '평문'}</span></span></div>
+    <div class="auth-body">${content}</div>
+    ${foot ? html`<p class="auth-notice">${icon('lock')}<span>${foot}</span></p>` : ''}</main></div>`;
 }
+
+const who = () => (me ? html`<p class="auth-who"><span class="mono">${me.username}</span>${me.display_name ? ` ${me.display_name}` : ''}</p>` : '');
+const say = (text) => (text ? html`<div class="callout" role="status">${text}</div>` : '');
 
 function stopApp() {
   if (appRunning) {
@@ -73,16 +71,16 @@ export function showMfaCode(message = '') {
   stopApp();
   shell(html`
     <h1 class="auth-title">인증 코드</h1>
-    ${me ? html`<p class="muted" style="margin:-6px 0 12px">${me.display_name || me.username} (${me.username})</p>` : ''}
-    ${message ? html`<div class="hint-box" style="margin-bottom:12px">${message}</div>` : ''}
+    ${who()}
+    ${say(message)}
     <form class="auth-form">
-      <label>인증 앱의 6자리 코드<input class="input mono" name="code" inputmode="numeric" autocomplete="one-time-code"
+      <label>인증 앱의 6자리 코드<input class="input mono auth-code" name="code" inputmode="numeric" autocomplete="one-time-code"
         maxlength="20" required autofocus placeholder="123456"></label>
-      <p class="auth-notice" style="margin:0">휴대폰을 분실했으면 복구 코드(예: abcd-efgh-jk)를 입력하고, 로그인 후 '2단계 인증 > 휴대폰 바꾸기'에서 남은 복구 코드로 다시 등록하세요.
-        복구 코드가 없으면 관리자에게 '2단계 초기화'를 요청하세요.</p>
-      <div data-error></div>
+      <div data-error role="alert"></div>
       <button class="btn primary auth-submit" type="submit">확인</button>
       <button class="btn ghost" type="button" data-cancel>로그아웃</button>
+      <p class="form-note">휴대폰을 분실했으면 복구 코드(예: abcd-efgh-jk)를 입력하고, 로그인 후 '2단계 인증 > 휴대폰 바꾸기'에서 남은 복구 코드로 다시 등록하세요.
+        복구 코드가 없으면 관리자에게 '2단계 초기화'를 요청하세요.</p>
     </form>`);
   const form = root().querySelector('form');
   form.querySelector('[data-cancel]').addEventListener('click', () => logout());
@@ -114,25 +112,25 @@ export async function showMfaSetup({ forced = false } = {}) {
   try {
     setup = await api.send('POST', '/api/auth/mfa/setup');
   } catch (err) {
-    shell(html`<h1 class="auth-title">2단계 인증 등록</h1>${errorBox(err)}
-      <button class="btn ghost" type="button" data-cancel>${forced ? '로그아웃' : '닫기'}</button>`);
+    shell(html`<h1 class="auth-title">2단계 인증 등록</h1><div class="auth-form">${errorBox(err)}
+      <button class="btn" type="button" data-cancel>${forced ? '로그아웃' : '닫기'}</button></div>`);
     root().querySelector('[data-cancel]').addEventListener('click', () => (forced ? logout() : hide()));
     return;
   }
   const grouped = setup.secret.match(/.{1,4}/g).join(' ');
   shell(html`
     <h1 class="auth-title">2단계 인증 등록</h1>
-    ${forced ? html`<div class="hint-box" style="margin-bottom:12px">관리 권한이 있는 계정은 2단계 인증을 등록해야 합니다.</div>` : ''}
+    ${say(forced ? '관리 권한이 있는 계정은 2단계 인증을 등록해야 합니다.' : '')}
     <ol class="auth-steps">
       <li>휴대폰에서 인증 앱(Google Authenticator, Microsoft Authenticator 등)을 엽니다.</li>
-      <li>'설정 키 입력'(키 직접 입력)을 선택하고 계정 이름에 <b>${me?.username ?? ''}</b>, 키에 아래 값을 입력합니다. 키 유형은 시간 기준입니다.
+      <li>'설정 키 입력'(키 직접 입력)을 선택하고 계정 이름에 <b class="mono">${me?.username ?? ''}</b>, 키에 아래 값을 입력합니다. 키 유형은 시간 기준입니다.
         <div class="mfa-secret mono" data-secret>${grouped}</div>
-        <details class="muted" style="font-size:var(--fs-sm)"><summary>등록 주소 (otpauth)</summary><code style="word-break:break-all">${setup.uri}</code></details></li>
+        <details><summary>등록 주소 (otpauth)</summary><code>${setup.uri}</code></details></li>
       <li>앱에 표시된 6자리 코드를 입력합니다.</li>
     </ol>
     <form class="auth-form">
-      <label>6자리 코드<input class="input mono" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required autofocus></label>
-      <div data-error></div>
+      <label>6자리 코드<input class="input mono auth-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required autofocus></label>
+      <div data-error role="alert"></div>
       <button class="btn primary auth-submit" type="submit">등록</button>
       <button class="btn ghost" type="button" data-cancel>${forced ? '로그아웃' : '취소'}</button>
     </form>`);
@@ -155,7 +153,7 @@ function showRecoveryCodes(codes, forced) {
   screen = 'mfa_codes';
   shell(html`
     <h1 class="auth-title">복구 코드</h1>
-    <div class="hint-box" style="margin-bottom:12px">휴대폰을 분실했을 때 인증 코드 대신 사용하며, 코드마다 한 번만 쓸 수 있습니다.
+    <div class="callout warn">휴대폰을 분실했을 때 인증 코드 대신 사용하며, 코드마다 한 번만 쓸 수 있습니다.
       <b>이 화면을 닫으면 다시 볼 수 없으므로</b> 안전한 곳에 보관하세요.</div>
     <div class="mfa-codes mono">${codes.map((c) => html`<span>${c}</span>`)}</div>
     <div class="auth-form">
@@ -179,13 +177,13 @@ export async function showMfaPanel() {
   screen = 'mfa_panel';
   shell(html`
     <h1 class="auth-title">2단계 인증</h1>
-    <p class="muted" style="margin:-6px 0 12px">사용 중 · 남은 복구 코드 ${status.recovery_left}개${status.required ? ' · 필수 계정' : ''}</p>
+    <p class="auth-who">사용 중, 남은 복구 코드 <b class="num">${status.recovery_left}개</b>${status.required ? ', 필수 계정' : ''}</p>
     <form class="auth-form">
-      <label>인증 앱의 6자리 코드 (휴대폰 바꾸기는 복구 코드도 가능)<input class="input mono" name="code" autocomplete="one-time-code" maxlength="20" required autofocus></label>
-      <div data-error></div>
+      <label>인증 앱의 6자리 코드 (휴대폰 바꾸기는 복구 코드도 가능)<input class="input mono auth-code" name="code" autocomplete="one-time-code" maxlength="20" required autofocus></label>
+      <div data-error role="alert"></div>
       <button class="btn" type="submit" data-act="recovery">복구 코드 새로 받기</button>
       <button class="btn" type="submit" data-act="reenroll" title="기존 등록을 삭제하고 새 휴대폰에 등록합니다.">휴대폰 바꾸기 (다시 등록)</button>
-      ${status.required ? '' : html`<button class="btn ghost tag-bad" type="submit" data-act="disable">2단계 인증 끄기</button>`}
+      ${status.required ? '' : html`<button class="btn danger" type="submit" data-act="disable">2단계 인증 끄기</button>`}
       <button class="btn ghost" type="button" data-cancel>닫기</button>
     </form>`);
   const form = root().querySelector('form');
@@ -221,14 +219,13 @@ export async function showLogin(message = '') {
   const info = await api.get('/api/auth/info').catch(() => ({ notice: '' }));
   shell(html`
     <h1 class="auth-title">로그인</h1>
-    ${message ? html`<div class="hint-box" style="margin-bottom:12px">${message}</div>` : ''}
+    ${say(message)}
     <form class="auth-form" autocomplete="on">
-      <label>아이디<input class="input" name="username" autocomplete="username" required autofocus></label>
+      <label>아이디<input class="input" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
       <label>비밀번호<input class="input" name="password" type="password" autocomplete="current-password" required></label>
-      <div data-error></div>
+      <div data-error role="alert"></div>
       <button class="btn primary auth-submit" type="submit">로그인</button>
-    </form>
-    ${info.notice ? html`<p class="auth-notice">${info.notice}</p>` : ''}`);
+    </form>`, info.notice);
   const form = root().querySelector('form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -259,14 +256,14 @@ export function showPasswordChange({ forced = false } = {}) {
     : me?.password_expired ? `비밀번호 변경 주기 ${me.password_max_age_days}일이 지났습니다. 새 비밀번호로 변경하세요.` : '';
   shell(html`
     <h1 class="auth-title">비밀번호 변경</h1>
-    ${me ? html`<p class="muted" style="margin:-6px 0 12px">${me.display_name || me.username} (${me.username})</p>` : ''}
-    ${reason ? html`<div class="hint-box" style="margin-bottom:12px">${reason}</div>` : ''}
+    ${who()}
+    ${say(reason)}
     <form class="auth-form">
       <label>현재 비밀번호<input class="input" name="current" type="password" autocomplete="current-password" required autofocus></label>
       <label>새 비밀번호<input class="input" name="next" type="password" autocomplete="new-password" required></label>
       <label>새 비밀번호 확인<input class="input" name="confirm" type="password" autocomplete="new-password" required></label>
-      <p class="auth-notice" style="margin:0">${POLICY}</p>
-      <div data-error></div>
+      <p class="form-note">${POLICY}</p>
+      <div data-error role="alert"></div>
       <button class="btn primary auth-submit" type="submit">변경</button>
       <button class="btn ghost" type="button" data-cancel>${forced ? '로그아웃' : '취소'}</button>
     </form>`);

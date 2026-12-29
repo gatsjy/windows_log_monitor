@@ -78,7 +78,7 @@ export async function openDashboardEditor({ name, onSaved }) {
     <div class="form-actions dw-save">
       <div data-problems></div>
       <div data-msg></div>
-      <button type="button" class="btn primary" data-save>저장</button>
+      <span class="grow"></span><button type="button" class="btn primary" data-save>저장</button>
     </div>`;
   const pane = body.querySelector('[data-pane]');
   const msg = body.querySelector('[data-msg]');

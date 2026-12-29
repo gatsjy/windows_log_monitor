@@ -72,7 +72,9 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
 .quick-search:hover { border-color: var(--border-strong); color: var(--ink-2); }
 .quick-search > span { flex: 1; }
 .topbar > .btn.icon { position: relative; width: var(--ctl); height: var(--ctl); }
-.tb-count { position: absolute; top: 1px; left: 15px; min-width: 15px; padding: 0 3px; border-radius: var(--radius-sm); background: var(--danger); color: var(--on-danger); font: 600 var(--fs-cap)/14px var(--mono); font-size-adjust: 0.5; font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 0 0 2px var(--page); }
+/* 미확인 알림 수: 종 옆에 나란히 — 겹쳐 올리면 세 자리(99+)에서 옆 단추까지 덮는다 */
+#topbar-alerts:has(.tb-count:not([hidden])) { width: auto; gap: 5px; padding: 0 6px; }
+.tb-count { min-width: 16px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--danger); color: var(--on-danger); font: 600 var(--fs-cap)/16px var(--mono); font-size-adjust: 0.5; font-variant-numeric: tabular-nums; text-align: center; }
 
 .sidebar { grid-area: 1 / 1 / span 2; position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; min-width: 0; background: var(--page); border-right: 1px solid var(--border); z-index: 44; }
 .wordmark { display: flex; align-items: center; gap: 8px; flex: none; height: var(--mast-h); padding: 0 14px; border-bottom: 1px solid var(--border); font-size: var(--fs-base); font-weight: 600; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
@@ -480,6 +482,8 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
 .field .input, .field .select { width: 100%; }
 /* 스크롤되는 패널의 맨 아래에 붙는 저장 줄 */
 .form-actions { position: sticky; bottom: -32px; display: flex; align-items: center; gap: 8px; margin: 8px -16px -32px; padding: 10px 16px 12px; border-top: 1px solid var(--border); background: var(--surface); }
+/* 저장은 어느 패널에서나 오른쪽 끝, 삭제·미리보기는 왼쪽 */
+.form-actions > .grow { flex: 1; }
 .form-actions > .btn.ghost:first-child { margin-left: -8px; }
 :is(.saved-list, .rel-list, .dw-list) > :last-child { border-bottom: 0; }
 
@@ -571,6 +575,7 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
   .table.stack tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; padding: 12px var(--pad); border-bottom: 1px solid var(--border); }
   .table.stack tbody tr:last-child { border-bottom: 0; }
   .table.stack td { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 0 !important; border: 0; text-align: left; white-space: normal; max-width: none; width: auto; min-width: 0; overflow-wrap: anywhere; }
+  .table.stack td.run, .table.stack td.run::before { display: block; }   /* 한 칸에 조각이 여럿이면 줄을 바꾸지 않고 잇는다 */
   .table.stack td.wide { grid-column: 1 / -1; }
   .table.stack td::before { content: attr(data-label); color: var(--muted); font-size: var(--fs-cap); font-weight: 400; }
   .table.stack td:not([data-label])::before, .table.stack td[data-label=""]::before { content: none; }

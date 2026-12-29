@@ -109,6 +109,7 @@ web/js/
   theme-init.js      저장된 테마를 그리기 전에 적용 (CSP 때문에 인라인이 아닌 파일)
   responsive.js      좁은 화면 보정: 표 칸에 data-label(모바일 카드), 카드 격자 줄 단위 재배치 (MutationObserver)
   ruleform.js        알림 규칙 편집 패널 (Snort 식 규칙 문장·우리말 요약·미리보기)
+  ledger.js          감사·점검 화면 공용: 고칠 수 없는 기록(타임라인)·서명과 승인 단계·해시 복사·규정 번호 배지
   alertdetail.js     알림 상세 패널(확인·해결·메모·무음), 전송·처리 상태 칩, 규칙 요약 문구
   charts.js          SVG 차트 (누적 막대, 가로 막대, 스파크라인)
   catalog.js         필드·이벤트 ID 한글 설명 사전
