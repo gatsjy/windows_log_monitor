@@ -110,7 +110,7 @@ def test_hung_oracle_does_not_pile_up_heartbeat_threads():
     async def scenario():
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(writer.heartbeat({"at": NOW}), 0.2)
-        with pytest.raises(NotifierError, match="앞의 생존 신호가 아직 끝나지 않았습니다"):
+        with pytest.raises(NotifierError, match="이전 생존 신호가 완료되지 않았습니다"):
             await writer.heartbeat({"at": NOW})
         release.set()
         await asyncio.wrap_future(notifiers._HEARTBEAT_INFLIGHT["멈춘DB"])

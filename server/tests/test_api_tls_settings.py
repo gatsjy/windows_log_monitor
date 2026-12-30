@@ -114,7 +114,7 @@ def test_report_uses_the_served_certificate_until_restart(client, tls_on, tmp_pa
     payload = client.portal.call(builder.build, "daily", now - timedelta(hours=1), now + timedelta(minutes=1))
     assert payload["tls"]["days_left"] <= 3 and payload["tls"]["restart_pending"]
     warn = [a for a in payload["attention"] if "만료됩니다" in a["text"]]
-    assert warn and warn[0]["level"] == "bad" and "다시 시작하지 않아" in warn[0]["text"]
+    assert warn and warn[0]["level"] == "bad" and "docker compose restart api" in warn[0]["text"]
 
 
 def test_scoped_settings_manager_sees_only_scoped_pcs(client):

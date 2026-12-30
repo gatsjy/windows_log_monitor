@@ -8,40 +8,41 @@ import {
   formToWidget, moveItem, newDashboard, newWidget, takesQuery, validateDashboard, widgetToForm,
 } from './dashform.js';
 import { closeDrawer, openDrawer } from './drawer.js';
+import { icon } from './icons.js';
 import { queryBox } from './querybox.js';
 import { TIME_RANGES, confirmModal, errorBox, html, navigate, promptModal, toast } from './util.js';
 
 const REFERENCE = html`
   <div class="section-title">위젯 종류 (type)</div>
   <ul class="ref-list">
-    <li><code>stat</code> 숫자 카드 — <code>metric</code>: count | agents | rate, <code>up_is_good</code>, <code>color</code>(var(--이름) 또는 #16진수)</li>
-    <li><code>timeseries</code> 시간대별 막대 — <code>group</code>: level | channel | host | source | event_id | f.경로, <code>buckets</code>(4~400), <code>height</code></li>
-    <li><code>top</code> 상위 값 — <code>field</code>: host | user | account | ip | event_id | provider | channel | category | source | level | f.경로, <code>limit</code></li>
-    <li><code>events</code> 최근 이벤트 표 — <code>limit</code></li>
-    <li><code>hosts</code> PC 현황 카드</li>
-    <li><code>text</code> 안내문 — <code>text</code></li>
-    <li><code>alerts</code> 최근 알림 — <code>limit</code></li>
+    <li><code>stat</code> 숫자 카드: <code>metric</code>(count | agents | rate), <code>up_is_good</code>, <code>color</code>(var(--이름) 또는 #16진수)</li>
+    <li><code>timeseries</code> 시간대별 막대: <code>group</code>(level | channel | host | source | event_id | f.경로), <code>buckets</code>(4~400), <code>height</code></li>
+    <li><code>top</code> 상위 값: <code>field</code>(host | user | account | ip | event_id | provider | channel | category | source | level | f.경로), <code>limit</code></li>
+    <li><code>events</code> 최근 로그 표: <code>limit</code></li>
+    <li><code>hosts</code> PC 현황</li>
+    <li><code>text</code> 안내문: <code>text</code></li>
+    <li><code>alerts</code> 최근 알림: <code>limit</code></li>
   </ul>
   <div class="section-title">공통 옵션</div>
   <ul class="ref-list">
     <li><code>title</code> 제목(200자), <code>w</code> 너비(1~12칸)</li>
-    <li><code>query</code> 조건 — <code>{"query":"event_id:4625 -user:svc_backup"}</code> (이벤트 검색과 같은 문장). 옛 키(<code>host</code>·<code>level</code>·<code>f.경로</code> 등)도 그대로 받습니다.</li>
-    <li><code>since</code> 이 위젯만 다른 기간 (상대 기간만 — 단위 s·m·h·d·w, 예: "7d"·"2w", 9999일 이내)</li>
+    <li><code>query</code> 조건(검색 문장): <code>{"query":"event_id:4625 -user:svc_backup"}</code>. 이전 형식의 키(<code>host</code>·<code>level</code>·<code>f.경로</code> 등)도 사용할 수 있습니다.</li>
+    <li><code>since</code> 위젯 기간. 9999일 이내의 상대 기간(단위 s·m·h·d·w). 예: "7d", "2w"</li>
   </ul>
   <div class="section-title">대시보드 옵션</div>
   <ul class="ref-list">
-    <li><code>time_range</code> 기본 기간, <code>refresh_sec</code> 전체 동기화 주기(초, 0 = 끔). 그 사이에는 실시간 스트림으로 갱신</li>
-    <li><code>variables</code> 변수(5개까지) — <code>[{"name":"host", "key":"host", "label":"PC", "default":""}]</code>. 주소 <code>?var-host=EMR-DB-01</code> 의 값이
-      모든 위젯 조건에 <code>host:EMR-DB-01</code> 로 더해집니다.</li>
+    <li><code>time_range</code> 기본 기간, <code>refresh_sec</code> 동기화 주기(초, 0 = 끔)</li>
+    <li><code>variables</code> 변수(5개까지): <code>[{"name":"host", "key":"host", "label":"PC", "default":""}]</code>. 주소의 <code>?var-host=EMR-DB-01</code> 은
+      위젯 조건에 <code>host:EMR-DB-01</code> 로 추가됩니다.</li>
   </ul>
-  <p class="muted" style="font-size:12.5px">파일 위치: <code>config/dashboards/&lt;이름&gt;.json</code> — 편집기로 직접 고쳐도 됩니다.</p>`;
+  <p class="muted small">파일 위치: <code>config/dashboards/&lt;이름&gt;.json</code></p>`;
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const option = (value, label, current) => html`<option value="${value}" ${value === current ? 'selected' : ''}>${label}</option>`;
 /** 목록에 없는 지금 값도 선택지로 (손으로 쓴 값을 폼이 말없이 바꾸지 않게) */
 const options = (list, current, blank) => {
   const known = list.some(([v]) => v === current) || (blank && current === '');
-  return html`${blank ? option('', blank, current) : ''}${list.map(([v, l]) => option(v, l, current))}${known ? '' : option(current, `${current} (지금 값)`, current)}`;
+  return html`${blank ? option('', blank, current) : ''}${list.map(([v, l]) => option(v, l, current))}${known ? '' : option(current, `${current} (현재 값)`, current)}`;
 };
 
 /**
@@ -66,21 +67,19 @@ export async function openDashboardEditor({ name, onSaved }) {
   let dragFrom = null;
 
   body.innerHTML = html`
-    <div class="toolbar" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div class="seg" data-mode><button type="button" data-v="form" class="on">폼</button><button type="button" data-v="json">JSON</button></div>
-      <div class="toolbar" style="gap:6px;flex-wrap:wrap">
-        <button type="button" class="btn sm" data-new>새 대시보드</button>
-        <button type="button" class="btn sm" data-copy>복제</button>
-        ${name === 'overview' ? '' : html`<button type="button" class="btn sm danger" data-delete>삭제</button>`}
-      </div>
+    <div class="toolbar dw-bar">
+      <div class="seg" role="group" data-mode aria-label="편집 방식"><button type="button" data-v="form" class="on" aria-pressed="true">폼</button><button type="button" data-v="json" aria-pressed="false">JSON</button></div>
+      <button type="button" class="btn sm ghost" data-new>${icon('plus')}새 대시보드</button>
+      <button type="button" class="btn sm ghost" data-copy>${icon('copy')}복제</button>
+      ${name === 'overview' ? '' : html`<button type="button" class="btn sm ghost danger" data-delete>${icon('trash')}삭제</button>`}
     </div>
     <div data-pane></div>
-    <div data-problems></div>
-    <div class="toolbar" style="margin:14px 0;position:sticky;bottom:-48px;background:var(--surface);padding:10px 0">
-      <button class="btn primary" data-save>저장</button><span class="muted" data-status style="font-size:12.5px"></span>
-    </div>
-    <div data-msg></div>
-    <div data-ref hidden>${REFERENCE}</div>`;
+    <div data-ref hidden>${REFERENCE}</div>
+    <div class="form-actions dw-save">
+      <div data-problems></div>
+      <div data-msg></div>
+      <span class="grow"></span><button type="button" class="btn primary" data-save>저장</button>
+    </div>`;
   const pane = body.querySelector('[data-pane]');
   const msg = body.querySelector('[data-msg]');
 
@@ -91,30 +90,30 @@ export async function openDashboardEditor({ name, onSaved }) {
       <section class="form-section">
         <h3>대시보드</h3>
         <label class="field"><span>제목</span><input class="input" data-doc="title" value="${d.title ?? ''}" maxlength="200" placeholder="${name}"></label>
-        <label class="field"><span>설명</span><input class="input" data-doc="description" value="${d.description ?? ''}" placeholder="화면 제목 아래 한 줄"></label>
+        <label class="field"><span>설명</span><input class="input" data-doc="description" value="${d.description ?? ''}" placeholder="제목 아래에 표시"></label>
         <div class="form-row">
           <label class="field"><span>기본 기간</span><select class="select" data-doc="time_range">${options(TIME_RANGES, d.time_range ?? '', '24시간 (기본)')}</select></label>
-          <label class="field"><span>전체 동기화 주기 (초)</span><input class="input num" data-doc="refresh_sec" inputmode="numeric" value="${d.refresh_sec ?? ''}" placeholder="60 (0 = 끔)"></label>
+          <label class="field"><span>동기화 주기 (초)</span><input class="input num" data-doc="refresh_sec" inputmode="numeric" value="${d.refresh_sec ?? ''}" placeholder="60 (0 = 끔)"></label>
         </div>
       </section>
       <section class="form-section">
-        <h3>변수 <span class="muted" style="font-weight:500;font-size:12.5px">— 화면 위 입력 칸의 값이 모든 위젯 조건에 더해집니다 (서버 상세처럼 PC 하나만 볼 때)</span></h3>
+        <h3>변수 <span class="dw-hint">입력한 값이 위젯 조건에 추가됩니다.</span></h3>
         <datalist id="dash-var-keys">${VAR_KEYS.map((k) => html`<option value="${k}">`)}<option value="f.EventData.LogonType"></datalist>
         ${(d.variables || []).map((v, i) => html`<div class="form-row dw-var" data-vi="${i}">
-          <label class="field"><span>이름 (주소 var-이름)</span><input class="input" data-v="name" value="${v.name ?? ''}" placeholder="host"></label>
-          <label class="field"><span>검색 키</span><input class="input" data-v="key" list="dash-var-keys" value="${v.key ?? ''}" placeholder="host"></label>
+          <label class="field"><span>이름 (주소 var-이름)</span><input class="input mono" data-v="name" value="${v.name ?? ''}" placeholder="host"></label>
+          <label class="field"><span>검색 키</span><input class="input mono" data-v="key" list="dash-var-keys" value="${v.key ?? ''}" placeholder="host"></label>
           <label class="field"><span>표시 이름</span><input class="input" data-v="label" value="${v.label ?? ''}" placeholder="PC"></label>
-          <label class="field"><span>기본값</span><input class="input" data-v="default" value="${v.default ?? ''}" placeholder="(비우면 전체)"></label>
-          <button type="button" class="btn sm ghost danger" data-var-del="${i}" style="align-self:flex-end" aria-label="변수 ${v.name ?? ''} 삭제">삭제</button>
+          <label class="field"><span>기본값</span><input class="input" data-v="default" value="${v.default ?? ''}" placeholder="비우면 전체"></label>
+          <button type="button" class="btn icon ghost danger" data-var-del="${i}" title="변수 삭제" aria-label="변수 ${v.name ?? ''} 삭제">${icon('trash')}</button>
         </div>`)}
-        ${(d.variables || []).length < 5 ? html`<button type="button" class="btn sm" data-var-add>＋ 변수</button>` : ''}
+        ${(d.variables || []).length < 5 ? html`<button type="button" class="btn sm" data-var-add>${icon('plus')}변수 추가</button>` : ''}
       </section>
       <section class="form-section">
-        <h3>위젯 <span class="muted" style="font-weight:500;font-size:12.5px"><span data-count>${(d.widgets || []).length}</span>개 — ⠿ 를 끌어 순서를 바꿉니다 (화면은 12칸 격자에 이 순서로)</span></h3>
+        <h3>위젯 <span class="dw-hint"><span data-count>${(d.widgets || []).length}</span>개. 손잡이를 끌거나 화살표 단추로 순서를 바꿉니다.</span></h3>
         <ol class="dw-list" data-widgets>${(d.widgets || []).map((w, i) => itemHtml(w, i))}</ol>
-        <div class="toolbar" style="gap:6px">
-          <select class="select" data-add-type aria-label="더할 위젯 종류">${WIDGET_TYPES.map((t) => option(t, TYPE_LABELS[t], 'timeseries'))}</select>
-          <button type="button" class="btn sm" data-add>＋ 위젯</button>
+        <div class="toolbar">
+          <select class="select" data-add-type aria-label="추가할 위젯 종류">${WIDGET_TYPES.map((t) => option(t, TYPE_LABELS[t], 'timeseries'))}</select>
+          <button type="button" class="btn" data-add>${icon('plus')}위젯 추가</button>
         </div>
       </section>`;
     (draft.widgets || []).forEach((_, i) => mountQuery(i));
@@ -125,18 +124,18 @@ export async function openDashboardEditor({ name, onSaved }) {
     const isOpen = open.has(id);
     return html`<li class="dw-item ${isOpen ? 'open' : ''}" data-wi="${i}">
       <div class="dw-head">
-        <span class="dw-handle" draggable="true" title="끌어서 순서 바꾸기" aria-hidden="true">⠿</span>
+        <span class="dw-handle" draggable="true" title="끌어서 순서 변경" aria-hidden="true">${icon('grip')}</span>
         <button type="button" class="dw-toggle" data-toggle aria-expanded="${String(isOpen)}">
-          <span class="chip on">${TYPE_LABELS[w.type] ?? w.type ?? '?'}</span>
-          <span class="dw-title" data-head-title>${w.title || '(제목 없음)'}</span>
-          <span class="muted" data-head-w>${w.w ?? 12}칸</span>
-          <span class="tag-bad" data-head-bad></span>
+          ${icon('chevron')}<span class="dw-title" data-head-title>${w.title || '(제목 없음)'}</span>
+          <span class="tag-bad dw-bad" data-head-bad></span>
+          <span class="dw-type">${TYPE_LABELS[w.type] ?? w.type ?? '?'}</span>
+          <span class="dw-w" data-head-w>${w.w ?? 12}칸</span>
         </button>
         <span class="dw-actions">
-          <button type="button" class="btn sm ghost" data-up ${i === 0 ? 'disabled' : ''} aria-label="위로">↑</button>
-          <button type="button" class="btn sm ghost" data-down ${i === draft.widgets.length - 1 ? 'disabled' : ''} aria-label="아래로">↓</button>
-          <button type="button" class="btn sm ghost" data-dup>복제</button>
-          <button type="button" class="btn sm ghost danger" data-del>삭제</button>
+          <button type="button" class="btn sm icon ghost" data-up ${i === 0 ? 'disabled' : ''} title="위로" aria-label="위로">${icon('up')}</button>
+          <button type="button" class="btn sm icon ghost" data-down ${i === draft.widgets.length - 1 ? 'disabled' : ''} title="아래로" aria-label="아래로">${icon('down')}</button>
+          <button type="button" class="btn sm icon ghost" data-dup title="위젯 복제" aria-label="위젯 복제">${icon('copy')}</button>
+          <button type="button" class="btn sm icon ghost danger" data-del title="위젯 삭제" aria-label="위젯 삭제">${icon('trash')}</button>
         </span>
       </div>
       ${isOpen ? html`<div class="dw-body">${fieldsHtml(w)}</div>` : ''}
@@ -145,7 +144,7 @@ export async function openDashboardEditor({ name, onSaved }) {
 
   function fieldsHtml(w) {
     const f = widgetToForm(w);
-    const widths = Array.from({ length: 12 }, (_, k) => [String(k + 1), `${k + 1}칸${k + 1 === 12 ? ' (한 줄)' : k + 1 === 6 ? ' (반)' : k + 1 === 4 ? ' (1/3)' : k + 1 === 3 ? ' (1/4)' : ''}`]);
+    const widths = Array.from({ length: 12 }, (_, k) => [String(k + 1), `${k + 1}칸${k + 1 === 12 ? ' (한 줄)' : k + 1 === 6 ? ' (1/2)' : k + 1 === 4 ? ' (1/3)' : k + 1 === 3 ? ' (1/4)' : ''}`]);
     const ranges = TIME_RANGES.map(([v, l]) => [v, l]);
     const legacy = Object.entries(f.legacy);
     return html`
@@ -155,29 +154,29 @@ export async function openDashboardEditor({ name, onSaved }) {
       </div>
       <label class="field"><span>제목</span><input class="input" data-k="title" value="${f.title}" maxlength="200"></label>
       ${takesQuery(w) || f.query || legacy.length || f.since ? html`
-        <div class="field"><span>조건 (이벤트 검색과 같은 문장 — 비우면 모든 로그)</span><div data-qb></div>
-          ${legacy.length ? html`<div class="chips" style="margin-top:4px"><span class="muted" style="font-size:12.5px">옛 조건(문장과 AND):</span>
-            ${legacy.map(([k, v]) => html`<span class="chip on">${k} = ${String(v)}<button type="button" class="btn ghost x" data-legacy-del="${k}" aria-label="${k} 조건 빼기">×</button></span>`)}</div>` : ''}</div>
-        <label class="field"><span>기간</span><select class="select" data-k="since">${options(ranges, f.since, '대시보드 기간을 따름')}</select></label>` : ''}
+        <div class="field"><span>조건 (검색 문장, 비우면 모든 로그)</span><div data-qb></div>
+          ${legacy.length ? html`<div class="chips dw-legacy"><span class="muted small">이전 형식 조건 (AND)</span>
+            ${legacy.map(([k, v]) => html`<span class="chip mono">${k} = ${String(v)}<button type="button" class="btn ghost x" data-legacy-del="${k}" aria-label="${k} 조건 삭제">${icon('close')}</button></span>`)}</div>` : ''}</div>
+        <label class="field"><span>기간</span><select class="select" data-k="since">${options(ranges, f.since, '대시보드 기간 사용')}</select></label>` : ''}
       ${w.type === 'stat' ? html`<div class="form-row">
-        <label class="field"><span>숫자</span><select class="select" data-k="metric">${options(METRICS, f.metric, '건수 (기본)')}</select></label>
-        ${(f.metric || 'count') === 'count' ? html`<label class="field"><span>늘면</span><select class="select" data-k="up_is_good">
-          ${options([['true', '좋음 (초록)'], ['false', '나쁨 (빨강)']], f.up_is_good, '색 없이')}</select></label>` : ''}
+        <label class="field"><span>표시 값</span><select class="select" data-k="metric">${options(METRICS, f.metric, '건수 (기본)')}</select></label>
+        ${(f.metric || 'count') === 'count' ? html`<label class="field"><span>증가 시 색상</span><select class="select" data-k="up_is_good">
+          ${options([['true', '초록'], ['false', '빨강']], f.up_is_good, '구분 없음')}</select></label>` : ''}
         <label class="field"><span>숫자 색</span><select class="select" data-k="color">${options(COLORS, f.color, '기본')}</select></label></div>` : ''}
       ${w.type === 'timeseries' ? html`<div class="form-row">
-        <label class="field"><span>나눌 기준</span><input class="input" data-k="group" list="dash-groups" value="${f.group}" placeholder="level (기본)">
+        <label class="field"><span>구분 기준</span><input class="input" data-k="group" list="dash-groups" value="${f.group}" placeholder="level (기본)">
           <datalist id="dash-groups">${GROUPS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</datalist></label>
         <label class="field"><span>막대 수</span><input class="input num" data-k="buckets" inputmode="numeric" value="${f.buckets}" placeholder="48 (4~400)"></label>
-        <label class="field"><span>높이 (px)</span><input class="input num" data-k="height" inputmode="numeric" value="${f.height}" placeholder="200"></label></div>` : ''}
+        <label class="field"><span>높이 (px)</span><input class="input num" data-k="height" inputmode="numeric" value="${f.height}" placeholder="160"></label></div>` : ''}
       ${w.type === 'top' ? html`<div class="form-row">
         <label class="field"><span>필드</span><input class="input" data-k="field" list="dash-top-fields" value="${f.field}" placeholder="host (기본) 또는 f.경로">
           <datalist id="dash-top-fields">${TOP_FIELDS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</datalist></label>
-        <label class="field"><span>개수</span><input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="10"></label>
+        <label class="field"><span>개수</span><input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="8"></label>
         <label class="field"><span>막대 색</span><select class="select" data-k="color">${options(COLORS, f.color, '기본')}</select></label></div>` : ''}
-      ${['events', 'alerts'].includes(w.type) ? html`<label class="field" style="max-width:200px"><span>줄 수</span>
-        <input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="${w.type === 'events' ? 20 : 10}"></label>` : ''}
+      ${['events', 'alerts'].includes(w.type) ? html`<label class="field dw-short"><span>개수</span>
+        <input class="input num" data-k="limit" inputmode="numeric" value="${f.limit}" placeholder="${w.type === 'events' ? 10 : 5}"></label>` : ''}
       ${w.type === 'text' ? html`<label class="field"><span>안내문</span><textarea class="input" data-k="text" rows="4">${f.text}</textarea></label>` : ''}
-      <div class="tag-bad" data-item-errors style="font-size:12.5px"></div>`;
+      <div class="tag-bad small" data-item-errors></div>`;
   }
 
   function mountQuery(i) {
@@ -187,7 +186,7 @@ export async function openDashboardEditor({ name, onSaved }) {
     queryBox(el, {
       value: w.query?.query ?? '',
       label: '위젯 조건',
-      placeholder: '예) event_id:4625 -user:svc_backup',
+      placeholder: '예: event_id:4625 -user:svc_backup',
       staleNote: false,
       onCommit: () => {},
       onAnalyze: (_terms, text) => {
@@ -262,27 +261,28 @@ export async function openDashboardEditor({ name, onSaved }) {
     for (const [i, list] of perItem) {
       const li = pane.querySelector(`[data-wi="${i}"]`);
       if (!li) continue;
-      li.querySelector('[data-head-bad]').textContent = `⚠ ${list.length}`;
+      li.querySelector('[data-head-bad]').innerHTML = html`${icon('alert')} ${list.length}`;
       const box = li.querySelector('[data-item-errors]');
-      if (box) box.textContent = list.join(' · ');
+      if (box) box.innerHTML = html`${list.map((t) => html`<div>${t}</div>`)}`;
     }
     const problems = body.querySelector('[data-problems]');
     problems.innerHTML = errors.length ? html`<div class="dw-problems" role="alert">
-      <b>저장 전에 고칠 곳 ${errors.length}개</b>
-      <ul style="margin:6px 0 0;padding-left:18px">${errors.slice(0, 8).map((e) => html`<li>${placeLabel(e.path)} — ${e.message}</li>`)}</ul></div>` : '';
+      <b>수정할 항목 ${errors.length}개</b>
+      <ul>${errors.slice(0, 8).map((e) => html`<li>${placeLabel(e.path)}: ${e.message}</li>`)}</ul></div>` : '';
     body.querySelector('[data-save]').disabled = errors.length > 0;
   }
 
-  const FIELD_LABELS = { type: '종류', title: '제목', w: '너비', since: '기간', query: '조건', metric: '숫자', group: '나눌 기준', buckets: '막대 수',
-    height: '높이', field: '필드', limit: '개수', text: '안내문', color: '색', up_is_good: '늘면' };
+  const FIELD_LABELS = { type: '종류', title: '제목', w: '너비', since: '기간', query: '조건', metric: '표시 값', group: '구분 기준', buckets: '막대 수',
+    height: '높이', field: '필드', limit: '개수', text: '안내문', color: '색', up_is_good: '증가 시 색상' };
+  const VAR_LABELS = { name: '이름', key: '검색 키', label: '표시 이름', default: '기본값' };
   const fieldLabel = (k) => FIELD_LABELS[k] ?? k ?? '위젯';
   function placeLabel(path) {
     const p = path.replace(/^대시보드\.?/, '');
     let m = p.match(/^widgets\[(\d+)\](?:\.(\w+))?/);
     if (m) return `위젯 ${Number(m[1]) + 1} '${draft.widgets[Number(m[1])]?.title ?? ''}' ${fieldLabel(m[2])}`;
     m = p.match(/^variables\[(\d+)\](?:\.(\w+))?/);
-    if (m) return `변수 ${Number(m[1]) + 1}${m[2] ? ` ${m[2]}` : ''}`;
-    return { title: '제목', time_range: '기본 기간', refresh_sec: '동기화 주기', variables: '변수', widgets: '위젯' }[p] ?? (p || '대시보드');
+    if (m) return `변수 ${Number(m[1]) + 1}${m[2] ? ` ${VAR_LABELS[m[2]] ?? m[2]}` : ''}`;
+    return { title: '제목', description: '설명', time_range: '기본 기간', refresh_sec: '동기화 주기', variables: '변수', widgets: '위젯' }[p] ?? (p || '대시보드');
   }
 
   // ------------------------------------------------------------------ 이벤트 (위임 — 다시 그려도 잃지 않게)
@@ -298,7 +298,7 @@ export async function openDashboardEditor({ name, onSaved }) {
       if (t.dataset.k === 'title') li.querySelector('[data-head-title]').textContent = w.title || '(제목 없음)';
       if (t.dataset.k === 'w') li.querySelector('[data-head-w]').textContent = `${w.w ?? 12}칸`;
       // 종류·숫자 종류가 바뀌면 보이는 칸이 달라진다
-      if (t.dataset.k === 'type' || t.dataset.k === 'metric') { rerenderItem(i); return; }
+      if (t.dataset.k === 'type' || t.dataset.k === 'metric') { rerenderItem(i); pane.querySelector(`[data-wi="${i}"] [data-k="${t.dataset.k}"]`)?.focus(); return; }
     } else return;
     showProblems();
   });
@@ -311,6 +311,7 @@ export async function openDashboardEditor({ name, onSaved }) {
       const id = ids[i];
       if (open.has(id)) open.delete(id); else open.add(id);
       rerenderItem(i);
+      pane.querySelector(`[data-wi="${i}"] [data-toggle]`)?.focus();   // 줄을 다시 그려도 키보드 자리는 그대로
     } else if (t.matches('[data-up], [data-down]')) {
       move(i, t.matches('[data-up]') ? i - 1 : i + 1);
     } else if (t.matches('[data-dup]')) {
@@ -394,7 +395,7 @@ export async function openDashboardEditor({ name, onSaved }) {
   function takeJson() {
     try {
       const parsed = JSON.parse(pane.querySelector('[data-json]').value);
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('JSON 객체여야 합니다');
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('JSON 객체여야 합니다.');
       if (Array.isArray(parsed.widgets) && parsed.widgets.length !== ids.length) ids = parsed.widgets.map(() => nextId++);
       draft = parsed;
       return true;
@@ -408,12 +409,12 @@ export async function openDashboardEditor({ name, onSaved }) {
     if (next === mode) return;
     if (mode === 'json' && !takeJson()) return;
     if (next === 'form' && !Array.isArray(draft.widgets)) {
-      msg.innerHTML = errorBox(new Error('widgets 배열이 없어 폼으로 열 수 없습니다 — JSON 에서 고치세요'));
+      msg.innerHTML = errorBox(new Error('widgets 배열이 없어 폼으로 열 수 없습니다. JSON 탭에서 수정하세요.'));
       return;
     }
     msg.innerHTML = '';
     mode = next;
-    body.querySelectorAll('[data-mode] button').forEach((b) => b.classList.toggle('on', b.dataset.v === mode));
+    body.querySelectorAll('[data-mode] button').forEach((b) => { b.classList.toggle('on', b.dataset.v === mode); b.setAttribute('aria-pressed', String(b.dataset.v === mode)); });
     body.querySelector('[data-ref]').hidden = mode !== 'json';
     if (mode === 'form') renderForm(); else renderJson();
     showProblems();
@@ -449,11 +450,11 @@ export async function openDashboardEditor({ name, onSaved }) {
   });
 
   async function askName(title, suggested) {
-    const value = await promptModal({ title, message: '파일 이름 — 영문 소문자·숫자·-·_ (주소 #/dashboard/<이름>)', defaultValue: suggested, confirmText: '만들기' });
+    const value = await promptModal({ title, message: '파일 이름을 입력하세요. 영문 소문자, 숫자, -, _ 를 64자까지 쓸 수 있습니다.', defaultValue: suggested, confirmText: '만들기' });
     if (value == null) return null;
     const target = value.trim();
     if (!NAME_RE.test(target)) {
-      msg.innerHTML = errorBox(new Error('이름은 영문 소문자·숫자로 시작하고 -·_ 를 쓸 수 있습니다 (64자 이내)'));
+      msg.innerHTML = errorBox(new Error('이름은 영문 소문자나 숫자로 시작해야 하며 영문 소문자, 숫자, -, _ 를 64자까지 쓸 수 있습니다.'));
       return null;
     }
     return target;
@@ -462,7 +463,7 @@ export async function openDashboardEditor({ name, onSaved }) {
     try {
       await api.put(`/api/dashboards/${target}`, doc, { 'If-None-Match': '*' });
       closeDrawer();
-      toast(`대시보드 '${target}' 을 만들었습니다.`, { type: 'success' });
+      toast(`'${target}' 대시보드를 만들었습니다.`, { type: 'success' });
       navigate(`dashboard/${target}`);
     } catch (err) {
       msg.innerHTML = errorBox(err);
@@ -481,7 +482,7 @@ export async function openDashboardEditor({ name, onSaved }) {
   body.querySelector('[data-delete]')?.addEventListener('click', async () => {
     const ok = await confirmModal({
       title: '대시보드 삭제',
-      message: `'${draft.title || name}' (config/dashboards/${name}.json) 을 지웁니다. 위젯 ${(fresh.data.widgets || []).length}개가 함께 사라지고 되돌릴 수 없습니다 — 감사로그에 파일 해시가 남으므로 git 이력·백업에서 찾을 수 있습니다.`,
+      message: `'${draft.title || name}' 대시보드(config/dashboards/${name}.json)를 삭제하시겠습니까?\n위젯 ${(fresh.data.widgets || []).length}개도 함께 삭제되며 되돌릴 수 없습니다.`,
       confirmText: '삭제',
       danger: true,
     });
@@ -489,7 +490,7 @@ export async function openDashboardEditor({ name, onSaved }) {
     try {
       await api.send('DELETE', `/api/dashboards/${name}`, undefined, fresh.etag ? { 'If-Match': fresh.etag } : {});
       closeDrawer();
-      toast('대시보드를 지웠습니다.', { type: 'success' });
+      toast('대시보드를 삭제했습니다.', { type: 'success' });
       navigate('dashboard/overview');
     } catch (err) {
       msg.innerHTML = errorBox(err);

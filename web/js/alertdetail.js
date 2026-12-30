@@ -1,19 +1,20 @@
 // 알림 공용 표시: 전송 상태 칩, 처리 상태 칩, 조건 요약 문구, 알림 상세 패널(처리·메모·무음).
 import * as api from './api.js';
 import { can } from './auth.js';
-import { openDrawer, openEvent } from './drawer.js';
+import { closeDrawer, openDrawer, openEvent } from './drawer.js';
 import { EVENT_HEAD, bindRows, eventRow } from './eventtable.js';
+import { icon } from './icons.js';
 import { categoryLabel, levelLabel, severityBadge, sourceLabel } from './levels.js';
 import { describe } from './querybox.js';
-import { formatTerm, parseTerms } from './querylang.js';
-import { ENTITY_LABELS, entityHash, errorBox, fmtDuration, fmtNum, fmtRelative, fmtTime, html, qs } from './util.js';
+import { foldParams, formatTerm, parseTerms } from './querylang.js';
+import { ENTITY_LABELS, entityHash, errorBox, fmtDuration, fmtNum, fmtRelative, fmtTime, html, qs, ruleTag, stepper, toast, ts } from './util.js';
 
 const DELIVERY = {
-  sent: ['✓', '전송됨'],
-  pending: ['…', '전송 대기'],   // 전송기가 곧 보낸다 (ADR-045). 잡고 보내는 중이면 claimed_at
-  failed: ['!', '실패 · 재시도 예정'],
-  gave_up: ['✕', '실패 · 재시도 중단'],
-  skipped: ['–', '건너뜀'], // 사유(받을 최소 수준 미달, 무음)는 last_error 에
+  sent: ['check', '전송됨'],
+  pending: ['clock', '전송 대기'],   // 전송기가 곧 보낸다 (ADR-045). 잡고 보내는 중이면 claimed_at
+  failed: ['alert', '실패 · 재시도 예정'],
+  gave_up: ['close', '실패 · 재시도 중단'],
+  skipped: ['minus', '건너뜀'], // 사유(받을 최소 수준 미달, 무음)는 last_error 에
 };
 
 // 처리 상태 (server: alerts.status) — 확인은 알림을 볼 수 있으면 누구나, 해결·다시 열기·무음은 alerts.handle
@@ -23,26 +24,28 @@ const NOTE_ACTIONS = { note: '메모', ack: '확인', resolve: '해결', reopen:
 const isEscalation = (d) => (d.action || '').startsWith('escalate:') || (d.action || '').startsWith('acktimeout:');
 // 종료 분류 (B-44) — 해결할 때 필수. auto 는 엔진의 자동 해소 (server: alerts/message.RESOLUTION_LABELS)
 export const RESOLUTIONS = {
-  tp_malicious: ['정탐 — 의심 행위', '정탐'], tp_expected: ['정탐 — 예상된 관리 작업', '정탐(예상)'],
-  fp_rule: ['오탐 — 규칙 문제', '오탐'], fp_data: ['오탐 — 데이터 문제', '오탐(데이터)'], undetermined: ['판단 불가', '판단 불가'],
+  tp_malicious: ['정탐: 의심 행위', '정탐'], tp_expected: ['정탐: 예상된 관리 작업', '정탐(예상)'],
+  fp_rule: ['오탐: 규칙 문제', '오탐'], fp_data: ['오탐: 데이터 문제', '오탐(데이터)'], undetermined: ['판단 불가', '판단 불가'],
   auto: ['자동 해소', '자동'],
 };
 /** 해결 양식의 종료 분류 칸 (고르기 전에는 비어 있음 — 기본값으로 대충 닫지 않게) */
 export function resolutionSelect(attr = 'data-resolution') {
   return html`<select class="select" ${attr === 'data-resolution' ? html`data-resolution` : html`data-bulk-resolution`} aria-label="종료 분류">
-    <option value="">종료 분류 고르기…</option>
+    <option value="">종료 분류 선택</option>
     ${Object.entries(RESOLUTIONS).filter(([k]) => k !== 'auto').map(([k, [label]]) => html`<option value="${k}">${label}</option>`)}</select>`;
 }
-export const SILENCE_DURATIONS = [[3600, '1시간'], [4 * 3600, '4시간'], [86400, '하루'], [3 * 86400, '사흘']];
+export const SILENCE_DURATIONS = [[3600, '1시간'], [4 * 3600, '4시간'], [86400, '1일'], [3 * 86400, '3일']];
 
 export function statusChip(a) {
   const auto = a.status === 'resolved' && a.auto_resolved;   // 조건이 풀려 엔진이 해결 (B-35 2단계)
-  const who = auto ? '조건이 풀려 자동으로' : a.status === 'resolved' ? a.resolved_by : a.status === 'acked' ? a.acked_by : '';
+  const who = auto ? '조건 해소' : a.status === 'resolved' ? a.resolved_by : a.status === 'acked' ? a.acked_by : '';
   const kind = a.status === 'resolved' && !auto && RESOLUTIONS[a.resolution] ? ` · ${RESOLUTIONS[a.resolution][1]}` : '';
   return html`<span class="ast ${a.status}" title="${who ? `${who} · ${fmtTime(a.status === 'resolved' ? a.resolved_at : a.acked_at)}${RESOLUTIONS[a.resolution] ? ` · ${RESOLUTIONS[a.resolution][0]}` : ''}` : ''}">${ALERT_STATUS[a.status] ?? a.status}${auto ? ' (자동)' : ''}${kind}</span>${
-    a.silence_id ? html` <span class="ast silenced" title="무음 #${a.silence_id} — 보내지 않음">무음</span>` : ''}${
-    a.observed ? html` <span class="ast silenced" title="관찰 모드 규칙 — 기록만 하고 보내지 않음">관찰</span>` : ''}`;
+    a.silence_id ? html` <span class="tag dashed" title="무음 #${a.silence_id}: 알림을 보내지 않음">${icon('bellOff')}무음</span>` : ''}${
+    a.observed ? html` ${observedTag()}` : ''}`;
 }
+
+function observedTag() { return html`<span class="tag dashed" title="관찰 모드 규칙: 기록만 하고 보내지 않음">${icon('eye')}관찰</span>`; }
 
 /** 무음 범위 문구: "로그온 실패 · PC-01" / "모든 규칙 · 모든 대상" */
 export function silenceScope(s) {
@@ -52,28 +55,34 @@ export function silenceScope(s) {
 /** 같은 규칙·대상의 앞 알림과의 관계, 이 알림 뒤 이어진 이벤트, 지연 수신 (B-35). 서버 message.py 의 문구와 같은 뜻 */
 function lifecycle(alert, p) {
   const lines = [];
-  if (p.recurred) lines.push(`해결된 알림(#${p.previous_id}) 뒤 새로 발생했습니다 — 재알림 간격과 상관없이 알렸습니다`);
-  else if (p.previous_id) lines.push(`지난 알림(#${p.previous_id}, ${fmtTime(p.previous_fired_at)}) 이후 이 대상에서 ${fmtNum(p.since_previous || 0)}건`);
+  if (p.recurred) lines.push(`해결된 알림(#${p.previous_id}) 이후 다시 발생했습니다.`);
+  else if (p.previous_id) lines.push(`지난 알림(#${p.previous_id}, ${fmtTime(p.previous_fired_at)}) 이후 이 대상의 이벤트 ${fmtNum(p.since_previous || 0)}건`);
   const f = alert.followup;
-  if (f?.n) lines.push(`이 알림 뒤 같은 조건으로 ${fmtNum(f.n)}건 더 들어왔습니다 · 마지막 ${fmtRelative(f.last_at)}`);
+  if (f?.n) lines.push(`이 알림 이후 같은 조건의 이벤트 ${fmtNum(f.n)}건 추가 수신 · 마지막 ${fmtRelative(f.last_at)}`);
   if (p.kind === 'count' && p.first_event_at && p.window_sec) {
     const lag = (new Date(p.fired_at) - new Date(p.first_event_at)) / 1000;
     if (lag > Math.max(2 * p.window_sec, p.window_sec + 3600)) {
-      lines.push(`지연 수신분 포함 — 발생 시각 ${fmtTime(p.first_event_at)} ~ ${fmtTime(p.last_event_at)} (밀린 로그를 한꺼번에 받았거나 PC 시계가 틀렸을 수 있습니다)`);
+      lines.push(`지연 수신된 로그 포함 · 발생 시각 ${fmtTime(p.first_event_at)} ~ ${fmtTime(p.last_event_at)}. 전송 지연과 PC 시계를 확인하세요.`);
     }
   }
-  return lines.length ? html`<div class="hint-box" style="margin:-6px 0 14px;font-size:12.5px">${lines.map((l) => html`<div>${l}</div>`)}</div>` : '';
+  return lines.length ? html`<div class="ad-life">${lines.map((l) => html`<div>${l}</div>`)}</div>` : '';
+}
+
+/** 전송 한 건의 상태: [아이콘, 이름, 덧붙일 말(다음 시도·묶음)] */
+function deliveryState(d) {
+  const [mark, label] = d.claimed_at ? ['send', '전송 중'] : DELIVERY[d.status] ?? ['help', d.status];
+  const held = d.status === 'pending' && !d.claimed_at && d.next_attempt_at && new Date(d.next_attempt_at) > Date.now();
+  const next = d.status === 'failed' && d.next_attempt_at ? ` · 다음 시도 ${fmtTime(d.next_attempt_at, { date: false })}`
+    : held ? ` · ${fmtTime(d.next_attempt_at, { date: false })}에 묶어 전송 예정` : d.batch_size > 1 ? ` · ${d.batch_size}건 묶음` : '';
+  return [mark, label, next];
 }
 
 export function deliveryChips(deliveries = []) {
   if (!deliveries.length) return html`<span class="muted">대상 없음</span>`;
   return html`${deliveries.map((d) => {
-    const [mark, label] = d.claimed_at ? ['↗', '보내는 중'] : DELIVERY[d.status] ?? ['?', d.status];
-    const held = d.status === 'pending' && !d.claimed_at && d.next_attempt_at && new Date(d.next_attempt_at) > Date.now();
-    const next = d.status === 'failed' && d.next_attempt_at ? ` · 다음 시도 ${fmtTime(d.next_attempt_at, { date: false })}`
-      : held ? ` · 같은 규칙 알림을 모아 ${fmtTime(d.next_attempt_at, { date: false })}에 보냄` : d.batch_size > 1 ? ` · ${d.batch_size}건을 묶어 한 통으로` : '';
+    const [mark, label, next] = deliveryState(d);
     const what = d.action === 'resolve' ? '해소 통지 ' : isEscalation(d) ? '다시 알림(에스컬레이션) ' : '';   // 해소 통지 (B-35 2단계)
-    return html`<span class="dlv ${d.status}" title="${what}${label}${next}${d.last_error ? `: ${d.last_error}` : ''}">${mark} ${d.notifier}${d.action === 'resolve' ? ' · 해소' : isEscalation(d) ? ' · 다시' : ''}</span>`;
+    return html`<span class="dlv ${d.status}" title="${d.notifier}: ${what}${label}${next}${d.last_error ? `: ${d.last_error}` : ''}">${icon(mark)}<span class="dlv-to">${d.notifier}${d.action === 'resolve' ? ' · 해소' : isEscalation(d) ? ' · 다시 알림' : ''}</span><span class="sr-only"> ${label}</span></span>`;
   })}`;
 }
 
@@ -96,11 +105,36 @@ export function matchText(match = {}) {
     if (k === 'q') return `"${v}" 포함`;
     if (k === 'saved') return `저장한 검색 '${v}'`;
     if (k === 'query') {
-      try { return describe(parseTerms(v)); } catch { return `문장: ${v}`; }
+      try { return describe(parseTerms(v)); } catch { return `검색 문장: ${v}`; }
     }
     return `${k.replace(/^f\./, '')} = ${v}`;
   });
   return parts.join(', ') || '모든 이벤트';
+}
+
+/** 검색 문장의 조건 하나를 키·값 색으로 (검색 칸·원본 JSON 과 같은 --syn-* 색) */
+function termView(t) {
+  const text = formatTerm(t);
+  const body = t.neg ? text.slice(1) : text;
+  const key = t.key === 'msg' && t.values.length === 1 ? '' : t.key === 'f' ? `f.${t.path.join('.')}` : t.key;
+  const value = key ? body.slice(key.length + 1) : body;
+  return html`${t.neg ? html`<i class="neg">-</i>` : ''}${key ? html`<i class="key">${key}</i><i class="op">:</i>` : ''}<i class="${/^[\d.,]+$/.test(value) ? 'num' : 'str'}">${value}</i>`;
+}
+
+/** 검색 문장 → 고정폭·구문 색. 읽지 못하는 문장은 글 그대로 */
+export function queryView(text) {
+  let terms = null;
+  try { terms = parseTerms(text); } catch { /* 옛 규칙의 틀린 문장도 글로는 보인다 */ }
+  return html`<code class="q-view">${terms ? terms.map((t, i) => html`${i ? ' ' : ''}${termView(t)}`) : text}</code>`;
+}
+
+/** 규칙 조건 → 검색 칸에 그대로 쓸 수 있는 문장. 문장으로 옮길 수 없는 조건만 우리말로 덧붙인다. 전체 뜻은 부르는 쪽의 title(matchText) */
+export function conditionView(match = {}) {
+  const { saved, ...conditions } = match;
+  const { query, rest } = foldParams(conditions);
+  const left = { ...(saved ? { saved } : {}), ...rest };
+  if (!query) return html`${matchText(left)}`;
+  return html`${queryView(query)}${Object.keys(left).length ? html` <span>${matchText(left)}</span>` : ''}`;
 }
 
 // 상관 알림 (B-67 2단계): 볼 개체 → 'PC·계정·IP'
@@ -110,17 +144,17 @@ export const entityText = (kinds = []) => kinds.map((k) => ENTITY_WORDS[k] ?? k)
 /** 규칙 조건을 한 줄로: "수준 오류 · 10분 동안 5건 이상 · PC별 · 재알림 1시간" */
 export function ruleSummary(r) {
   if (r.kind === 'correlation') {
-    return `같은 ${entityText(r.entities)}에서 ${fmtDuration(r.window_sec)} 안에 다른 규칙 알림의 서로 다른 전술 ${fmtNum(r.min_tactics)}개 이상 · 재알림 ${fmtDuration(r.cooldown_sec)}`;
+    return `같은 ${entityText(r.entities)}에서 ${fmtDuration(r.window_sec)} 안에 서로 다른 전술 ${fmtNum(r.min_tactics)}개 이상 · 재알림 ${fmtDuration(r.cooldown_sec)}`;
   }
   if (r.kind === 'agent_silent') {
     return `${r.hosts.length ? r.hosts.join(', ') : '모든 PC'} · ${fmtDuration(r.silent_for_sec)} 이상 수신 없음`;
   }
   if (r.kind === 'stream_silent') {
-    return `${r.hosts.length ? r.hosts.join(', ') : '모든 PC'} · ${r.channels.length ? r.channels.join(', ') : '모든 채널'} · 늘 오던 채널이 끊김`;
+    return `${r.hosts.length ? r.hosts.join(', ') : '모든 PC'} · ${r.channels.length ? r.channels.join(', ') : '모든 채널'} · 채널 수신 끊김`;
   }
   if (r.kind === 'new_terms') {
     const what = r.fields.map((k) => GROUP_LABELS[k] ?? k.replace(/^f\./, '')).join(' + ');
-    return `${matchText(r.match)} · 처음 보는 ${what} (최근 ${fmtDuration(r.history_sec)} 동안 없던 값) · 배우는 기간 ${fmtDuration(r.learn_sec)}`;
+    return `${matchText(r.match)} · 처음 보는 ${what} (최근 ${fmtDuration(r.history_sec)} 동안 없던 값) · 학습 기간 ${fmtDuration(r.learn_sec)}`;
   }
   const group = r.group_by === 'none' ? '전체 합산' : `${GROUP_LABELS[r.group_by] ?? r.group_by.replace(/^f\./, '')}별`;
   const distinct = r.distinct?.field ? ` · 서로 다른 ${GROUP_LABELS[r.distinct.field] ?? r.distinct.field.replace(/^f\./, '')} ${fmtNum(r.distinct.min)}개 이상` : '';
@@ -132,32 +166,33 @@ const termName = (k) => GROUP_LABELS[k] ?? k.replace(/^f\./, '');
 /** 처음 보는 값 알림(B-47)의 한 줄 — 하나면 그 값, 몰려왔으면 몇 개 */
 function termsText(t) {
   const days = t.history_days ? `최근 ${fmtNum(t.history_days)}일 동안` : '이전에';
-  if (t.items) return `${days} 없던 ${(t.fields ?? []).map(termName).join(' + ')} ${fmtNum(t.count)}개가 한 주기에 몰려와 한 통으로 묶었습니다 — 서브넷·계정 일괄 변경인지 확인하세요.`;
-  const again = t.prev_last_seen ? ` (마지막으로 본 때 ${fmtTime(t.prev_last_seen)} — 오랜만에 다시 보임)` : '';
-  return `${days} 보지 못한 ${(t.fields ?? []).map(termName).join(' + ')} 조합이 나타났습니다${again}.`;
+  if (t.items) return `${days} 없던 ${(t.fields ?? []).map(termName).join(' + ')} ${fmtNum(t.count)}개가 한꺼번에 발생해 한 건으로 묶었습니다. 서브넷·계정 일괄 변경 여부를 확인하세요.`;
+  const again = t.prev_last_seen ? ` (이전 발생 ${fmtTime(t.prev_last_seen)})` : '';
+  return `${days} 없던 ${(t.fields ?? []).map(termName).join(' + ')} 조합이 발생했습니다${again}.`;
 }
 
 /** 상관 알림 (B-67 2단계): 전술 흐름(전술 → 그 전술로 센 규칙)과 묶은 알림 목록 — 누르면 그 알림 상세 */
 function correlationBlock(c) {
   const steps = c.tactics ?? [];
   const items = c.alerts ?? [];
-  return html`<ol class="tactic-steps">${steps.map((s) => html`<li><b>${s.name}</b> <span class="muted">${s.rule}</span></li>`)}</ol>
-    ${items.length ? html`<ul class="rel-list" data-chain style="margin-bottom:14px">${items.map((a) => html`<li data-alert="${a.id}" title="이 알림 상세">
-      <div class="rel-head">${severityBadge(a.severity)}<b>${a.rule}</b>${a.group_key ? html`<span class="muted">· ${a.group_key}</span>` : ''}</div>
-      <div class="rel-meta"><span class="num muted">${fmtTime(a.fired_at)}</span>${(a.tactics ?? []).map((t) => html`<span class="type-tag">${t}</span>`)}</div>
+  return html`<ol class="tactic-steps">${steps.map((t) => html`<li><b>${t.name}</b><span>${t.rule}</span></li>`)}</ol>
+    ${items.length ? html`<ul class="rel-list" data-chain>${items.map((a) => html`<li data-alert="${a.id}" title="알림 상세 보기">
+      <time class="ts">${fmtTime(a.fired_at)}</time>${severityBadge(a.severity)}
+      <span class="rel-what"><button type="button" class="row-open">${a.rule}</button>${a.group_key ? html` <span class="mono">${a.group_key}</span>` : ''}</span>
+      <span class="rel-end">${(a.tactics ?? []).map((t) => html`<span class="tag">${t}</span>`)}</span>
     </li>`)}</ul>` : ''}
-    ${(c.count ?? items.length) > items.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:12.5px">… 외 ${fmtNum(c.count - items.length)}건 — 개체 칩을 눌러 개체 페이지에서 모두 보세요</p>` : ''}`;
+    ${(c.count ?? items.length) > items.length ? html`<p class="ad-note">외 ${fmtNum(c.count - items.length)}건. 전체 목록은 개체 페이지에서 확인하세요.</p>` : ''}`;
 }
 
 function termsBlock(t) {
   const fields = t.fields ?? [];
   if (t.items) {
-    return html`<div class="table-wrap" style="margin:-6px 0 14px"><table class="table no-stack"><thead><tr>${fields.map((k) => html`<th>${termName(k)}</th>`)}<th>처음 본 시각</th></tr></thead>
-      <tbody>${t.items.map((i) => html`<tr>${i.values.map((v) => html`<td>${v}</td>`)}<td class="nowrap">${i.first_ts ? fmtTime(i.first_ts) : '–'}</td></tr>`)}</tbody></table></div>
-      ${t.count > t.items.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:12.5px">… 외 ${fmtNum(t.count - t.items.length)}개 (이벤트 검색에서 확인)</p>` : ''}`;
+    return html`<div class="table-wrap"><table class="table no-stack"><thead><tr>${fields.map((k) => html`<th>${termName(k)}</th>`)}<th>처음 본 시각</th></tr></thead>
+      <tbody>${t.items.map((i) => html`<tr>${i.values.map((v) => html`<td class="mono">${v}</td>`)}<td class="nowrap">${i.first_ts ? ts(i.first_ts) : '–'}</td></tr>`)}</tbody></table></div>
+      ${t.count > t.items.length ? html`<p class="ad-note">외 ${fmtNum(t.count - t.items.length)}개. 전체 목록은 이벤트 검색에서 확인하세요.</p>` : ''}`;
   }
-  return html`<dl class="kv" style="margin:-6px 0 14px">${fields.map((k, i) => html`<dt>${termName(k)}</dt><dd><b>${t.values?.[i] ?? ''}</b></dd>`)}
-    ${t.first_ts ? html`<dt>처음 본 시각</dt><dd>${fmtTime(t.first_ts)}</dd>` : ''}${t.host ? html`<dt>PC</dt><dd>${t.host}</dd>` : ''}</dl>`;
+  return html`<dl class="kv">${fields.map((k, i) => html`<dt>${termName(k)}</dt><dd><b class="mono">${t.values?.[i] ?? ''}</b></dd>`)}
+    ${t.first_ts ? html`<dt>처음 본 시각</dt><dd>${ts(t.first_ts)}</dd>` : ''}${t.host ? html`<dt>PC</dt><dd class="mono">${t.host}</dd>` : ''}</dl>`;
 }
 
 /** 서버가 만든 링크(http://주소/#/events?...)를 현재 화면 기준 해시로 */
@@ -166,17 +201,18 @@ const ENTITY_KIND = { host: 'host', account: 'user', ip: 'ip' };
 
 /** 개체 칩 — 누르면 개체 페이지. entities = {host: [...], account: [...], ip: [...]} */
 export function entityChips(entities = {}) {
-  return html`${Object.entries(ENTITY_KIND).flatMap(([k, page]) => (entities[k] || []).map((v) => html`<a class="type-tag entity-chip"
-    href="${entityHash(page, v)}" title="${ENTITY_LABELS[page]} ${v} 의 알림·로그">${ENTITY_LABELS[page]} ${v}</a> `))}`;
+  return html`${Object.entries(ENTITY_KIND).flatMap(([k, page]) => (entities[k] || []).map((v) => html`<a class="tag entity-chip"
+    href="${entityHash(page, v)}" title="${ENTITY_LABELS[page]} ${v} 알림·로그 보기"><span>${ENTITY_LABELS[page]}</span><span class="mono">${v}</span></a> `))}`;
 }
 
 /** 알림 짧은 표 (개체 페이지, B-67) — 행을 누르면 그 알림 상세(bindAlertRows) */
 export function alertRows(items) {
-  return html`<div class="table-wrap"><table class="table"><thead><tr><th>발생 시각</th><th>심각도</th><th>규칙</th><th>대상</th>
+  return html`<div class="table-wrap"><table class="table"><thead><tr><th>심각도</th><th>발생 시각</th><th>규칙</th><th>대상</th>
     <th>처리 상태</th></tr></thead>
     <tbody>${items.map((a) => html`<tr class="clickable" data-alert="${a.id}">
-      <td class="nowrap num">${fmtTime(a.fired_at)}</td><td class="nowrap">${severityBadge(a.severity)}</td><td>${a.rule}</td>
-      <td class="ink-2" style="overflow-wrap:anywhere">${a.group_key || '–'}${a.terms_host ? html` <span class="muted">· PC ${a.terms_host}</span>` : ''}</td>
+      <td class="nowrap">${severityBadge(a.severity)}</td><td class="nowrap">${ts(a.fired_at)}</td>
+      <td class="nowrap"><button type="button" class="row-open">${a.rule}</button></td>
+      <td class="fill mono" title="${a.group_key}">${a.group_key || '–'}${a.terms_host ? html` <span class="muted">· PC ${a.terms_host}</span>` : ''}</td>
       <td class="nowrap">${statusChip(a)}</td></tr>`)}</tbody></table></div>`;
 }
 
@@ -194,15 +230,18 @@ function sharedSummary(a) {
   return html`${Object.entries(ENTITY_KIND).map(([k, page]) => {
     const values = a[`shared_${k}`] || [];
     if (values.length <= 2) return entityChips({ [k]: values });
-    return html`<span class="type-tag" title="${values.join(', ')}">${ENTITY_LABELS[page]} ${fmtNum(values.length)}개</span> `;
+    return html`<span class="tag" title="${values.join(', ')}">${ENTITY_LABELS[page]} ${fmtNum(values.length)}개</span> `;
   })}`;
 }
 
+const RELATED_SHOWN = 5;
+
 function relatedList(items) {
-  return html`<ul class="rel-list">${items.map((a) => html`<li data-alert="${a.id}" title="이 알림 상세">
-    <div class="rel-head">${severityBadge(a.severity)}<b>${a.rule}</b>${a.group_key ? html`<span class="muted">· ${a.group_key}</span>` : ''}
-      <span class="rel-status">${statusChip(a)}</span></div>
-    <div class="rel-meta"><span class="num muted">${fmtTime(a.fired_at)}</span><span class="muted">겹친 개체</span>${sharedSummary(a)}</div>
+  return html`<ul class="rel-list">${items.map((a) => html`<li data-alert="${a.id}" title="알림 상세 보기">
+    <time class="ts">${fmtTime(a.fired_at)}</time>${severityBadge(a.severity)}
+    <span class="rel-what"><button type="button" class="row-open">${a.rule}</button>${a.group_key ? html` <span class="mono">${a.group_key}</span>` : ''}</span>
+    <span class="rel-end">${statusChip(a)}</span>
+    <span class="rel-shared"><span class="muted">겹친 개체</span> ${sharedSummary(a)}</span>
   </li>`)}</ul>`;
 }
 
@@ -217,12 +256,22 @@ async function relatedSection(box, alert, onChange) {
   }
   const e = res.entities;
   if (!e.host.length && !e.account.length && !e.ip.length) {
-    box.innerHTML = html`<p class="muted" style="font-size:13px">이 알림에는 PC·계정·IP 가 없어 관련 알림을 찾지 않습니다.</p>`;
+    box.innerHTML = html`<p class="ad-note">이 알림에는 PC·계정·IP 값이 없습니다.</p>`;
     return;
   }
-  box.innerHTML = res.items.length ? html`${relatedList(res.items)}
-    ${res.truncated ? html`<p class="muted" style="font-size:12.5px">가깝게 이어진 ${fmtNum(res.items.length)}건만 보입니다(계정·IP 가 겹친 것, 겹친 값이 많은 것, 시각이 가까운 것부터) — 개체 칩을 눌러 개체 페이지에서 모두 보세요.</p>` : ''}`
-    : html`<p class="muted" style="font-size:13px">앞뒤 ${fmtDuration(res.window_sec)} 안에 같은 PC·계정·IP 가 걸린 다른 알림이 없습니다.</p>`;
+  // 몇 건만 펼쳐 둔다 — 장애 때는 스무 건씩 걸려 조사 순서와 처리 기록이 화면 두 장 아래로 밀렸다
+  const rest = res.items.length > RELATED_SHOWN + 1 ? res.items.slice(RELATED_SHOWN) : [];
+  box.innerHTML = res.items.length ? html`${relatedList(rest.length ? res.items.slice(0, RELATED_SHOWN) : res.items)}
+    ${rest.length ? html`<button type="button" class="btn ghost sm rel-more" data-more>관련 알림 ${fmtNum(rest.length)}건 더 보기</button>` : ''}
+    ${res.truncated ? html`<p class="ad-note">관련도가 높은 ${fmtNum(res.items.length)}건만 표시합니다. 전체 목록은 개체 페이지에서 확인하세요.</p>` : ''}`
+    : html`<p class="ad-note">앞뒤 ${fmtDuration(res.window_sec)} 안에 PC·계정·IP가 같은 다른 알림이 없습니다.</p>`;
+  box.querySelector('[data-more]')?.addEventListener('click', (ev) => {
+    ev.currentTarget.remove();
+    const list = box.querySelector('.rel-list');
+    const shown = list.children.length;
+    list.outerHTML = relatedList(res.items);
+    box.querySelectorAll('.row-open')[shown]?.focus();
+  });
   bindAlertRows(box, onChange);
 }
 
@@ -254,7 +303,39 @@ export async function openAlert(id, { onChange } = {}) {
       ? formatTerm({ key: 'f', path: p.group_by.slice(2).split('.'), values: [alert.group_key], neg: false })
       : formatTerm({ key: p.group_by, values: [alert.group_key], neg: false, path: [] });
     const href = `#/alerts/exceptions?rule=${encodeURIComponent(alert.rule)}&term=${encodeURIComponent(term)}`;
-    return html`<a class="btn ghost" href="${href}" title="이 대상은 이 규칙에서 늘 빼기 (사유·만료와 함께)">예외로…</a>`;
+    return html`<a class="btn ghost" href="${href}" title="이 규칙에서 이 대상을 제외합니다">예외 추가…</a>`;
+  }
+
+  /** 처리 단계: 처리 안 됨 → 확인 → 해결, 칸마다 누가·언제 */
+  function steps(alert) {
+    const by = (who, at) => html`<code>${who}</code> ${fmtTime(at, { seconds: false })}`;
+    const back = alert.notes.filter((n) => n.action === 'reopen' || n.action === 'ack_timeout').at(-1);   // 다시 열린 알림은 언제 누가 되돌렸는지
+    const kind = alert.resolution && !alert.auto_resolved ? RESOLUTIONS[alert.resolution]?.[1] : '';
+    return stepper([
+      { label: ALERT_STATUS.open, note: alert.status === 'open' && back ? html`${NOTE_ACTIONS[back.action]} · ${by(back.author, back.at)}` : html`발생 ${fmtTime(alert.fired_at, { seconds: false })}` },
+      { label: '확인', note: alert.acked_by ? by(alert.acked_by, alert.acked_at) : alert.status === 'resolved' ? '확인 단계 없음' : '담당자 없음' },
+      { label: kind ? `해결 · ${kind}` : '해결', note: alert.status !== 'resolved' ? '–' : alert.auto_resolved ? html`조건 해소 ${fmtTime(alert.resolved_at, { seconds: false })}` : by(alert.resolved_by, alert.resolved_at) },
+    ], { open: 0, acked: 1, resolved: 2 }[alert.status] ?? 0, alert.status === 'resolved' ? 'good' : '');
+  }
+
+  /** 처리 기록(원장): 시각 → 행위 → 사람 → 내용. 서버가 수정·삭제를 막는다(alert_notes 트리거) */
+  function ledger(alert) {
+    return html`<li><time class="ts">${fmtTime(alert.fired_at)}</time><span class="tl-act fired">발생</span><span class="tl-who muted">알림 엔진</span></li>
+      ${alert.notes.map((n) => html`<li><time class="ts">${fmtTime(n.at)}</time><span class="tl-act ${n.action}">${NOTE_ACTIONS[n.action] ?? n.action}</span>
+        <span class="tl-who"><span class="mono">${n.author}</span>${n.action === 'resolve' && RESOLUTIONS[n.resolution] ? html` <span class="tag">${RESOLUTIONS[n.resolution][0]}</span>` : ''}</span>
+        ${n.text ? html`<div class="tl-text">${n.text}</div>` : ''}</li>`)}`;
+  }
+
+  // 메모를 남기면 원장만 다시 그린다 — 통째로 그리면 펼친 플레이북과 다른 칸에 적던 답이 사라졌다
+  async function refreshLedger(id) {
+    onChange?.();
+    try {
+      const alert = await api.get(`/api/alerts/${id}`);
+      const log = body.querySelector('[data-log]');
+      if (log) log.innerHTML = ledger(alert);
+    } catch (err) {   // 저장은 이미 끝났다 — 저장 실패로 보이면 다시 눌러 고칠 수 없는 기록이 두 번 남는다(검토에서 재현)
+      toast(`기록은 저장했습니다. 처리 기록을 새로 불러오지 못했습니다: ${err.message}`, { type: 'warning', duration: 8000 });
+    }
   }
 
   function render(alert) {
@@ -267,98 +348,91 @@ export async function openAlert(id, { onChange } = {}) {
     const config = p.kind === 'config';
     // 내장 알림(설정 변경·알림 기능 문제, ADR-043·045): 설명 첫 줄이 요약, 나머지가 내용. 알림 기능 문제는 무음으로 막을 수 있다
     const builtin = config || p.kind === 'system';
-    const [configSummary, ...configLines] = builtin ? (p.description || '').split('\n') : [];
+    const silent = p.kind === 'agent_silent' || p.kind === 'stream_silent';
+    const [configSummary, ...configLines] = builtin ? (p.description || '').split('\n').filter((l) => l.trim()) : [];
     const entities = !!(alert.entity_hosts?.length || alert.entity_accounts?.length || alert.entity_ips?.length);
+    const link = p.kind === 'system' ? html`<a class="btn sm" data-link href="#/alerts/targets">알림 상태·알림 대상 보기</a>`
+      : config ? (can('audit.view') ? html`<a class="btn sm" data-link href="#/audit?action=alerts.config.">감사 로그에서 설정 변경 보기</a>` : '')
+      : hash ? html`<a class="btn sm" data-link href="${hash}">${icon(silent ? 'monitor' : 'search')}${silent ? '수집 PC 화면 열기' : '이 알림의 이벤트 검색'}</a>` : '';
+
+    body.closest('.drawer').querySelector('.drawer-title').innerHTML = html`<div class="ad-top">${severityBadge(alert.severity)}
+        ${alert.observed ? observedTag() : ''}<span class="mono muted">#${alert.id}</span>${(p.tags ?? []).map(ruleTag)}</div>
+      <h2>${alert.rule}${alert.group_key ? html` <span class="ad-target mono">${alert.group_key}</span>` : ''}</h2>`;
+
     body.innerHTML = html`
-      <div class="toolbar" style="margin-bottom:6px">${severityBadge(alert.severity)}<b>${alert.rule}</b>
-        ${alert.group_key ? html`<span class="muted">· ${alert.group_key}</span>` : ''}</div>
-      <p class="ink-2" style="margin:0 0 14px">${builtin ? configSummary : p.kind === 'agent_silent'
-        ? `${alert.group_key} 에서 ${fmtDuration(p.window_sec)} 이상 로그/하트비트가 들어오지 않았습니다.`
+      <p class="ad-lead">${builtin ? configSummary : p.kind === 'agent_silent'
+        ? `${alert.group_key}: ${fmtDuration(p.window_sec)} 이상 로그·하트비트 수신이 없습니다.`
         : p.kind === 'stream_silent'
-          ? `${alert.group_key} 로그가 ${fmtDuration(p.window_sec)} 넘게 들어오지 않습니다 — PC 는 살아 있습니다${p.stream?.per_day ? ` (평소 하루 ${fmtNum(p.stream.per_day)}건)` : ''}. 감사 정책·에이전트 설정을 확인하세요.`
+          ? `${alert.group_key}: ${fmtDuration(p.window_sec)} 넘게 로그 수신이 없습니다${p.stream?.per_day ? ` (평소 하루 ${fmtNum(p.stream.per_day)}건)` : ''}. PC 연결은 정상입니다. 감사 정책·에이전트 설정을 확인하세요.`
         : p.kind === 'new_terms'
           ? termsText(p.terms ?? {})
         : p.kind === 'correlation'
-          ? `${alert.group_key} 에서 최근 ${fmtDuration(p.window_sec)} 동안 다른 규칙들의 알림이 서로 다른 공격 단계(전술) ${fmtNum(p.correlation?.tactics?.length ?? 0)}개로 이어졌습니다 (기준 ${fmtNum(p.threshold)}개 이상) — 한 사고로 보고 함께 조사하세요.`
+          ? `${alert.group_key}: 최근 ${fmtDuration(p.window_sec)} 동안 서로 다른 전술 ${fmtNum(p.correlation?.tactics?.length ?? 0)}개의 알림이 발생했습니다 (기준 ${fmtNum(p.threshold)}개 이상). 하나의 사고로 조사하세요.`
         : p.distinct_field
           ? `최근 ${fmtDuration(p.window_sec)} 동안 서로 다른 ${GROUP_LABELS[p.distinct_field] ?? p.distinct_field.replace(/^f\./, '')} ${fmtNum(p.distinct_count)}개 (기준 ${fmtNum(p.distinct_min)}개 이상) · 이벤트 ${fmtNum(alert.event_count)}건`
           : `최근 ${fmtDuration(p.window_sec)} 동안 조건에 맞는 이벤트 ${fmtNum(alert.event_count)}건 (기준 ${fmtNum(p.threshold)}건 이상)`}</p>
+      ${p.distinct_values?.length ? html`<p class="ad-values mono">${p.distinct_values.join(', ')}${p.distinct_count > p.distinct_values.length ? ` … 외 ${fmtNum(p.distinct_count - p.distinct_values.length)}` : ''}</p>` : ''}
       ${lifecycle(alert, p)}
-      ${p.kind === 'new_terms' ? termsBlock(p.terms ?? {}) : ''}
-      ${p.kind === 'correlation' ? correlationBlock(p.correlation ?? {}) : ''}
-      ${p.distinct_values?.length ? html`<p class="muted" style="margin:-8px 0 14px;font-size:12.5px">${p.distinct_values.join(', ')}${p.distinct_count > p.distinct_values.length ? ` … 외 ${fmtNum(p.distinct_count - p.distinct_values.length)}` : ''}</p>` : ''}
 
-      <div class="handle-box">
-        <div class="handle-state">${statusChip(alert)}
-          <span class="muted">${alert.status === 'resolved' && alert.auto_resolved ? `${fmtRelative(alert.resolved_at)} 조건이 풀려 자동으로 해결`
-            : alert.status === 'resolved' ? `${alert.resolved_by} 님이 ${fmtRelative(alert.resolved_at)} 해결`
-            : alert.status === 'acked' ? `${alert.acked_by} 님이 ${fmtRelative(alert.acked_at)} 확인` : '아직 아무도 확인하지 않았습니다'}</span></div>
-        <div class="toolbar">
-          ${alert.status === 'open' ? html`<button class="btn" data-act="ack" title="보고 있다는 기록을 남깁니다">확인</button>` : ''}
-          ${handler && alert.status !== 'resolved' ? html`<button class="btn primary" data-form="resolve">해결…</button>` : ''}
-          ${handler && alert.status !== 'open' ? html`<button class="btn" data-form="reopen" title="처리 안 됨으로 되돌립니다">다시 열기…</button>` : ''}
-          ${handler && !config ? html`<button class="btn ghost" data-form="silence" title="점검·작업 중 이 알림을 잠시 보내지 않습니다">무음…</button>` : ''}
+      <section class="ad-handle" aria-label="처리">
+        ${steps(alert)}
+        <div class="ad-acts">
+          ${alert.status === 'open' ? html`<button class="btn" data-act="ack" title="확인한 사람과 시각을 기록합니다">확인</button>` : ''}
+          ${handler && alert.status !== 'resolved' ? html`<button class="btn primary" data-form="resolve" aria-expanded="false">해결…</button>` : ''}
+          ${handler && alert.status !== 'open' ? html`<button class="btn" data-form="reopen" aria-expanded="false" title="'처리 안 됨'으로 되돌립니다">다시 열기…</button>` : ''}
+          ${handler && !config ? html`<button class="btn ghost" data-form="silence" aria-expanded="false" title="지정한 기간 동안 알림을 보내지 않습니다">${icon('bellOff')}무음…</button>` : ''}
           ${exceptionLink(alert, p)}
         </div>
         <div data-formbox></div>
-      </div>
-      ${alert.silence ? html`<div class="hint-box" style="margin-bottom:14px">무음 #${alert.silence.id} 중에 발생해 보내지 않았습니다 —
-        ${alert.silence.hidden ? '다른 대상에 건 무음' : html`${alert.silence.reason} (${alert.silence.created_by},`} ${fmtTime(alert.silence.starts_at)} ~ ${fmtTime(alert.silence.ends_at)}${alert.silence.hidden ? '' : ')'}</div>` : ''}
+        <div data-act-msg></div>
+      </section>
+      ${alert.silence ? html`<div class="callout ad-silenced">${icon('bellOff')} 무음 #${alert.silence.id} 적용 중에 발생해 보내지 않았습니다.
+        ${alert.silence.hidden ? '다른 대상의 무음' : html`사유: ${alert.silence.reason} (${alert.silence.created_by},`} ${fmtTime(alert.silence.starts_at, { seconds: false })} ~ ${fmtTime(alert.silence.ends_at, { seconds: false })}${alert.silence.hidden ? '' : ')'}</div>` : ''}
 
-      ${builtin ? (configLines.length ? html`<div class="hint-box" style="margin-bottom:14px;white-space:pre-line">${configLines.join('\n')}</div>` : '')
-        : p.description ? html`<div class="hint-box" style="margin-bottom:14px">${p.description}</div>` : ''}
-      ${p.tags?.length ? html`<div style="margin:-6px 0 12px">${p.tags.map((t) => html`<span class="type-tag" style="margin-right:4px">${t}</span>`)}</div>` : ''}
-      ${p.routes?.length ? html`<div class="muted" style="margin:-6px 0 12px;font-size:12.5px">받는 곳 경로: ${p.routes.join(' → ')}</div>` : ''}
+      ${p.kind === 'new_terms' ? termsBlock(p.terms ?? {}) : ''}
+      ${configLines.length ? html`<ul class="ad-changes">${configLines.map((l) => html`<li>${l.replace(/^\s*- /, '')}</li>`)}</ul>` : ''}
       <dl class="kv">
-        <dt>발생 시각</dt><dd>${fmtTime(alert.fired_at)} <span class="muted">(${fmtRelative(alert.fired_at)})</span></dd>
-        ${alert.first_event_at ? html`<dt>이벤트 시각</dt><dd>${fmtTime(alert.first_event_at)} ~ ${fmtTime(alert.last_event_at, { date: false })}</dd>` : ''}
-        ${p.kind === 'agent_silent' || p.kind === 'stream_silent' ? html`<dt>마지막 수신</dt><dd>${fmtTime(alert.last_event_at)}</dd>` : ''}
-        <dt>알림 번호</dt><dd class="num">#${alert.id}</dd>
-        ${entities ? html`<dt>개체</dt><dd><div class="entity-chips">${entityChips({ host: alert.entity_hosts, account: alert.entity_accounts, ip: alert.entity_ips })}</div></dd>` : ''}
+        <dt>발생 시각</dt><dd>${ts(alert.fired_at)} <span class="muted">${fmtRelative(alert.fired_at)}</span></dd>
+        ${alert.first_event_at && !silent ? html`<dt>이벤트 시각</dt><dd>${ts(alert.first_event_at)} ~ ${ts(alert.last_event_at)}</dd>` : ''}
+        ${silent ? html`<dt>마지막 수신</dt><dd>${ts(alert.last_event_at)}</dd>` : ''}
+        ${entities ? html`<dt>개체</dt><dd class="entity-chips">${entityChips({ host: alert.entity_hosts, account: alert.entity_accounts, ip: alert.entity_ips })}</dd>` : ''}
+        ${!builtin && p.description ? html`<dt>규칙 설명</dt><dd>${p.description}</dd>` : ''}
+        ${p.routes?.length ? html`<dt>받는 곳 경로</dt><dd>${p.routes.join(' → ')}</dd>` : ''}
       </dl>
-      ${p.kind === 'system' ? html`<a class="btn" data-link href="#/alerts/targets">알림 상태·알림 대상 보기 →</a>`
-        : config ? (can('audit.view') ? html`<a class="btn" data-link href="#/audit?action=alerts.config.">감사로그에서 설정 변경 보기 →</a>` : '')
-        : hash ? html`<a class="btn" data-link href="${hash}">${p.kind === 'agent_silent' || p.kind === 'stream_silent' ? '수집 PC 화면 열기' : '이 알림의 이벤트 검색'} →</a>` : ''}
 
-      ${!builtin ? html`<div class="section-title">관련 알림 <span class="muted" style="font-weight:400">앞뒤 1시간 · 같은 PC·계정·IP</span></div>
-        <div data-related><div class="skeleton" style="height:60px"></div></div>` : ''}
+      ${samples.length ? html`<div class="section-title split-title"><span>근거 로그 <span class="muted">알림에 포함된 최근 ${samples.length}건</span></span>${link}</div>
+        <div class="table-wrap"><table class="table ev-table"><thead>${EVENT_HEAD}</thead>
+          <tbody data-samples>${samples.map((s, i) => eventRow(s, i))}</tbody></table></div>`
+        : p.kind === 'correlation' ? html`<div class="section-title split-title"><span>묶은 알림 <span class="muted">전술 순서와 근거 규칙</span></span>${link}</div>` : link}
+      ${p.kind === 'correlation' ? correlationBlock(p.correlation ?? {}) : ''}
 
-      ${!builtin && p.kind === 'count' ? html`<div class="section-title" style="display:flex;justify-content:space-between;align-items:center">
-        <span>조사 순서 <span class="muted" style="font-weight:400">플레이북 — 무엇부터 볼지</span></span>
+      ${!builtin ? html`<div class="section-title">관련 알림 <span class="muted">앞뒤 1시간 · 같은 PC·계정·IP</span></div>
+        <div data-related><div class="skeleton"></div></div>` : ''}
+
+      ${!builtin && p.kind === 'count' ? html`<div class="section-title split-title">
+        <span>조사 순서 <span class="muted">플레이북</span></span>
         <button class="btn sm" type="button" data-pb-open>열기</button></div><div data-pb></div>` : ''}
 
-      <div class="section-title">처리 기록</div>
-      <ol class="timeline">
-        <li><span class="tl-act fired">발생</span><span class="muted">${fmtTime(alert.fired_at)}</span></li>
-        ${alert.notes.map((n) => html`<li>
-          <span class="tl-act ${n.action}">${NOTE_ACTIONS[n.action] ?? n.action}</span>${n.action === 'resolve' && RESOLUTIONS[n.resolution]
-            ? html`<span class="muted">${RESOLUTIONS[n.resolution][0]}</span> ` : ''}<b>${n.author}</b>
-          <span class="muted">${fmtTime(n.at)}</span>
-          ${n.text ? html`<div class="tl-text">${n.text}</div>` : ''}</li>`)}
-      </ol>
+      <div class="section-title split-title"><span>처리 기록</span><span class="ledger-lock">${icon('lock')}저장한 기록은 수정·삭제할 수 없습니다.</span></div>
+      <ol class="timeline ledger" data-log>${ledger(alert)}</ol>
       <div class="note-form">
-        <textarea class="input" rows="2" maxlength="2000" data-note placeholder="조사·조치 내용을 남깁니다 (저장 후 고칠 수 없음)" aria-label="메모"></textarea>
-        <button class="btn sm" data-addnote>메모 남기기</button>
+        <textarea class="input" rows="2" maxlength="2000" data-note placeholder="조사·조치 내용" aria-label="메모"></textarea>
+        <button class="btn" data-addnote>메모 남기기</button>
       </div>
-      <div data-msg></div>
+      <div data-note-msg></div>
 
-      <div class="section-title">전송 상태</div>
-      ${!alert.deliveries.length ? html`<p class="muted" style="margin:0 0 8px;font-size:13px">보낸 곳이 없습니다 — 받는 곳이 없었거나 무음·관찰 중이었습니다.</p>` : html`
-      <div class="table-wrap"><table class="table">
-        <thead><tr><th>알림 대상</th><th>상태</th><th class="r">시도</th><th>전송 시각</th><th>마지막 오류</th></tr></thead>
-        <tbody>${alert.deliveries.map((d) => html`<tr>
-          <td class="nowrap"><b>${d.notifier}</b>${d.action === 'resolve' ? html` <span class="muted">해소 통지</span>`
-            : isEscalation(d) ? html` <span class="muted">다시 알림 (${d.action.startsWith('acktimeout:') ? `확인한 뒤 ${fmtDuration(Number(d.action.split(':')[1]))} 미해결`
-              : `${fmtDuration(Number(d.action.split(':')[1]))} ${d.action.endsWith(':acked') ? '미확인' : '미해결'}`})</span>` : ''}</td>
-          <td class="nowrap">${deliveryChips([d])}</td>
-          <td class="r num">${d.attempts}</td>
-          <td class="nowrap muted">${d.sent_at ? fmtTime(d.sent_at) : '–'}${d.batch_size > 1 ? html` <span title="같은 규칙 알림을 한 통으로 (B-41)">· ${d.batch_size}건 묶음</span>` : ''}</td>
-          <td class="ink-2" style="overflow-wrap:anywhere">${d.last_error || ''}</td>
-        </tr>`)}</tbody></table></div>`}
-      ${samples.length ? html`
-        <div class="section-title">알림에 포함된 최근 이벤트</div>
-        <div class="table-wrap"><table class="table ev-table"><thead>${EVENT_HEAD}</thead>
-          <tbody data-samples>${samples.map((s, i) => eventRow(s, i))}</tbody></table></div>` : ''}`;
+      <div class="section-title">전송 결과</div>
+      ${!alert.deliveries.length ? html`<p class="ad-note">전송 기록이 없습니다. 받는 곳이 없거나 무음·관찰 중에 발생한 알림입니다.</p>` : html`
+      <ul class="dlv-list">${alert.deliveries.map((d) => {
+        const [mark, label, next] = deliveryState(d);
+        return html`<li><b>${d.notifier}</b>
+          <span class="dlv ${d.status}">${icon(mark)}${label}${next}</span>
+          <span class="muted">${d.action === 'resolve' ? '해소 통지 · '
+            : isEscalation(d) ? `다시 알림(${d.action.startsWith('acktimeout:') ? `확인한 뒤 ${fmtDuration(Number(d.action.split(':')[1]))} 미해결`
+              : `${fmtDuration(Number(d.action.split(':')[1]))} ${d.action.endsWith(':acked') ? '미확인' : '미해결'}`}) · ` : ''}시도 <span class="mono">${d.attempts}</span>회</span>
+          ${d.sent_at ? ts(d.sent_at) : ''}
+          ${d.last_error ? html`<span class="dlv-why">${d.last_error}</span>` : ''}</li>`;
+      })}</ul>`}`;
 
     const chain = body.querySelector('[data-chain]');
     if (chain) bindAlertRows(chain, onChange);   // 묶은 알림을 열면 이 패널은 그 알림으로 바뀐다
@@ -366,12 +440,12 @@ export async function openAlert(id, { onChange } = {}) {
     if (relBox) relatedSection(relBox, alert, onChange);   // 관련 알림을 열면 이 패널은 그 알림으로 바뀐다 — 목록만 새로
     body.querySelector('[data-pb-open]')?.addEventListener('click', (e) => {
       e.target.disabled = true;
-      playbookSection(body.querySelector('[data-pb]'), alert, async () => { onChange?.(); await reload(); });
+      playbookSection(body.querySelector('[data-pb]'), alert, () => refreshLedger(alert.id));
     });
     const tbody = body.querySelector('[data-samples]');
     if (tbody) bindRows(tbody, (k) => samples[Number(k)]?.id && { id: samples[Number(k)].id });
-    body.querySelector('[data-link]')?.addEventListener('click', () => document.querySelector('.drawer-overlay')?.click());
-    const msg = body.querySelector('[data-msg]');
+    body.querySelector('[data-link]')?.addEventListener('click', closeDrawer);
+    const msg = body.querySelector('[data-act-msg]');
     const formbox = body.querySelector('[data-formbox]');
 
     async function act(action, ids, note = '', withRelated = false, resolution = null) {
@@ -387,33 +461,46 @@ export async function openAlert(id, { onChange } = {}) {
 
     body.querySelectorAll('[data-form]').forEach((b) => b.addEventListener('click', () => {
       const kind = b.dataset.form;
-      if (formbox.dataset.kind === kind) { formbox.innerHTML = ''; formbox.dataset.kind = ''; return; }
+      const again = formbox.dataset.kind === kind;
+      closeForm(formbox);
+      if (again) return;
       formbox.dataset.kind = kind;
+      b.setAttribute('aria-expanded', 'true');
       if (kind === 'silence') silenceForm(formbox, alert, () => onChange?.()); // 이미 발생한 알림은 그대로라 다시 그리지 않는다
       else handleForm(formbox, kind, related, async (note, withRelated, resolution) => act(kind, [alert.id], note, withRelated, resolution));
     }));
 
     body.querySelector('[data-addnote]').addEventListener('click', async (e) => {
-      const text = body.querySelector('[data-note]').value.trim();
-      if (!text) { body.querySelector('[data-note]').focus(); return; }
+      const box = body.querySelector('[data-note]');
+      const text = box.value.trim();
+      if (!text) { box.focus(); return; }
       e.target.disabled = true;
+      const noteMsg = body.querySelector('[data-note-msg]');
+      noteMsg.innerHTML = '';
       try {
         await api.send('POST', `/api/alerts/${alert.id}/notes`, { text });
-        onChange?.();
-        await reload();
+        box.value = '';
+        await refreshLedger(alert.id);
       } catch (err) {
-        e.target.disabled = false;
-        msg.innerHTML = errorBox(err);
+        noteMsg.innerHTML = errorBox(err);
       }
+      e.target.disabled = false;
     });
   }
 
   await reload();
 }
 
+/** 처리 상자 안의 양식을 닫고 펼침 표시를 되돌린다 */
+function closeForm(box) {
+  box.innerHTML = '';
+  box.dataset.kind = '';
+  box.parentElement?.querySelectorAll('[data-form][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+}
+
 /** 조사 플레이북 (B-66): 질문마다 알림 값으로 채운 검색의 건수·상위 값·최근 로그, 답을 처리 기록 메모로 */
 async function playbookSection(box, alert, noted) {
-  box.innerHTML = '<div class="skeleton" style="height:80px"></div>';
+  box.innerHTML = '<div class="skeleton"></div>';
   let pb;
   try {
     pb = await api.get(`/api/alerts/${alert.id}/playbook`);
@@ -422,41 +509,43 @@ async function playbookSection(box, alert, noted) {
     return;
   }
   if (!pb.available) {
-    box.innerHTML = html`<p class="muted" style="font-size:13px">이 규칙의 플레이북이 없습니다 — 규칙 번호로 <code>config/playbooks/&lt;번호&gt;.yaml</code> 을 만들면 여기에 나옵니다.</p>`;
+    box.innerHTML = html`<p class="ad-note">이 규칙의 플레이북이 없습니다. 추가하려면 <code>config/playbooks/&lt;규칙 번호&gt;.yaml</code> 파일을 만드세요.</p>`;
     return;
   }
   if (pb.error) { box.innerHTML = errorBox(new Error(pb.error)); return; }
   const link = (s) => `#/events?${qs({ since: s.since, until: s.until, query: s.query })}`;
   box.innerHTML = html`<ol class="pb-steps">${pb.steps.map((s, i) => html`<li>
-      <div><b>${s.question}</b></div>
-      ${s.why ? html`<div class="muted pb-why">${s.why}</div>` : ''}
-      ${s.missing ? html`<div class="muted pb-why">이 알림에 ${s.missing.join('·')} 값이 없어 건너뜁니다.</div>`
-        : s.error ? html`<div class="tag-bad pb-why">${s.error}</div>` : html`
-        <div class="pb-run"><code>${s.query}</code> <span class="num"><b>${fmtNum(s.count)}</b>건</span>
-          <a href="${link(s)}" data-pb-link>검색에서 보기 →</a></div>
-        ${s.top.length ? html`<div class="pb-top">${s.top.map((t) => html`<span class="type-tag">${t.value ?? '(없음)'} <b class="num">${fmtNum(t.n)}</b></span>`)}</div>` : ''}
-        ${s.events.length ? html`<ul class="pb-events">${s.events.map((e) => html`<li data-pb-ev="${e.id}" title="이 로그 상세">
-          <span class="num muted">${fmtTime(e.ts)}</span> ${e.host}${e.username ? ` · ${e.username}` : ''}${e.src_ip ? ` · ${e.src_ip}` : ''}
-          <span class="ink-2">${e.message}</span></li>`)}</ul>` : ''}`}
-      <div class="pb-answer"><input class="input" data-pb-answer="${i}" maxlength="500" placeholder="답 (예: 내부 PC 한 대, 백업 계정)">
-        <button class="btn sm" type="button" data-pb-note="${i}">메모로 남기기</button></div>
+      <b>${s.question}</b>
+      ${s.why ? html`<div class="muted">${s.why}</div>` : ''}
+      ${s.missing ? html`<div class="muted">이 알림에 ${s.missing.join('·')} 값이 없어 건너뜁니다.</div>`
+        : s.error ? html`<div class="tag-bad">${s.error}</div>` : html`
+        <div class="pb-run"><span class="pb-n"><b class="mono">${fmtNum(s.count)}</b>건</span>${queryView(s.query)}
+          <a href="${link(s)}" data-pb-link>검색에서 보기</a></div>
+        ${s.top.length ? html`<div class="pb-top">${s.top.map((t) => html`<span class="tag mono">${t.value ?? '(없음)'} <b>${fmtNum(t.n)}</b></span>`)}</div>` : ''}
+        ${s.events.length ? html`<ul class="pb-events">${s.events.map((e) => html`<li data-pb-ev="${e.id}" tabindex="0" title="로그 상세 보기">
+          <time class="ts">${fmtTime(e.ts)}</time><span class="mono">${[e.host, e.username, e.src_ip].filter(Boolean).join(' · ')}</span><span class="pb-msg">${e.message}</span></li>`)}</ul>` : ''}`}
+      <div class="pb-answer"><input class="input" data-pb-answer="${i}" maxlength="500" placeholder="조사 결과 (예: 내부 PC 1대, 백업 계정)" aria-label="조사 결과: ${s.question}">
+        <button class="btn" type="button" data-pb-note="${i}">메모로 남기기</button></div>
     </li>`)}</ol>
-    ${pb.false_positive ? html`<div class="hint-box" style="white-space:pre-line;margin-top:8px"><b>오탐 판단 기준</b>
+    ${pb.false_positive ? html`<div class="callout pb-fp"><b>오탐 판단 기준</b>
 ${pb.false_positive}</div>` : ''}`;
-  box.querySelectorAll('[data-pb-link]').forEach((a) => a.addEventListener('click', () => document.querySelector('.drawer-overlay')?.click()));
+  box.querySelectorAll('[data-pb-link]').forEach((a) => a.addEventListener('click', closeDrawer));
   box.querySelectorAll('[data-pb-ev]').forEach((li) => li.addEventListener('click', () => openEvent(Number(li.dataset.pbEv))));
   box.querySelectorAll('[data-pb-note]').forEach((b) => b.addEventListener('click', async () => {
     const i = Number(b.dataset.pbNote);
-    const answer = box.querySelector(`[data-pb-answer="${i}"]`).value.trim();
-    if (!answer) { box.querySelector(`[data-pb-answer="${i}"]`).focus(); return; }
+    const input = box.querySelector(`[data-pb-answer="${i}"]`);
+    const answer = input.value.trim();
+    if (!answer) { input.focus(); return; }
     b.disabled = true;
     try {
-      await api.send('POST', `/api/alerts/${alert.id}/notes`, { text: `[조사] ${pb.steps[i].question} — ${answer}` });
+      await api.send('POST', `/api/alerts/${alert.id}/notes`, { text: `[조사] ${pb.steps[i].question} 답: ${answer}` });
+      input.value = '';
+      toast('조사 결과를 처리 기록에 남겼습니다.', { type: 'success' });
       await noted();
     } catch (err) {
-      b.disabled = false;
       box.insertAdjacentHTML('beforeend', String(errorBox(err)));
     }
+    b.disabled = false;
   }));
 }
 
@@ -464,20 +553,20 @@ ${pb.false_positive}</div>` : ''}`;
 function handleForm(box, kind, related, submit) {
   const resolve = kind === 'resolve';
   box.innerHTML = html`<div class="inline-form">
-    ${resolve ? html`<label class="field"><span>종료 분류 <small class="muted">(필수 — 규칙별 오탐률에 쓰임)</small></span>${resolutionSelect()}</label>` : ''}
-    <label class="field"><span>${resolve ? '조치 내용' : '다시 여는 이유'} <small class="muted">(선택, 처리 기록에 남음)</small></span>
+    ${resolve ? html`<label class="field"><span>종료 분류 <small class="muted">(필수)</small></span>${resolutionSelect()}</label>` : ''}
+    <label class="field"><span>${resolve ? '조치 내용' : '다시 여는 사유'} <small class="muted">(선택, 처리 기록에 남음)</small></span>
       <textarea class="input" rows="2" maxlength="2000" data-text placeholder="${resolve ? '예: 계정 잠금 해제, 사용자 비밀번호 초기화' : '예: 같은 증상 재발'}"></textarea></label>
     ${resolve && related ? html`<label class="check-row"><input type="checkbox" data-related checked>
-      같은 규칙·대상의 해결 안 된 다른 알림 ${fmtNum(related)}건도 함께 해결</label>` : ''}
+      같은 규칙·대상의 미해결 알림 ${fmtNum(related)}건도 함께 해결</label>` : ''}
     <div class="toolbar"><button class="btn ${resolve ? 'primary' : ''}" data-ok>${resolve ? '해결로 표시' : '다시 열기'}</button>
       <button class="btn ghost" data-cancel>취소</button></div>
     <div data-err></div></div>`;
   (box.querySelector('[data-resolution]') || box.querySelector('[data-text]')).focus();
-  box.querySelector('[data-cancel]').addEventListener('click', () => { box.innerHTML = ''; box.dataset.kind = ''; });
+  box.querySelector('[data-cancel]').addEventListener('click', () => { closeForm(box); });
   box.querySelector('[data-ok]').addEventListener('click', async (e) => {
     const resolution = box.querySelector('[data-resolution]')?.value || null;
     if (resolve && !resolution) {
-      box.querySelector('[data-err]').innerHTML = errorBox(new Error('종료 분류를 고르세요 (정탐·오탐·판단 불가)'));
+      box.querySelector('[data-err]').innerHTML = errorBox(new Error('종료 분류를 선택하세요.'));
       box.querySelector('[data-resolution]').focus();
       return;
     }
@@ -497,12 +586,12 @@ function silenceForm(box, alert, done) {
   // 처음 보는 값(B-47)은 대상 이름이 값 조합 — 그 PC 의 점검이면 PC 로 거는 것을 먼저(PC 범위 사용자는 PC 로만 걸 수 있다)
   const pc = alert.terms_host || '';
   box.innerHTML = html`<div class="inline-form">
-    <p class="muted" style="margin:0;font-size:12.5px">무음 동안에도 알림은 이력에 남고, 보내기만 하지 않습니다. 끝난 뒤에도 새 로그가 들어오면 바로 다시 알립니다.</p>
-    <div class="field"><span>범위</span><div class="seg" data-scope>
-      ${pc ? html`<button type="button" data-v="pc" class="on">이 규칙 · PC ${pc}</button>` : ''}
-      ${hasKey ? html`<button type="button" data-v="one" class="${pc ? '' : 'on'}">이 규칙 · ${alert.group_key}</button>` : ''}
+    <p class="ad-note">무음 중 발생한 알림은 이력에만 남고 보내지 않습니다. 무음이 끝난 뒤 새 로그가 들어오면 다시 알립니다.</p>
+    <div class="field"><span>범위</span><div class="seg" role="group" aria-label="범위" data-scope>
+      ${pc ? html`<button type="button" data-v="pc" class="on">이 규칙 · PC <span class="mono">${pc}</span></button>` : ''}
+      ${hasKey ? html`<button type="button" data-v="one" class="${pc ? '' : 'on'}">이 규칙 · <span class="mono">${alert.group_key}</span></button>` : ''}
       <button type="button" data-v="rule" class="${hasKey || pc ? '' : 'on'}">이 규칙 전체</button></div></div>
-    <div class="field"><span>기간 (지금부터)</span><div class="seg" data-dur>${SILENCE_DURATIONS.map(([sec, label], i) => html`
+    <div class="field"><span>기간 (지금부터)</span><div class="seg" role="group" aria-label="기간" data-dur>${SILENCE_DURATIONS.map(([sec, label], i) => html`
       <button type="button" data-v="${sec}" class="${i === 0 ? 'on' : ''}">${label}</button>`)}</div></div>
     <label class="field"><span>사유 <em>*</em></span><input class="input" data-reason maxlength="500" placeholder="예: 정기 패치 작업 (변경 요청 CR-1234)"></label>
     <div class="toolbar"><button class="btn primary" data-ok>무음 걸기</button><button class="btn ghost" data-cancel>취소</button></div>
@@ -511,7 +600,7 @@ function silenceForm(box, alert, done) {
     seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
   })));
   box.querySelector('[data-reason]').focus();
-  box.querySelector('[data-cancel]').addEventListener('click', () => { box.innerHTML = ''; box.dataset.kind = ''; });
+  box.querySelector('[data-cancel]').addEventListener('click', () => { closeForm(box); });
   box.querySelector('[data-ok]').addEventListener('click', async (e) => {
     const reason = box.querySelector('[data-reason]').value.trim();
     if (!reason) { box.querySelector('[data-reason]').focus(); return; }
@@ -523,8 +612,8 @@ function silenceForm(box, alert, done) {
         ...(scope === 'pc' ? { target: 'pc' } : {}),
         duration_sec: Number(box.querySelector('[data-dur] .on').dataset.v),
       });
-      box.innerHTML = html`<div class="hint-box">✓ 무음을 걸었습니다. 알림 화면의 '무음' 탭에서 보거나 해제합니다.</div>`;
-      box.dataset.kind = '';
+      closeForm(box);
+      box.innerHTML = html`<div class="callout good">${icon('check')} 무음을 걸었습니다. 알림 화면의 '무음' 탭에서 해제할 수 있습니다.</div>`;
       done();
     } catch (err) {
       e.target.disabled = false;

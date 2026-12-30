@@ -71,29 +71,29 @@ def assess(engine: dict[str, Any], dispatcher: dict[str, Any], queue: list[dict[
     interval = max(interval, engine.get("sleep_interval_sec") or 0)
     if engine.get("last_error"):   # 주기 전체가 실패한다 (설정 파일을 못 읽음·DB 연결 거부 등) — 규칙이 하나도 평가되지 않는다
         error = str(engine["last_error"])[:200]
-        add("bad", "evaluator_error", f"알림 평가가 실패하고 있습니다: {error}", error=error)
+        add("bad", "evaluator_error", f"알림 규칙 평가 실패: {error}", error=error)
     elif not engine.get("standby"):
         progress = engine.get("progress_at")
         if not engine.get("running") or progress is None or now - progress > engine_stall(interval, timeout):
             current = engine.get("current_rule")
             add("bad", "evaluator_down",
                 f"알림 규칙 평가가 {_ago(now, progress)}째 멈춰 있습니다"
-                + (f" (규칙 '{current}' 평가 중)" if current else "") + " — 계속되면 서버 로그를 확인하세요")
+                + (f" (규칙 '{current}' 평가 중)" if current else "") + ". 계속되면 서버 로그를 확인하세요")
         elif (engine.get("cycle_sec") or 0) > interval:
-            add("warn", "evaluator_slow", f"규칙을 한 바퀴 평가하는 데 {engine['cycle_sec']:.0f}초 — 평가 주기({interval}초)보다 깁니다")
+            add("warn", "evaluator_slow", f"전체 규칙 평가 시간({engine['cycle_sec']:.0f}초)이 평가 주기({interval}초)를 초과했습니다")
 
     if not dispatcher.get("enabled", True):
-        add("bad", "dispatcher_off", "알림 전송이 꺼져 있습니다 (WLM_ALERT_DISPATCHER) — 알림이 기록만 되고 나가지 않습니다")
+        add("bad", "dispatcher_off", "알림 전송이 꺼져 있어 알림을 기록만 합니다 (WLM_ALERT_DISPATCHER)")
     elif not dispatcher.get("standby"):
         progress = dispatcher.get("progress_at")
         if not dispatcher.get("running") or progress is None or now - progress > DISPATCH_STALL:
             due = sum(q["due"] for q in queue)
-            add("bad", "dispatcher_down", f"알림 전송이 멈춰 있습니다 — 보낼 알림 {due:,}건이 쌓여 있습니다", due)
+            add("bad", "dispatcher_down", f"알림 전송이 멈춰 있습니다. 전송 대기 {due:,}건", due)
 
     oldest = min((q["oldest_due_at"] for q in queue if q.get("oldest_due_at")), default=None)
     if oldest is not None and now - oldest > BACKLOG_WARN:
         due = sum(q["due"] for q in queue)
-        add("warn", "backlog", f"보낼 알림 {due:,}건이 밀려 있습니다 (가장 오래 기다린 알림 {_ago(now, oldest)})", due)
+        add("warn", "backlog", f"알림 {due:,}건의 전송이 지연되고 있습니다 (최장 대기 {_ago(now, oldest)})", due)
 
     failing = {name: t for name, t in (dispatcher.get("targets") or {}).items() if t.get("failing_since")}
     waiting = {q["notifier"]: q["queued"] for q in queue}
@@ -101,10 +101,10 @@ def assess(engine: dict[str, Any], dispatcher: dict[str, Any], queue: list[dict[
         error = (t.get("last_error") or "")[:120]
         add("warn", "target_failing",
             f"'{name}'(으)로 {_ago(now, t['failing_since'])}째 보내지 못하고 있습니다: {error}"
-            f" — 대기 {waiting.get(name, 0):,}건. 고친 뒤 '테스트 발송'을 누르면 바로 다시 보냅니다", error=error)
+            f" (대기 {waiting.get(name, 0):,}건). 문제를 해결한 뒤 '테스트 발송'을 실행하면 다시 전송합니다", error=error)
     used_down = [n for n in used_targets if n in failing and now - failing[n]["failing_since"] >= TARGET_DOWN]
     if used_targets and len(used_down) == len(used_targets):
-        add("bad", "targets_all_down", "규칙이 쓰는 모든 알림 대상으로 15분 넘게 보내지 못하고 있습니다 — 알림이 아무에게도 가지 않습니다")
+        add("bad", "targets_all_down", "모든 알림 대상으로 15분 넘게 알림을 보내지 못하고 있습니다")
     # 마지막 시험 전송이 실패한 곳 (B-34) — 다시 시작해 '보내지 못하는 중'이 메모리에서 사라져도 감사로그로 남는다
     # 그 뒤 실제 알림이 그 곳으로 나갔으면(전송기 기억) 고쳐진 것이다 — 다음 주 시험까지 경고를 남기지 않는다
     known = dispatcher.get("targets") or {}
@@ -113,26 +113,26 @@ def assess(engine: dict[str, Any], dispatcher: dict[str, Any], queue: list[dict[
         if not t["ok"] and name not in failing and not (ok_after and ok_after > t["at"]):
             error = (t.get("error") or "")[:120]
             add("warn", "test_failed", f"'{name}'(으)로 {'정기 ' if t.get('scheduled') else ''}시험 전송이 실패했습니다"
-                                       f" ({_ago(now, t['at'])} 전): {error} — 고친 뒤 '테스트 발송'을 누르세요", error=error)
+                                       f" ({_ago(now, t['at'])} 전): {error}. 문제를 해결한 뒤 '테스트 발송'으로 확인하세요", error=error)
     for name, hb in sorted((heartbeats or {}).items()):
         if hb.get("failing_since") and now - hb["failing_since"] >= HEARTBEAT_DOWN:
             error = (hb.get("error") or "")[:120]
             add("warn", "heartbeat_failing", f"Oracle '{name}' 에 생존 신호를 {_ago(now, hb['failing_since'])}째 쓰지 못하고"
-                                             f" 있습니다: {error} — 병원 DB 감시가 이 서버를 멈춘 것으로 봅니다", error=error)
+                                             f" 있습니다: {error}. DB 감시에서 이 서버가 중지된 것으로 판단할 수 있습니다", error=error)
     if fallback is not None and not fallback:
-        add("warn", "no_fallback", "알림 기능 문제(엔진 멈춤·전송 실패)를 받을 곳이 없습니다 — 환경설정 > 점검 보고서의 받는 곳을 정하거나"
-                                   " alerts.yaml 의 settings.fallback_notify 를 쓰세요")
+        add("warn", "no_fallback", "알림 기능 문제(평가 중단·전송 실패)의 받는 곳이 없습니다. 환경설정 > 점검 보고서에서 받는 곳을 선택하거나"
+                                   " alerts.yaml 의 settings.fallback_notify 를 설정하세요")
     if gave_up_24h:
-        add("warn", "gave_up", f"최근 24시간 동안 보내지 못하고 재시도를 멈춘 알림 {gave_up_24h:,}건", gave_up_24h)
+        add("warn", "gave_up", f"최근 24시간 동안 최종 전송 실패한 알림 {gave_up_24h:,}건", gave_up_24h)
 
     states: dict[str, list[str]] = {}
     for r in rules:
         r["state"] = rule_state(r["enabled"], r.get("run"), timeout, interval, now)
         states.setdefault(r["state"], []).append(r["name"])
     if broken := states.get("error", []) + states.get("timeout", []):
-        add("warn", "rule_error", f"동작하지 않는 규칙 {len(broken)}개: {_names(broken)} — 조건을 좁히고 미리보기로 확인하세요", len(broken))
+        add("warn", "rule_error", f"동작하지 않는 규칙 {len(broken)}개: {_names(broken)}. 조건을 좁히고 미리보기로 확인하세요", len(broken))
     if cut := states.get("truncated"):
-        add("warn", "rule_truncated", f"기준을 넘은 묶음이 너무 많아 일부만 알린 규칙 {len(cut)}개: {_names(cut)}"
+        add("warn", "rule_truncated", f"기준을 넘은 대상이 많아 일부만 알린 규칙 {len(cut)}개: {_names(cut)}"
                                       " (나머지는 다음 평가에서 알립니다)", len(cut))
     if slow := states.get("slow"):
         add("warn", "rule_slow", f"평가가 느린 규칙 {len(slow)}개: {_names(slow)}", len(slow))
@@ -189,7 +189,7 @@ async def current(now: datetime | None = None, *, fresh: bool = False) -> dict[s
             tests = await repository.latest_target_tests(sorted(used | set(fallback)), now - TEST_LOOKBACK)
         except Exception as exc:  # noqa: BLE001 - DB 에 물을 수 없으면 그것이 문제
             result = {"status": "down", "checked_at": now, "queue": [], "rules": {},
-                      "problems": [{"level": "bad", "code": "db", "text": f"DB 에 물을 수 없습니다: {type(exc).__name__}", "n": 1}]}
+                      "problems": [{"level": "bad", "code": "db", "text": f"DB 를 조회할 수 없습니다: {type(exc).__name__}", "n": 1}]}
         else:
             result = assess(engine.health_snapshot(), dispatcher.status(), queue, gave_up, rules, used, now, fallback,
                             tests, watchdog.heartbeats)

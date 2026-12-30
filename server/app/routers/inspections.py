@@ -62,7 +62,7 @@ def _aware(at: datetime) -> datetime:
 async def start_inspection(body: StartBody, request: Request, user: User = Depends(report_reader)):
     now = datetime.now(UTC)
     if (body.period_start is None) != (body.period_end is None):
-        raise HTTPException(422, "기간은 시작과 끝을 함께 주세요 (둘 다 비우면 지난달)")
+        raise HTTPException(422, "기간의 시작과 끝을 함께 입력하세요 (모두 비우면 지난달)")
     start, end = (_aware(body.period_start), _aware(body.period_end)) if body.period_start else inspection.last_month(now)
     try:
         inspection_id = await inspection.start(body.title.strip(), start, end, user.username, now)
@@ -114,5 +114,5 @@ async def inspection_csv(inspection_id: int, request: Request, reason: str | Non
     for label, e in (("(서명)", r["signed"]), ("(승인)", r["approved"])):
         if e:
             rows.append([label, "", "", "", e["note"], e["author"], local(e["at"])])
-    return csv_response(["점검 항목", "근거 조항", "점검 근거 (기간의 숫자)", "결과", "조치·의견", "적은 사람", "시각"], rows,
+    return csv_response(["점검 항목", "근거 조항", "점검 근거", "결과", "조치·의견", "작성자", "시각"], rows,
                         f"access-log-inspection-{inspection_id}.csv")

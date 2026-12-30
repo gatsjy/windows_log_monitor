@@ -4,7 +4,14 @@ import { barList } from '../charts.js';
 import { fieldDoc } from '../catalog.js';
 import { aliasPath } from '../querylang.js';
 import { sourceLabel } from '../levels.js';
-import { errorBox, fmtCompact, fmtNum, fmtRelative, fmtTime, html, navigate, replaceParams } from '../util.js';
+import { setPage } from '../pagebar.js';
+import { errorBox, fmtCompact, fmtNum, fmtRelative, html, navigate, replaceParams, ts } from '../util.js';
+
+// 긴 경로는 앞부분을 흐리게, 접히면 마지막 점 뒤에서 (winevtlog.EventData. | LogonType)
+function pathLabel(path) {
+  const at = path.lastIndexOf('.') + 1;
+  return at ? html`<span class="muted">${path.slice(0, at)}</span><wbr>${path.slice(at)}` : path;
+}
 
 export async function mount(root, params) {
   let all = [];
@@ -13,21 +20,16 @@ export async function mount(root, params) {
   let selected = params.path ? `${params.source}|${params.path}` : null;
   let since = '24h';
 
-  root.innerHTML = html`
-    <div class="page-head">
-      <div><h1 class="page-title">필드 탐색</h1>
-        <p class="page-sub">에이전트가 보내는 원본 데이터에 어떤 필드가 있는지 보여줍니다. 필드를 누르면 실제 값의 분포를 봅니다.</p></div>
-    </div>
+  root.innerHTML = html`<h1 class="page-title">필드 탐색</h1>
     <div class="split">
       <section class="card">
         <div class="card-head">
-          <div class="seg" data-sources></div>
-          <input class="input" data-search placeholder="필드 이름 찾기" style="width:180px">
+          <div class="seg" role="group" data-sources aria-label="소스"></div>
+          <input class="input field-search" type="search" data-search placeholder="필드 이름 검색" aria-label="필드 이름 검색" spellcheck="false">
         </div>
         <div class="card-body flush" data-list><div class="skeleton"></div></div>
       </section>
-      <section class="card sticky-card"><div class="card-body" data-detail>
-        <div class="empty">목록에서 필드를 고르면 실제 값의 분포가 여기에 보입니다.</div></div></section>
+      <section class="card sticky-card" data-detail><div class="empty">필드를 선택하면 상위 값을 표시합니다.</div></section>
     </div>`;
 
   const listEl = root.querySelector('[data-list]');
@@ -36,79 +38,90 @@ export async function mount(root, params) {
   function renderSources() {
     const sources = [...new Set(all.map((f) => f.source))];
     const seg = root.querySelector('[data-sources]');
-    seg.innerHTML = html`<button data-v="" class="${source ? '' : 'on'}">전체</button>${sources.map((s) =>
-      html`<button data-v="${s}" class="${s === source ? 'on' : ''}">${sourceLabel(s)}</button>`)}`;
+    seg.innerHTML = html`${['', ...sources].map((s) => html`<button type="button" data-v="${s}" class="${s === source ? 'on' : ''}" aria-pressed="${s === source}">${s ? sourceLabel(s) : '전체'}</button>`)}`;
     seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       source = b.dataset.v;
-      renderSources();
+      seg.querySelectorAll('button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
       renderList();
     }));
   }
 
   function renderList() {
     const rows = all.filter((f) => (!source || f.source === source) && (!search || f.path.toLowerCase().includes(search)));
+    if (root.isConnected) setPage({ count: rows.length === all.length ? `${fmtNum(all.length)}개` : `${fmtNum(rows.length)}/${fmtNum(all.length)}개` });
     if (!rows.length) {
-      listEl.innerHTML = '<div class="empty">필드가 없습니다. 아직 수집된 로그가 없을 수 있습니다.</div>';
+      listEl.innerHTML = '<div class="empty">표시할 필드가 없습니다.</div>';
       return;
     }
-    listEl.innerHTML = html`<div class="table-wrap"><table class="table">
-      <thead><tr><th>필드</th><th>타입</th><th class="r">수신</th><th>마지막</th><th>예시 값</th></tr></thead>
+    listEl.innerHTML = html`<div class="table-wrap"><table class="table packed">
+      <thead><tr><th>필드</th>${source ? '' : html`<th>소스</th>`}<th>타입</th><th class="r">누적 수신</th><th>마지막 수신</th><th>예시 값</th></tr></thead>
       <tbody>${rows.map((f) => {
         const key = `${f.source}|${f.path}`;
         return html`<tr class="clickable field-row ${key === selected ? 'sel' : ''}" data-key="${key}">
-          <td class="nowrap"><span class="mono">${f.path}</span>${source ? '' : html` <span class="muted" style="font-size:11.5px">${sourceLabel(f.source)}</span>`}</td>
-          <td><span class="type-tag">${f.json_type}</span></td>
+          <td class="field-name pk-name"><button type="button" class="cell-link mono">${pathLabel(f.path)}</button></td>
+          ${source ? '' : html`<td class="nowrap muted pk-bare">${sourceLabel(f.source)}</td>`}
+          <td class="pk-bare"><span class="type-tag">${f.json_type}</span></td>
           <td class="r num nowrap">${fmtCompact(f.seen)}</td>
           <td class="nowrap muted">${fmtRelative(f.last_seen)}</td>
-          <td class="msg mono" title="${f.sample ?? ''}">${f.sample ?? ''}</td>
+          <td class="msg mono pk-bare pk-line" title="${f.sample ?? ''}">${f.sample ?? ''}</td>
         </tr>`;
       })}</tbody></table></div>`;
     listEl.querySelectorAll('[data-key]').forEach((tr) => tr.addEventListener('click', () => {
       selected = tr.dataset.key;
       listEl.querySelectorAll('.field-row').forEach((r) => r.classList.toggle('sel', r === tr));
       renderDetail();
+      // 한 줄로 쌓인 화면에서는 상세가 목록 위에 있다 — 아래쪽 줄을 누르면 바뀐 것이 보이지 않는다
+      if (matchMedia('(max-width: 1199px)').matches) detailEl.scrollIntoView({ block: 'start' });
     }));
   }
 
-  async function renderDetail() {
+  function renderDetail() {
     const field = all.find((f) => `${f.source}|${f.path}` === selected);
     if (!field) return;
     replaceParams('fields', { source: field.source, path: field.path });
     const doc = fieldDoc(field.source, field.path);
     detailEl.innerHTML = html`
-      <div class="toolbar" style="justify-content:space-between;margin-bottom:10px">
-        <div><div class="mono" style="font-size:15px;font-weight:600">${field.path}</div>
-          <div class="muted" style="font-size:12.5px">${sourceLabel(field.source)} · <span class="type-tag">${field.json_type}</span></div></div>
-        <div class="seg" data-since>${[['1h', '1시간'], ['24h', '24시간'], ['7d', '7일']].map(([v, l]) =>
-          html`<button data-v="${v}" class="${v === since ? 'on' : ''}">${l}</button>`)}</div>
-      </div>
-      ${doc ? html`<div class="hint-box" style="margin-bottom:12px">${doc}</div>` : ''}
-      <dl class="kv">
-        <dt>누적 수신</dt><dd class="num">${fmtNum(field.seen)}회</dd>
-        <dt>처음 본 시각</dt><dd>${fmtTime(field.first_seen)}</dd>
-        <dt>마지막</dt><dd>${fmtTime(field.last_seen)} (${fmtRelative(field.last_seen)})</dd>
-      </dl>
-      <div class="section-title">자주 나오는 값 — 누르면 그 값으로 검색</div>
-      <div data-values><div class="skeleton"></div></div>`;
+      <div class="card-head"><h2 class="card-title mono" title="${field.path}"><span>${field.path}</span></h2><span class="type-tag">${field.json_type}</span></div>
+      <div class="card-body">
+        ${doc ? html`<p class="field-doc">${doc}</p>` : ''}
+        <dl class="kv">
+          <dt>소스</dt><dd>${sourceLabel(field.source)}</dd>
+          <dt>누적 수신</dt><dd class="num">${fmtNum(field.seen)}회</dd>
+          <dt>첫 수신</dt><dd>${ts(field.first_seen)}</dd>
+          <dt>마지막 수신</dt><dd>${ts(field.last_seen)}<span class="muted">${fmtRelative(field.last_seen)}</span></dd>
+        </dl>
+        <div class="section-title split-title"><span>상위 값</span>
+          <div class="seg" role="group" data-since aria-label="집계 기간">${[['1h', '1시간'], ['24h', '24시간'], ['7d', '7일']].map(([v, l]) =>
+            html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div></div>
+        <div data-values><div class="skeleton"></div></div>
+      </div>`;
     detailEl.querySelectorAll('[data-since] button').forEach((b) => b.addEventListener('click', () => {
       since = b.dataset.v;
-      renderDetail();
+      detailEl.querySelectorAll('[data-since] button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+      loadValues(field);
     }));
+    loadValues(field);
+  }
+
+  // 기간만 바꾸면 값만 다시 — 상세를 통째로 그리면 누른 기간 단추의 초점이 사라진다
+  async function loadValues(field) {
     const valuesEl = detailEl.querySelector('[data-values]');
+    const asked = since;
     if (field.json_type === 'object') {
       valuesEl.innerHTML = '<div class="empty">객체 필드는 하위 필드를 선택하세요.</div>';
       return;
     }
     try {
-      const data = await api.get('/api/stats/top', { field: `f.${aliasPath(field.path)}`, source: field.source, since, limit: 15 });
+      const data = await api.get('/api/stats/top', { field: `f.${aliasPath(field.path)}`, source: field.source, since: asked, limit: 15 });
+      if (asked !== since) return;   // 그 사이 다른 기간을 눌렀으면 그 답을 기다린다
       barList(valuesEl, data.items.map((it) => ({
-        label: it.value == null ? '(없음)' : it.value.length > 80 ? `${it.value.slice(0, 80)}…` : it.value,
+        label: it.value == null ? '(없음)' : html`<span class="mono">${it.value.length > 80 ? `${it.value.slice(0, 80)}…` : it.value}</span>`,
         title: it.value ?? '', value: it.n, raw: it.value,
       })), (row) => {
         if (row.raw != null) navigate('events', { since, source: field.source, [`f.${aliasPath(field.path)}`]: row.raw });
       });
     } catch (err) {
-      valuesEl.innerHTML = errorBox(err);
+      if (asked === since) valuesEl.innerHTML = errorBox(err);
     }
   }
 

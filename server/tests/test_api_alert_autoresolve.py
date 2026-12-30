@@ -170,7 +170,7 @@ def test_quiet_target_is_resolved_and_receivers_hear_it(client):
     _quiet(client, "WEB-01", now)
     assert _alert(alert_id) == ("resolved", True, "system")
     [(author, action, text)] = sql("SELECT author, action, text FROM alert_notes WHERE alert_id = %s", (alert_id,))
-    assert (author, action) == ("system", "auto_resolve") and "기준 1건 아래로 내려가 자동으로 해결" in text
+    assert (author, action) == ("system", "auto_resolve") and "기준 1건 미만으로 자동 해결" in text
     assert _deliveries(alert_id) == [("resolve", "pending", None), ("trigger", "sent", None), ("trigger", "sent", None)]
     assert sql("SELECT notifier FROM alert_deliveries WHERE alert_id = %s AND action = 'resolve'", (alert_id,)) == [("당직",)]
     _drain(client)
@@ -230,7 +230,7 @@ def test_alert_that_failed_in_flight_gets_no_resolve(client):
     sql("UPDATE alert_deliveries SET claimed_at = NULL, status = 'failed', attempts = 1, next_attempt_at = now()"
         " WHERE alert_id = %s AND action = 'trigger'", (alert_id,))   # 보내기 실패
     _drain(client)
-    assert _deliveries(alert_id) == [("resolve", "skipped", "이 곳으로 알림이 전해지지 않아 해소 통지도 보내지 않습니다"),
+    assert _deliveries(alert_id) == [("resolve", "skipped", "알림이 전송되지 않은 받는 곳이라 해소 통지를 보내지 않습니다"),
                                      ("trigger", "skipped", "보내기 전에 조건이 풀려 자동으로 해결됨")]
     assert _bodies("WEB-08") == []
 
@@ -244,7 +244,7 @@ def test_late_resolve_does_not_close_the_newer_alert(client):
     _ingest(client, _event("WEB-09"))
     [second] = _evaluate(client, "오류 다발")   # 해결 뒤 재발
     _drain(client)
-    assert ("resolve", "skipped", "같은 대상에 새 알림이 있어 지난 알림의 해소 통지를 보내지 않습니다 (새 알림을 닫지 않게)") \
+    assert ("resolve", "skipped", "같은 대상에 새 알림이 있어 이전 알림의 해소 통지를 보내지 않습니다") \
         in _deliveries(first)
     assert [b["event_action"] for b in _bodies("WEB-09")] == ["trigger", "trigger"] and _alert(second)[0] == "open"
 
@@ -300,7 +300,7 @@ def test_silent_pc_that_comes_back_is_resolved(client):
     assert _evaluate(client, "서버 끊김", back) == []
     assert _alert(alert_id) == ("resolved", True, "system")
     _drain(client)
-    assert "로그/하트비트가 다시 들어옵니다" in _bodies("SRV-01")[-1]["text"]
+    assert "로그/하트비트 수신이 재개되어" in _bodies("SRV-01")[-1]["text"]
     # 돌아온 뒤 다시 끊기면 새 알림
     assert len(_evaluate(client, "서버 끊김", back + timedelta(minutes=11))) == 1
 

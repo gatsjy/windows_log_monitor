@@ -54,9 +54,3 @@ export function matchesQuery(query, ev) {
 }
 
 /** 요소에 잠깐 강조 애니메이션 (클래스를 뗐다 붙여서 재시작) */
-export function bump(el, cls = 'bump') {
-  if (!el) return;
-  el.classList.remove(cls);
-  void el.offsetWidth;
-  el.classList.add(cls);
-}

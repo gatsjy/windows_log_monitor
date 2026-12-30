@@ -1,6 +1,6 @@
 # 폐쇄망 배포 가이드
 
-> 최종 갱신: 2026-12-28 · 버전 0.9.2
+> 최종 갱신: 2026-12-29 · 버전 0.9.4
 > 인터넷이 되지 않는 사내망 서버에 Log Monitor 를 설치·업그레이드하는 절차입니다.
 > 스크립트: `deploy/airgap/make-bundle.sh`(묶음 만들기), `deploy/airgap/preflight.sh`(사전 점검), `deploy/airgap/install.sh`(설치·업그레이드, Docker 가 없으면 `--install-docker`). 리허설 기록은 §13.
 
@@ -26,7 +26,7 @@
 | ⑥ | 폐쇄망 | 설치 확인 | 점검 기록 (§9) |
 
 **인터넷이 필요 없는 이유:**
-- 화면(UI)은 빌드·CDN·외부 글꼴 없이 서버가 그대로 제공합니다.
+- 화면(UI)은 빌드·CDN·외부 글꼴 없이 서버가 그대로 제공합니다. 글꼴은 `web/assets/fonts/` 의 파일, 아이콘은 코드에 든 SVG 이고, 글꼴 파일이 없어도 윈도 기본 글꼴로 보입니다.
 - 파이썬 패키지는 이미지 안에 들어 있고, 실행 중에 아무것도 내려받지 않습니다.
 - Oracle 연동은 thin 모드라 Oracle Client 설치가 필요 없습니다.
 - `install.sh` 는 이미지를 묶음에서 불러오고, 기동할 때 내려받기를 막습니다(`--pull never`).
@@ -40,12 +40,12 @@
 | 반입 파일 | (선택) Docker RPM/DEB | 묶음의 Docker 대신 OS 패키지로 설치할 때만 (§4 방법 B·C) |
 | 서버 OS | `tar`(묶음 풀기), `iptables` 명령 (RHEL 계열 `iptables-nft`, Ubuntu `iptables`) | `iptables` 는 묶음의 Docker 가 필요로 함. 최소 설치 OS(Rocky 9 등)에는 없을 수 있음 — 설치 DVD(로컬 저장소)에서. `iptables` 는 `preflight.sh` 가 확인하고, `tar` 는 풀기 전에 `rpm -q tar` (§7.7) |
 | 반입 파일 | (선택) Fluent Bit Linux 패키지 | §5. Windows 용은 묶음에 자동 포함 |
-| 사내 정보 | 서버 IP·DNS 이름, 사용자가 접속할 주소(`--public-url`, https 권장) | 알림 메일 링크·TLS 인증서 이름(§7.5). DNS 에 등록하지 않은 이름이어도 됨 |
+| 사내 정보 | (선택) 사용자가 접속할 주소(`--public-url`) | 없으면 서버의 IP 로 적습니다(`http://<서버 IP>:8080`). 다른 이름으로 접속하거나 서버가 직접 HTTPS 를 하게 설치할 때(§7.5). **앞에 HTTPS 프록시를 둘 거면 여기에 `https://` 주소를 주지 않습니다** — 설치 뒤 `.env` 에서(§7.5 '앞에 리버스 프록시') |
 | 사내 정보 | (선택) 사내 PKI 서버 인증서·개인키·루트 CA | 없으면 install.sh 가 자체 CA 로 만듦 (§7.5) |
 | 사내 정보 | 메일 릴레이(SMTP) 주소·포트·인증 방식 | 환경설정 화면에서 입력 |
 | 사내 정보 | 사내 NTP 서버 | 모든 PC·서버 시각 일치 (ISMS 2.9.6) |
 | 사내 정보 | (선택) Oracle 접속 정보: TNS 별칭 또는 SID/서비스 이름 | 환경설정 화면에서 입력 |
-| 승인 | 방화벽 정책: 모든 PC → 서버 **6977/tcp**(로그 수집 TLS. 평문으로 운영 중이면 6976 도 전환 기간 동안), 사용자 PC → 서버 8080/tcp(화면 https), 장비 → 서버 514/udp·tcp, 1514/tcp | §2 |
+| 승인 | 방화벽 정책: 모든 PC → 서버 **6976/tcp**(로그 수집. TLS 로 운영하면 6977), 사용자 PC → 서버 8080/tcp(화면), 장비 → 서버 514/udp·tcp, 1514/tcp | §2 |
 | 승인 | 반입 승인 (정보보호 담당자) | §6 |
 
 ## 2. 서버 요구사항
@@ -63,7 +63,7 @@
 | 포트 | 방향 | 용도 | 필수 |
 |---|---|---|---|
 | **6977/tcp** (`WLM_INGEST_TLS_PORT`) | 모든 PC·서버(에이전트) → 서버 | 로그 수집 전용 **TLS** (`WLM_TLS=on`). `/api/ingest` 와 `/healthz` 만 열림 | TLS 운영 시 필수 |
-| 6976/tcp (`--ingest-port`) | 모든 PC·서버(에이전트) → 서버 | 로그 수집 전용 평문. TLS 로 옮기는 동안만 — 다 옮기면 `WLM_INGEST_PLAIN=off` 로 닫음 (§7.5) | 평문 운영·전환 기간 |
+| 6976/tcp (`--ingest-port`) | 모든 PC·서버(에이전트) → 서버 | 로그 수집 전용 평문 (기본). TLS 로 다 옮기면 `WLM_INGEST_PLAIN=off` 로 닫음 (§7.5) | 기본 설치·전환 기간 |
 | 8080/tcp (`--port`) | 사용자·관리자 PC → 서버 | 웹 화면 + API (`WLM_TLS=on` 이면 https 만). 관리 대역에서만 열 것을 권장 | 필수 |
 | 514/udp, 514/tcp | 네트워크 장비·Linux → 서버 | syslog RFC3164 (`--syslog` 일 때) | 선택 |
 | 1514/tcp | 장비 → 서버 | syslog RFC5424 (`--syslog` 일 때) | 선택 |
@@ -93,7 +93,7 @@
 - 결과물 (`dist/`):
 
 ```
-log-monitor-0.9.2-amd64.tar.gz          반입 파일
+log-monitor-0.9.4-amd64.tar.gz          반입 파일
   └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:5.2.2 — syslog 수신기)
           images/IMAGES.txt            이미지 ID·판 번호(PostgreSQL·Fluent Bit·Python)·받은 원본의 다이제스트
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
@@ -118,8 +118,8 @@ Compose 는 **2.24 이상**이어야 합니다(`docker-compose.yml` 의 `env_fil
 `make-bundle.sh` 가 넣은 정적 바이너리(Docker Engine 29.9.3 — `dockerd`·`containerd`·`runc` 포함, Compose 5.7.2)를 `install.sh` 가 설치합니다. 인터넷 PC 에서 할 일은 없습니다.
 
 ```bash
-sudo ./deploy/airgap/preflight.sh --public-url https://logmon.corp.local:8080 --docker-data-root /appl/docker   # 먼저 점검만 (§7.1)
-sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker --public-url https://logmon.corp.local:8080
+sudo ./deploy/airgap/preflight.sh --docker-data-root /appl/docker   # 먼저 점검만 (§7.1)
+sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker
 ```
 
 - **하는 일:** 설치 파일 해시 확인(저장소에 고정한 값 — 할 일 없음) → 실행 파일을 `/usr/bin`, Compose 를 `/usr/local/lib/docker/cli-plugins/docker-compose` 에 → systemd 서비스 `docker` 를 등록·시작(`/etc/systemd/system/docker.service`, 재부팅해도 자동 시작) → 이어서 Log Monitor 설치.
@@ -220,7 +220,7 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 
 | 반입 일시 | 반입자 | 승인자 | 파일명 | 버전 | 용도 |
 |---|---|---|---|---|---|
-| 2026-12-__ | | | log-monitor-0.9.2-amd64.tar.gz | 0.9.2 | 신규 설치 / 업그레이드 |
+| 2026-12-__ | | | log-monitor-0.9.4-amd64.tar.gz | 0.9.4 | 신규 설치 / 업그레이드 |
 
 - 묶음 안의 `images/PACKAGES.txt`, `images/OS-PACKAGES.txt`, `images/IMAGES.txt` 를 기록에 첨부하면 '어떤 소프트웨어가 들어갔는가' 를 증명할 수 있습니다.
 
@@ -229,9 +229,9 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 ### 7.1 묶음 풀기와 사전 점검 (`preflight.sh`)
 
 ```bash
-tar -xzf log-monitor-0.9.2-amd64.tar.gz
-cd log-monitor-0.9.2-amd64
-sudo ./deploy/airgap/preflight.sh --public-url https://logmon.corp.local:8080 --syslog --pgdata /appl/pgdata   # install.sh 에 줄 옵션 그대로
+tar -xzf log-monitor-0.9.4-amd64.tar.gz
+cd log-monitor-0.9.4-amd64
+sudo ./deploy/airgap/preflight.sh --syslog --pgdata /appl/pgdata   # install.sh 에 줄 옵션 그대로
 ```
 
 Rocky Linux 9·RHEL 9 서버는 §7.7 의 순서를 함께 봅니다. 사전 점검은 아무것도 바꾸지 않고 모자란 것을 한 번에 보여 줍니다. 항목마다 **[통과]**·**[확인]**(되지만 운영 전에 볼 것)·**[실패]**(이대로는 설치·운영이 안 됨), 끝에 요약. [실패]가 있으면 종료 코드 1 입니다.
@@ -241,7 +241,7 @@ Rocky Linux 9·RHEL 9 서버는 §7.7 의 순서를 함께 봅니다. 사전 점
 | 서버 | OS(시험한 배포판인지), CPU 가 묶음과 같은지, systemd, 코어·메모리(2코어·3.5GB 미만 실패, 4코어·8GB 권장), 커널, overlay, 시간 동기화(NTP) |
 | Docker | Engine 20.10·Compose 2.24 이상. 없으면 묶음의 Docker 로 설치할 수 있는지(§4 방법 0 — 해시·`daemon.json`·예전 `docker.service`·데이터 위치의 파일 시스템(NFS 면 실패)·`iptables`), 있으면 저장 드라이버(vfs 면 확인), `docker` 명령이 podman 인지 |
 | 디스크 | Docker 데이터·`--pgdata`·설치 폴더의 남은 공간(최소·권장), DB 와 Docker 데이터가 같은 파일 시스템인지, `--pgdata` 로 그 폴더를 쓸 수 있는지(install.sh 와 같은 판단), xfs ftype=0(overlay2 불가), DB 를 네트워크 파일 시스템에 두는지 |
-| 포트 | 8080·6977(평문 설치면 6976)·syslog 포트를 다른 프로그램이 쓰는지 (이 설치가 쓰는 것은 통과) |
+| 포트 | 8080·6976(HTTPS 설치면 6977)·syslog 포트를 다른 프로그램이 쓰는지 (이 설치가 쓰는 것은 통과) |
 | 보안 | SELinux, fapolicyd(묶음의 Docker 를 막음), firewalld 에 열리지 않은 포트(열 명령을 함께 보여 줌), firewalld·ufw 가 켜져 있으면 'Docker 가 게시한 포트는 막지 못한다'는 안내(§7.4) |
 | 설치 상태 | 새 설치인지 업그레이드(`--upgrade`)인지, `config/` 에 심볼릭 링크가 있는지(있으면 실패 — install.sh 도 멈춤) |
 
@@ -251,16 +251,17 @@ Rocky Linux 9·RHEL 9 서버는 §7.7 의 순서를 함께 봅니다. 사전 점
 ### 7.2 설치
 
 ```bash
-sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --syslog
+sudo ./deploy/airgap/install.sh --syslog        # 끝나면 http://<서버 IP>:8080
 # Docker 가 없는 서버: ... --install-docker [--docker-data-root /appl/docker] (§4 방법 0)
-# 사용자가 IP 로 접속: --public-url https://10.0.0.10:8080 (인증서 이름 logmon.internal + IP 로 자동)
-# 사내 PKI 인증서: ... --tls-cert server.crt --tls-key server.key --tls-ca root-ca.crt
+# 다른 이름·주소로 접속: ... --public-url logmon.corp.local:8080
+# HTTPS 로 설치: ... --public-url https://logmon.corp.local:8080 (IP 면 https://10.0.0.10:8080 — 인증서 이름 logmon.internal + IP 로 자동, §7.5)
+# HTTPS + 사내 PKI 인증서: 위에 더해 ... --tls-cert server.crt --tls-key server.key --tls-ca root-ca.crt
 # DB 데이터를 다른 디스크(/appl 등)에: ... --pgdata /appl/pgdata (§7.6)
 ```
 
 | 옵션 | 설명 |
 |---|---|
-| `--public-url` | 사용자가 접속하는 주소. 알림 메일의 "자세히 보기" 링크 (처음 설치 때 필수). **https 면 TLS 로 설치**하고 평문 수집은 닫힙니다 |
+| `--public-url` | (선택) 사용자가 접속하는 주소 — 알림 메일의 "자세히 보기" 링크와 에이전트 설치 묶음의 서버 주소. 없으면 이 서버의 IP 로 적습니다(기본 경로가 있는 네트워크 카드의 것 — 카드가 여럿이면 `preflight.sh` 가 보여 주는 주소를 확인). `http://` 는 빼도 됩니다. **`https://` 로 주면 TLS 로 설치**하고 평문 수집은 닫힙니다. 나중에 바꾸려면 `.env` 의 `WLM_PUBLIC_URL` → `up -d api` |
 | `--tls-name N` / `--tls-ip IP` | 자체 CA 로 만들 서버 인증서의 DNS 이름·IP (여러 번). 기본은 https 주소의 호스트 (§7.5) |
 | `--tls-cert F --tls-key F --tls-ca F` | 사내 PKI 의 서버 인증서(리프+중간)·개인키·루트 CA 를 그대로 씀 |
 | `--port N` | 웹 화면 포트 (기본 8080). 서버에 이미 쓰는 포트가 있을 때 |
@@ -285,7 +286,7 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 
 ### 7.3 첫 로그인과 환경설정
 
-1. `https://<서버>:8080` (평문 설치면 http) → `admin` + 임시 비밀번호 → 비밀번호 변경 → **2단계 인증 등록**(인증 앱에 키 입력 → 6자리 코드, B-74).
+1. `http://<서버>:8080` (HTTPS 로 설치했으면 https) → `admin` + 임시 비밀번호 → 비밀번호 변경 → **2단계 인증 등록**(인증 앱에 키 입력 → 6자리 코드, B-74).
    자체 CA 면 먼저 `tls/ca.crt` 를 브라우저 신뢰에 넣습니다(§7.5)
    - **설치한 날 바로 로그인해 바꿉니다.** 임시 비밀번호는 서버 로그(`docker compose logs api`)에 남습니다 — 바꾸면 그 값으로는 더 이상 로그인할 수 없습니다.
    - 임시 비밀번호를 놓쳤으면: `cd /opt/log-monitor && sudo docker compose -f docker-compose.yml exec api python -m app.cli reset-password admin`
@@ -300,13 +301,13 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 
 ```bash
 # firewalld (RHEL 계열)
-sudo firewall-cmd --permanent --add-port=6977/tcp                       # 에이전트 로그 수집 TLS (모든 PC)
-sudo firewall-cmd --permanent --add-port=6976/tcp                       # 평문 수집 — 평문 운영·전환 기간에만 (§7.5)
+sudo firewall-cmd --permanent --add-port=6976/tcp                       # 에이전트 로그 수집 (모든 PC)
+sudo firewall-cmd --permanent --add-port=6977/tcp                       # HTTPS 로 설치·전환했을 때: 에이전트 로그 수집 TLS (§7.5)
 sudo firewall-cmd --permanent --add-port=8080/tcp                       # 화면 — 관리 대역만 받게 하는 것은 아래 DOCKER-USER 규칙으로
 sudo firewall-cmd --permanent --add-port=514/udp --add-port=514/tcp --add-port=1514/tcp   # --syslog 일 때
 sudo firewall-cmd --reload
 # ufw (Ubuntu)
-sudo ufw allow 6977/tcp && sudo ufw allow 8080/tcp && sudo ufw allow 514 && sudo ufw allow 1514/tcp
+sudo ufw allow 6976/tcp && sudo ufw allow 8080/tcp && sudo ufw allow 514 && sudo ufw allow 1514/tcp      # HTTPS 로 설치했으면 6976 대신 6977
 ```
 
 **firewalld·ufw 규칙은 Docker 가 게시한 포트를 막지 못합니다.** Docker 는 들어온 연결을 방화벽의 입력(INPUT) 규칙보다 먼저 컨테이너로 돌립니다. 'firewalld 에 관리 대역만 적었으니 막혔다'고 보면 안 됩니다.
@@ -420,7 +421,9 @@ sudo chown 10001:0 tls && sudo chmod 750 tls
 - **되돌리기 (4~6 사이):** `WLM_TLS=off`, `WLM_PUBLIC_URL=http://…` → `up -d api`. 6976 이 열려 있어 옛 PC 는 그대로이고, TLS 묶음 PC 는 버퍼에 쌓았다가 다시 켜면 이어서 보냅니다.
 - **새 설치:** `install.sh --public-url https://…` 면 처음부터 TLS, 평문 수집 닫힘, 방화벽은 6977 만.
 - **인증서 갱신 (2년마다):** `tls-ca/` 를 가져와 같은 `docker run … tls-renew --dir /out --ca-dir /ca` → `sudo docker compose -f docker-compose.yml restart api` (인증서 파일만 바꿨으면 restart 로 됨). CA 가 그대로라 **에이전트 재배포 없음**. 만료 30일 전부터 서버 로그에 매일 경고, 설치 묶음 창에 D-n, install.sh 업그레이드 때 60일 이하 경고. **만료되면 모든 에이전트가 보내지 못합니다**(버퍼에만 쌓임) — 운영 달력에 넣습니다.
-- **앞에 리버스 프록시(L7)가 이미 있으면:** 프록시 IP 를 `WLM_TRUSTED_PROXIES` 에 적습니다. X-Forwarded-For/Proto 는 그 주소에서 온 것만 믿습니다(`*`·`0.0.0.0/0` 은 기동 거부). L4 로드밸런서(SNAT)는 접속 IP 를 가립니다.
+- **앞에 리버스 프록시(L7, nginx 등)를 두고 HTTPS 를 거기서 처리하면:** 주소 옵션 없이 8080 으로 설치한 뒤, 프록시가 `http://<서버 IP>:8080` 으로 넘기게 하고 `.env` 에서 `WLM_PUBLIC_URL=https://<프록시 이름>`, `WLM_TRUSTED_PROXIES=<프록시 IP>` 로 고칩니다. **`WLM_TLS` 는 `off` 그대로** — 설치할 때 `--public-url https://…` 를 주면 서버가 직접 HTTPS 를 하고 평문 6976 을 닫습니다. 적용은 `sudo docker compose -f docker-compose.yml up -d api`.
+  에이전트는 프록시를 거치지 않고 서버의 6976 으로 보내므로, 설치 묶음을 받을 때 서버 주소 칸에 프록시 이름이 아니라 이 서버의 IP·이름을 넣습니다.
+  X-Forwarded-For/Proto 는 그 주소에서 온 것만 믿습니다(`*`·`0.0.0.0/0` 은 기동 거부). L4 로드밸런서(SNAT)는 접속 IP 를 가립니다.
 - 장비 → 수신기(514) syslog 는 평문으로 남습니다(장비가 지원하면 TLS syslog 는 다음 단계).
 
 ### 7.6 DB 데이터를 다른 디스크에 (`--pgdata`, ADR-070)
@@ -428,7 +431,7 @@ sudo chown 10001:0 tls && sudo chmod 750 tls
 DB(PostgreSQL) 데이터를 OS 디스크가 아닌 별도 파티션(예: `/appl`)에 둘 때 씁니다. **새로 설치할 때** 줍니다.
 
 ```bash
-sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --syslog --pgdata /appl/pgdata
+sudo ./deploy/airgap/install.sh --syslog --pgdata /appl/pgdata
 ```
 
 - **폴더:** 비어 있는 폴더(없으면 만듦). 마운트 지점 바로 아래(`lost+found` 가 있는 `/appl` 자체)가 아니라 **하위 폴더**를 줍니다. 비어 있지 않으면 멈춥니다 — 새 설치의 DB 비밀번호가 예전 데이터와 맞지 않기 때문입니다.
@@ -438,21 +441,20 @@ sudo ./deploy/airgap/install.sh --public-url https://logmon.corp.local:8080 --sy
 - **`docker compose down -v` 를 했으면:** 볼륨 정보만 지워지고 **데이터는 `/appl/pgdata` 에 그대로** 있습니다. 올리기 전에 `sudo ./deploy/airgap/install.sh --upgrade` 를 다시 돌리면 그 데이터에 다시 잇습니다. 그냥 `docker compose up` 하면 Docker 기본 위치에 **빈 DB** 가 새로 생깁니다(§12).
 - **용량 감시:** 디스크 용량은 이 폴더 기준으로 봅니다. 백업 서비스의 남은 공간 확인도 이 폴더의 디스크를 봅니다(주간 복구 시험·복원은 DB 크기만큼 잠깐 더 씀). 컨테이너 이미지(약 1GB)는 여전히 `/var/lib/docker` 에 있습니다 — 그것까지 옮기려면 묶음의 Docker 로 새로 설치할 때 `--install-docker --docker-data-root /appl/docker`(§4 방법 0), 이미 있는 Docker 는 설치 직후 `/etc/docker/daemon.json` 의 `"data-root"` 를 바꿉니다.
 - **소유자:** 데이터가 든 폴더는 소유자가 `70:70` 이어야 합니다. db 컨테이너가 root 로 뜨지 않아 스스로 고치지 못하고, 다르면 뜨지 않습니다(`sudo chown -R 70:70 /appl/pgdata`). 새로 설치할 때의 빈 폴더는 그대로 두면 됩니다. 아래 `cp -a` 는 소유자를 그대로 옮깁니다.
-- **이미 설치한 서버의 DB 옮기기**(자동으로 하지 않음 — `--upgrade --pgdata` 는 이 경우 멈춥니다):
+- **이미 설치한 서버의 DB 데이터 옮기기:** `move-pgdata.sh` 로 합니다(`--upgrade --pgdata` 로는 옮기지 않고 멈춥니다). 버전은 그대로 두고 위치만 바꿉니다 — 올리는 것은 따로, §10 대로.
 
 ```bash
-cd /opt/log-monitor
-sudo docker compose -f docker-compose.yml exec -T backup backup.sh backup     # 먼저 백업 (backups/)
-sudo docker compose -f docker-compose.yml down                                # -v 를 붙이지 않는다
-SRC=$(sudo docker volume inspect -f '{{.Mountpoint}}' log-monitor_pgdata)
-sudo mkdir -p /appl/pgdata && sudo cp -a "$SRC/." /appl/pgdata/              # 빈 폴더에, 소유자·권한째 복사
-sudo du -s "$SRC" /appl/pgdata                                                # 크기가 같은지
-sudo chcon -R -t container_file_t /appl/pgdata                                # SELinux Enforcing 일 때만
-sudo docker volume rm log-monitor_pgdata                                      # 옛 볼륨(복사했으니 지움)
-sudo docker volume create --driver local --opt type=none --opt o=bind --opt device=/appl/pgdata log-monitor_pgdata
-echo 'WLM_PGDATA_DIR=/appl/pgdata' | sudo tee -a .env
-sudo docker compose -f docker-compose.yml up -d --no-build --pull never      # 화면에서 로그·사용자가 그대로인지 확인
+sudo bash deploy/airgap/move-pgdata.sh --check --to /data/pgdata    # 점검만 (바꾸지 않음)
+sudo bash deploy/airgap/move-pgdata.sh --to /data/pgdata            # 설치 폴더는 떠 있는 컨테이너에서 찾는다 (--target 으로 줄 수도)
 ```
+
+  - **하는 일:** 백업 → api·backup·db 멈춤 → `/data/pgdata.copying` 에 복사하고 이름·권한·내용(SHA-256)을 견줌 → 같을 때만 볼륨을 새 폴더로 다시 잇고 `.env` 에 기록 → 기동 확인. 그동안 화면은 열리지 않습니다. 에이전트 로그는 PC 에, syslog 는 켜 둔 수신기에 모였다가 들어옵니다.
+  - **실패하면:** 바꾸기 전에 실패하거나 끊기면(ssh·Ctrl+C) 예전 위치 그대로 다시 띄우고, 새 위치에서 DB 가 뜨지 않으면 예전 위치로 되돌립니다. 옮기는 중에 서버가 꺼졌으면 같은 명령을 다시 실행합니다 — 이어서 합니다(`install.sh --upgrade` 도 새 위치를 알아봅니다). 그 전에 `docker compose up` 으로 직접 올리지 않습니다(볼륨을 지운 직후였으면 빈 DB 가 생깁니다).
+  - **옛 데이터는 지우지 않고 이름만 바꿔 둡니다** — `/appl/pgdata.old-<시각>` (Docker 기본 위치였으면 `log-monitor_pgdata_old_<시각>` 볼륨). 끝에 나오는 명령으로 며칠 뒤에 지웁니다.
+  - **되돌리기:** 같은 스크립트로 `--to /appl/pgdata` — 그동안 받은 로그까지 옮겨 갑니다.
+  - **0.9.1 이하에서 syslog 를 받는 서버는 먼저 올린 뒤**(§10) 옮깁니다 — 그 버전의 수신기는 받은 것을 메모리에만 모아, 옮기고 바로 올리면 그동안의 syslog 를 잃습니다.
+  - 새 디스크는 `/etc/fstab` 에 있어야 합니다. OS 디스크(`/`)나 지금과 같은 디스크면 마운트되지 않은 것으로 보고 멈춥니다(맞으면 `--same-disk`).
+  - 0.9.0~0.9.2 묶음에는 이 스크립트가 없습니다. 파일 하나만 서버로 가져가 실행하면 됩니다. 그 묶음의 이 자리에 있던 손 명령은 쓰지 않습니다 — `--pgdata` 로 설치한 서버에서는 멈춘 볼륨의 빈 폴더를 복사해 빈 DB 로 뜹니다(원래 데이터는 옛 폴더에 남음).
 
 ### 7.7 Rocky Linux 9 (RHEL 9) 서버 — 한 번에
 
@@ -463,14 +465,14 @@ Docker 가 없는 Rocky Linux 9 서버에 모두 `/appl` 에 두는 예시입니
    ```bash
    rpm -q tar iptables-nft
    ```
-2. 묶음 풀기 → 사전 점검 → 설치. `<서버 이름>` 은 사용자가 접속할 이름입니다(DNS 에 없어도 됨, §7.5). 장비 syslog 도 받으면 두 명령 모두에 `--syslog`.
+2. 묶음 풀기 → 사전 점검 → 설치. 끝나면 `http://<서버 IP>:8080` 으로 뜹니다(HTTPS 로 설치하려면 두 명령에 `--public-url https://<서버 이름>:8080`, §7.5). 장비 syslog 도 받으면 두 명령 모두에 `--syslog`.
    ```bash
-   tar -xzf log-monitor-0.9.2-amd64.tar.gz && cd log-monitor-0.9.2-amd64
-   sudo ./deploy/airgap/preflight.sh --target /appl/log-monitor --pgdata /appl/pgdata --docker-data-root /appl/docker --public-url https://<서버 이름>:8080
-   sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata --public-url https://<서버 이름>:8080
+   tar -xzf log-monitor-0.9.4-amd64.tar.gz && cd log-monitor-0.9.4-amd64
+   sudo ./deploy/airgap/preflight.sh --target /appl/log-monitor --pgdata /appl/pgdata --docker-data-root /appl/docker
+   sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata
    ```
-3. firewalld 포트 — 사전 점검이 열 명령을 보여 줍니다(§7.4): `6977/tcp`(에이전트), `8080/tcp`(화면), `--syslog` 면 `514/udp`·`514/tcp`·`1514/tcp`. firewalld 는 Docker 가 게시한 포트의 출발지를 제한하지 못합니다 — 화면을 관리 대역에서만 열려면 §7.4 의 DOCKER-USER 규칙을 씁니다.
-4. 확인: `curl --cacert /appl/log-monitor/tls/ca.crt https://<서버 이름>:8080/healthz` 가 `{"status":"ok",…}` (이름이 DNS 에 없으면 `--resolve <서버 이름>:8080:127.0.0.1` 을 붙임). 그다음 §7.3 첫 로그인.
+3. firewalld 포트 — 사전 점검이 열 명령을 보여 줍니다(§7.4): `6976/tcp`(에이전트 — HTTPS 로 설치했으면 `6977/tcp`), `8080/tcp`(화면), `--syslog` 면 `514/udp`·`514/tcp`·`1514/tcp`. firewalld 는 Docker 가 게시한 포트의 출발지를 제한하지 못합니다 — 화면을 관리 대역에서만 열려면 §7.4 의 DOCKER-USER 규칙을 씁니다.
+4. 확인: `curl http://localhost:8080/healthz` 가 `{"status":"ok",…}` (HTTPS 로 설치했으면 `curl --cacert /appl/log-monitor/tls/ca.crt https://<서버 이름>:8080/healthz`, 이름이 DNS 에 없으면 `--resolve <서버 이름>:8080:127.0.0.1` 을 붙임). 그다음 §7.3 첫 로그인.
 5. 나중에 새 버전으로 올릴 때: 새 묶음을 같은 방법으로 풀고 그 폴더에서 아래 명령 — 처음 설치와 같은 `--target`.
    `--pgdata`·`--docker-data-root`·`--public-url` 은 다시 주지 않아도 됩니다(설치 때 값이 남아 있음, §7.6).
    ```bash
@@ -530,7 +532,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 ## 9. 설치 확인 체크리스트
 
 > 설치 뒤에는 화면의 **운영 준비도**(관리자, `#/readiness`, B-75)를 먼저 엽니다 — 아래 항목 중 화면에서 볼 수 있는 것(첫 관리자 비밀번호·담당자 계정·2단계 인증·
-> 알림 받는 곳 시험·메일 서버·TLS·규칙이 보는 데이터·수집 PC·법정 보관기간·백업·외부 복제·탐지 약화 변경)을 빨강·노랑·초록으로 모아 보이고 고치는 화면으로 보냅니다.
+> 알림 받는 곳 시험·메일 서버·TLS·규칙에 필요한 데이터·수집 PC·법정 보관기간·백업·외부 복제·탐지 약화 변경)을 빨강·노랑·초록으로 모아 보이고 고치는 화면으로 보냅니다.
 
 | # | 확인 | 방법 | 기대 결과 |
 |---|---|---|---|
@@ -538,7 +540,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 | 2 | 상태 API | TLS: `sudo curl -sS --cacert tls/ca.crt --resolve <인증서 이름>:8080:<서버 IP> https://<인증서 이름>:8080/healthz`, 같은 꼴로 `:6977` (인증서 이름이 DNS 에 없어도 `--resolve` 로. 평문 설치: `curl -s http://<서버>:8080/healthz`, `:6976`) | 둘 다 `{"status":"ok",…}`. `…:6977/` 은 404 (수집 전용). TLS 면 `http://<서버>:8080` 은 빈 응답 |
 | 2-1 | 인증서 | `sudo docker compose -f docker-compose.yml exec api python -m app.cli tls-status` | 이름·만료 D-n·'서버 인증서와 이어짐', [오류] 없음 |
 | 3 | 로그인·비밀번호 변경 | 화면 | 대시보드 표시 |
-| 4 | 에이전트 수신 | 시험 PC 에 설치 묶음으로 설치 → **수집 PC** 화면 | 30초 안에 '온라인', **'연결' 칸이 TLS**. PC 에서 `Test-NetConnection <서버> -Port 6977` 성공 |
+| 4 | 에이전트 수신 | 시험 PC 에 설치 묶음으로 설치 → **수집 PC** 화면 | 30초 안에 '온라인'. PC 에서 `Test-NetConnection <서버> -Port 6976` 성공. HTTPS 로 설치했으면 포트 6977, **'연결' 칸이 TLS** |
 | 5 | syslog | Linux 에서 `logger -n <서버> -P 514 -T "airgap test"` | 이벤트 검색에 표시 |
 | 6 | 알림 메일 | 환경설정 > 메일 서버 > 테스트 | 메일 수신 |
 | 7 | 알림 대상 | 알림 화면 > 알림 대상 > 테스트 발송 | 전송됨 |
@@ -552,7 +554,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 **업그레이드** (새 버전 묶음을 §3·§6 대로 반입한 뒤):
 
 ```bash
-tar -xzf log-monitor-0.9.2-amd64.tar.gz && cd log-monitor-0.9.2-amd64
+tar -xzf log-monitor-0.9.4-amd64.tar.gz && cd log-monitor-0.9.4-amd64
 sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --target (/opt/log-monitor 가 아니면)
 ```
 
@@ -563,7 +565,7 @@ sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --tar
 - 컨테이너의 루트가 읽기 전용이 되어 `docker cp` 로 컨테이너 안에 파일을 넣을 수 없습니다. 급히 고칠 때는 서버의 `server/app`·`web` 폴더에서 파일을 고치고 api 를 다시 띄웁니다(예전과 같음).
 - `archive/` 는 이 버전부터 소유자(uid 10001)만 읽습니다(700). root 가 아닌 계정으로 이 폴더를 읽던 백업 프로그램이 있으면 root 로 돌게 바꾸거나 외부 저장소 복제(`WLM_REPLICA=on`, §11)를 씁니다.
 - `config/` 아래에 심볼릭 링크가 있으면 업그레이드가 아무것도 바꾸기 전에 멈춥니다(§12). `config` 폴더 자체가 다른 디스크로 가는 링크인 것은 됩니다.
-- **에이전트에서 syslog 로 바꾼 서버:** 예전에 에이전트를 쓰다 지우고 syslog 만 보내는 서버는 업그레이드 뒤 '끊김'으로 보입니다. 수집 PC 화면에서 그 행을 지우면 다음 syslog 부터 장비처럼 셉니다.
+- **에이전트에서 syslog 로 바꾼 서버:** 예전에 에이전트를 쓰다 지우고 syslog 만 보내는 서버는 업그레이드 뒤 '오프라인'으로 보입니다. 수집 PC 화면에서 그 행을 지우면 다음 syslog 부터 장비처럼 셉니다.
 - `.env`, `archive/`, **화면에서 고친 `config/`(대시보드·알림 규칙)** 는 그대로 둡니다.
   - 새 버전의 기본 설정이 다르면 `config/<파일>.new` 로 옆에 둡니다. 비교해서 필요한 부분만 반영하고 `.new` 를 지웁니다.
 - DB 구조 변경(마이그레이션)은 기동할 때 자동 적용됩니다.
@@ -681,6 +683,7 @@ sudo docker compose -f docker-compose.yml start api
 | api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의). 지금 install.sh 는 데이터가 든 옛 볼륨을 1단계에서 알리고 멈춥니다 |
 | `--pgdata` 설치가 1단계에서 멈춤 | 폴더가 비어 있지 않음, 마운트 지점 자체(`lost+found`)를 줌, 같은 이름의 볼륨이 다른 곳을 가리킴 | 메시지대로 — 비어 있는 하위 폴더(예: `/appl/pgdata`)를 주거나, 필요 없는 옛 볼륨을 확인한 뒤 지우고 다시 (§7.6) |
 | `--pgdata` 설치인데 로그·사용자가 사라진 것처럼 빈 화면 | `docker compose down -v` 뒤 그냥 `up` → Docker 기본 위치에 **빈 볼륨**이 새로 생김. 데이터는 `/appl/pgdata` 에 그대로 | `docker compose down` → (그사이 받은 로그가 필요하면 먼저 `exec -T backup backup.sh backup`) → `docker volume rm log-monitor_pgdata` → `install.sh --upgrade` 로 다시 잇기 (§7.6) |
+| `move-pgdata.sh` 로 DB 를 옮기다 서버가 꺼졌고, 다시 켜도 화면이 열리지 않음 | 연결을 바꾸는 사이라 컨테이너가 지워진 상태 | **같은 `move-pgdata.sh` 명령을 다시** 실행 — 이어서 합니다. 그 전에 볼륨을 지우거나 `docker compose up` 을 하지 않습니다(§7.6) |
 | `--upgrade` 가 'DB 볼륨이 …가 아니라 …를 가리킵니다'로 멈춤 | 위와 같음(빈 볼륨이 새로 생김) 또는 볼륨을 손으로 바꿈 | 위와 같음. 덮어서 잃지 않게 일부러 멈춥니다 |
 | `config/ 에 심볼릭 링크 등 일반 파일이 아닌 것이 있습니다` 로 중단 | 설치가 root 로 링크를 따라가면 서버의 다른 파일을 덮어쓸 수 있어 멈춤 | 화면에 나온 항목이 직접 만든 것이면 실제 파일로 바꾸고, 모르는 것이면 `ls -l` 결과를 남긴 뒤 지우고 정보보호 담당자에게 알립니다(api 컨테이너만 그 폴더에 씁니다). 그다음 같은 명령으로 다시 |
 | `[확인 필요] DB 계정 권한을 나누지 못했습니다` | 아래 'DB 계정 권한' | 화면에 나온 'DB 권한 나누기 실패: …' 의 이유를 고치고 `install.sh --upgrade` 로 다시. DB 는 예전 권한 그대로 동작합니다 |
@@ -702,9 +705,9 @@ sudo docker compose -f docker-compose.yml start api
 | Fluent Bit 서비스가 계속 다시 시작 | `tls.ca_file` 파일 없음 (설정 검사는 통과하지만 실행 때 종료) | 설치 스크립트로 다시 설치(CA 를 `C:\ProgramData\wlm-agent\ca.crt` 로 복사) |
 | http 북마크로 화면이 빈 응답 | TLS 를 켠 뒤 화면은 https 만 받음 | `https://<인증서 이름>:8080` 으로 |
 | 로그인했는데 바로 로그인 화면 / 'HTTPS 주소로 접속하세요' | `WLM_COOKIE_SECURE=true` 인데 http 로 접속 | https 로 접속 (https 요청은 자동으로 Secure 쿠키라 보통 이 값은 false 로 둠) |
-| '감사로그 만료 삭제 멈춤' (로그 보관 화면·점검 보고서) | 보관기간이 지난 감사로그 중 체인과 맞지 않는 행이 있음(누군가 고친 행의 시각을 과거로 돌림) | 지우지 않고 남겨 둡니다(증거 — 고쳐진 행은 되돌릴 수 없으므로 만료 삭제는 계속 멈춰 있습니다). 아래 '검증 실패'와 같이 조사하고, 감사로그가 법정 기간보다 오래 남는 것은 조사 기록과 함께 둡니다 |
+| '감사 로그 만료 삭제 중지' (로그 보관 화면·점검 보고서) | 보관기간이 지난 감사로그 중 체인과 맞지 않는 행이 있음(누군가 고친 행의 시각을 과거로 돌림) | 지우지 않고 남겨 둡니다(증거 — 고쳐진 행은 되돌릴 수 없으므로 만료 삭제는 계속 멈춰 있습니다). 아래 '검증 실패'와 같이 조사하고, 감사로그가 법정 기간보다 오래 남는 것은 조사 기록과 함께 둡니다 |
 | 'DB 복원 기록 전에 남긴 앵커 n개를 대조하지 않았습니다' (노란 줄, 한 달) | 백업으로 DB 를 되돌림 — 그 사이에 남긴 앵커는 버려진 갈래 | 그 무렵 `backup.sh restore` 를 했다면 정상(감사로그 '백업으로 DB 복원'). 하지 않았다면 누군가 끝을 지우고 복원 기록을 꾸민 것 — '검증 실패'와 같이 조사 |
-| '감사로그 위·변조 검증 실패' (로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대 DB 접속(서버 계정·`docker compose exec db` 사용 기록)을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
+| '감사 로그 위·변조 검증 실패' (로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대 DB 접속(서버 계정·`docker compose exec db` 사용 기록)을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
 | 알림 메일이 안 옴 | 릴레이 주소·포트·인증 | 환경설정 > 메일 서버 > 테스트의 오류 문구 확인 |
 
 ### DB 계정 권한 (ADR-075)
@@ -722,7 +725,7 @@ sudo docker compose -f docker-compose.yml up -d        # syslog 수신기를 쓰
 
 ### 예시 비밀값 바꾸기
 
-설치 화면에 '비었거나 저장소에 공개된 예시 값입니다', 운영 준비도에 '저장소에 공개된 예시 값을 그대로 씁니다' 가 나오면 이름이 나온 것만 아래대로 바꿉니다. 새 값은 `openssl rand -hex 24` 로 만듭니다(영문·숫자만). `.env` 를 먼저 다른 곳에 한 벌 복사해 둡니다. DB 비밀번호를 정기로 바꿀 때도 같은 순서입니다.
+설치 화면에 '비었거나 저장소에 공개된 예시 값입니다', 운영 준비도에 '공개된 예시 값을 사용 중입니다' 가 나오면 이름이 나온 것만 아래대로 바꿉니다. 새 값은 `openssl rand -hex 24` 로 만듭니다(영문·숫자만). `.env` 를 먼저 다른 곳에 한 벌 복사해 둡니다. DB 비밀번호를 정기로 바꿀 때도 같은 순서입니다.
 
 - **`POSTGRES_PASSWORD`:** DB 안의 비밀번호와 `.env` 를 같이 바꿉니다.
   1. `sudo docker compose -f docker-compose.yml exec db psql -U wlm_dba -d wlm`
@@ -741,6 +744,16 @@ sudo docker compose -f docker-compose.yml up -d        # syslog 수신기를 쓰
   3. 환경설정에서 비밀값을 다시 입력하고 시험 전송 (웹훅은 주소와 추가 헤더를 함께 — 주소만 넣으면 예전 인증 헤더 없이 저장됩니다)
 
 ## 13. 검증 기록 (2026-10-04, 개발 PC 리허설)
+
+### 2026-12-28 서비스 `/appl`, DB `/data` — 새 설치와 기존 서버의 DB 옮기기 (`move-pgdata.sh`, Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
+
+실제 0.9.1·0.9.2 묶음, `/appl`·`/data` 를 따로 마운트, 평문 HTTP, `--syslog`.
+- **새 설치**(0.9.2, `--target /appl/log-monitor --pgdata /data/pgdata --docker-data-root /appl/docker`): DB 가 `/data/pgdata`(70:70, 700)에서 동작. Docker 설치 파일은 0.9.1 묶음의 `docker-installers/` 를 옮겨 씀(0.9.2 는 `--no-docker` 묶음).
+- **올리고 옮기기**(안내문 순서 그대로): 0.9.1(`/appl/pgdata`) → `install.sh --upgrade` 로 0.9.2 → `move-pgdata.sh --to /data/pgdata`(17초, DB 약 100MB) → 다시 `/appl/pgdata` 로 되돌리기. Docker 기본 위치 → `/data/pgdata` 도. 로그 8,500~9,900여 건·감사로그 체인 그대로. 0.1초마다 보낸 syslog 는 옮기는 동안의 것이 모두 저장됐고, 0.9.1 에서 올리는 동안의 것만 249건 중 8건 빠졌다(0.9.1 수신기는 메모리에만 모음).
+- **일부러 끊기:** 복사 중 ssh 끊김(HUP)·`| tee` 와 함께 Ctrl+C·터미널에서 Ctrl+C 일곱 번 → 예전 위치 그대로 다시 뜸. 새 위치의 `pg_control` 을 망가뜨림 → PostgreSQL 이 뜨지 않아 예전 위치로 되돌림. 볼륨을 바꾸기 전에 `kill -9`(전원 차단 흉내) → `install.sh --upgrade` 는 멈추고, 스크립트를 다시 돌리면 이어서 끝냄. 볼륨을 지운 직후에 `kill -9` 하고 서버를 다시 시작 → 스크립트로도, `install.sh --upgrade` 로도 새 위치에 다시 이어짐. 그 순간에 누가 `docker compose up` 을 해 빈 DB(0건)가 뜬 서버 → 스크립트는 빈 DB 를 옮기지 않고 멈추고, §12 대로 하니 로그가 그대로 돌아옴. 모두 끝에는 로그 수 그대로.
+- **서버 다시 시작** 뒤 네 컨테이너가 스스로 뜨고 DB 는 `/data/pgdata`. **0.9.1 로 되돌리기**도 DB 는 `/data/pgdata` 그대로, 로그 유지.
+- **발견해 고친 것:** 예전 §7.6 의 손 명령은 멈춘 볼륨의 `.Mountpoint` 를 복사했다 — `--pgdata` 로 설치한 서버에서는 파일 0개였다. 손 명령을 고쳐 써 봤지만 두 번 실행하거나 중간에 끊기면 새 데이터를 옛것으로 덮거나 빈 DB 로 뜰 수 있어(검토에서 재현) 스크립트로 바꿨다. `diff` 는 최소 설치 OS 에 없어 `sha256sum` 으로 견준다.
+- **아직:** 실제 디스크 두 개인 서버, SELinux Enforcing.
 
 ### 2026-12-28 실제 0.9.2 묶음으로 0.9.1 업그레이드 (Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
 
@@ -859,3 +872,18 @@ Rocky Linux 9.9 + systemd(PID 1), Docker 없음, `--network none`, `/appl` 은 �
 - 규칙 관리(추가·SID 자동·끄기·미리보기), 사용자 그룹(DB팀 → MSSQL 로그만, 규칙 변경 403), 감사 로그 기록 — 15개 항목 모두 통과.
 - 업그레이드: DB 백업 생성, 화면에서 추가한 규칙이 남은 `alerts.yaml` 보존 + `alerts.yaml.new`, 이벤트·그룹 유지.
 - 복원: 백업으로 DB 를 다시 만들어 이벤트·사용자·그룹·마이그레이션(8개) 복원, 정상 기동.
+
+### 2026-12-29 설치·업그레이드 리허설 (0.9.4 묶음)
+
+- **새 설치:** Docker 가 이미 있고 인터넷이 끊긴 Rocky 9 systemd 컨테이너에서 `preflight.sh`(실패 0)·`install.sh` 를 `--target /appl/log-monitor --pgdata /data/pgdata` 로 실행. DB 는 `/data/pgdata`,
+  같은 네트워크의 다른 컨테이너에서 화면·`/healthz`·`admin` 임시 비밀번호 로그인·수집 포트 6976 확인.
+- **0.9.3 → 0.9.4:** 0.9.3 을 설치해 로그를 넣은 뒤 `--upgrade`. 올리기 전 DB 백업, 로그·사용자·`config/alerts.yaml` 그대로, DB 위치 그대로, 새 화면이 나옴. 기본 규칙·대시보드·플레이북의 문구가 달라져 `*.new` 가 나오며 그대로 두어도 된다.
+- 묶음의 프로그램 파일 423개가 저장소와 같고 `SHA256SUMS` 와도 맞음.
+- 실제 서버·실제 firewalld·SELinux Enforcing 에서는 아직 확인하지 않음.
+
+### 2026-12-28 설치 리허설 (0.9.3 묶음, 주소 옵션 없이)
+
+- Docker 가 이미 있고 기본 경로가 없는(인터넷이 끊긴) Rocky 9 systemd 컨테이너에서 `preflight.sh`·`install.sh` 를 `--target /appl/log-monitor --pgdata /data/pgdata` 만으로 실행:
+  서버의 IP 를 찾아 `WLM_PUBLIC_URL=http://<서버 IP>:8080` 으로 적고 8080·6976 이 뜸, DB 는 `/data/pgdata`.
+- 같은 네트워크의 다른 컨테이너에서 화면·`/healthz`·`admin` 임시 비밀번호 로그인·수집 포트 6976 확인.
+- 실제 서버·실제 firewalld·SELinux Enforcing 에서는 아직 확인하지 않음.

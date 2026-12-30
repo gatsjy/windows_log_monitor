@@ -86,12 +86,12 @@ def test_dedup_key_is_per_rule_and_target():
 def test_resolve_wording_and_no_samples():
     m = _resolved()
     assert m.title() == "[해소] [오류] 서비스 비정상 종료 · WEB-01"
-    assert "기준(1건) 아래로 내려가 자동으로 해결했습니다" in m.summary()
-    assert m.detail.startswith("알림 #41 ") and "(1시간 35분)" in m.detail
+    assert "기준(1건) 미만으로 감소해 자동으로 해결했습니다" in m.summary()
+    assert m.detail.startswith("알림 #41: ") and "(1시간 35분)" in m.detail
     assert "최근 이벤트" not in m.text() and "해소 시각" in m.text()
     assert "서비스가 예기치 않게" not in m.html() and RESOLVED_COLOR in m.html()
     silent = _resolved(kind="agent_silent", event_count=0, threshold=0)
-    assert "로그/하트비트가 다시 들어옵니다" in silent.summary()
+    assert "로그/하트비트 수신이 재개되어" in silent.summary()
 
 
 @pytest.mark.parametrize("fmt", sorted(set(FORMATS) - {"json"}))   # json 은 알림 전체 데이터(표본 포함)를 그대로 싣는다
@@ -133,8 +133,8 @@ def test_stale_rows_are_skipped_not_sent():
     assert _stale(ok, hook) is None
     assert _stale({**ok, "alert_status": "open"}, hook) == "해소 통지를 보내기 전에 알림이 다시 열렸습니다"
     assert _stale({**ok, "auto_resolved": False}, hook) == "담당자가 해결 처리한 알림이라 자동 해소 통지를 보내지 않습니다"
-    assert "새 알림을 닫지 않게" in _stale({**ok, "newer": True}, hook)
-    assert _stale({**ok, "delivered": False}, hook) == "이 곳으로 알림이 전해지지 않아 해소 통지도 보내지 않습니다"
+    assert "같은 대상에 새 알림이 있어" in _stale({**ok, "newer": True}, hook)
+    assert _stale({**ok, "delivered": False}, hook) == "알림이 전송되지 않은 받는 곳이라 해소 통지를 보내지 않습니다"
     assert _stale({"action": "trigger", "auto_resolved": True}, hook) == "보내기 전에 조건이 풀려 자동으로 해결됨"
     assert _stale({"action": "trigger", "auto_resolved": False, "alert_status": "resolved"}, hook) is None   # 사람이 해결해도 보낸다
 
@@ -150,5 +150,5 @@ def test_resolve_notice_counts_from_the_first_alert_of_the_problem():
 
 def test_report_counts_auto_resolved_separately_and_renders_old_payloads():
     al = {"resolved_in_period": 9, "auto_resolved_in_period": 4}
-    assert render._resolved_note(al) == "기간 안에 해결 9건 (자동 4건, 중앙값은 사람이 해결한 것만)"
-    assert render._resolved_note({"resolved_in_period": 3}) == "기간 안에 해결 3건"   # B-35 2단계 이전 보고서
+    assert render._resolved_note(al) == "기간 내 해결 9건 (자동 4건은 중앙값에서 제외)"
+    assert render._resolved_note({"resolved_in_period": 3}) == "기간 내 해결 3건"   # B-35 2단계 이전 보고서

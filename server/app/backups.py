@@ -28,11 +28,11 @@ async def backup_status(now: datetime | None = None) -> dict[str, Any]:
     after_restore = restored is not None and (created is None or restored["at"] > created["at"])
     since = restored["at"] if after_restore else created["at"] if created else None
     if since is None:
-        problems.append("백업 기록이 없습니다. backup 서비스가 떠 있는지 확인하세요 (docker compose ps backup)")
+        problems.append("백업 기록이 없습니다. backup 서비스 실행 상태를 확인하세요 (docker compose ps backup)")
     elif now - since > BACKUP_STALE:
         hours = int((now - since).total_seconds() // 3600)
-        what = f"백업으로 복원한 뒤 {hours}시간 동안 새 백업이 없습니다" if after_restore else f"마지막 백업이 {hours}시간 전입니다"
-        problems.append(f"{what}. 매일 {settings.backup_time} 에 돌아야 합니다 — backup 서비스 로그를 확인하세요")
+        what = f"백업 복원 후 {hours}시간 동안 새 백업이 없습니다" if after_restore else f"마지막 백업이 {hours}시간 전입니다"
+        problems.append(f"{what} (예정: 매일 {settings.backup_time}). backup 서비스 로그를 확인하세요")
     if failed and (created is None or failed["at"] > created["at"]):
         problems.append(f"마지막 백업이 실패했습니다: {str(failed['detail'].get('error', ''))[:300]}")
     # 실패한 복구 시험: 더 새 백업의 성공으로 풀리기 전까지 경고. 자동 복구 시험을 끈 뒤에는 8일이 지나면 경고에서 뺀다
@@ -44,20 +44,20 @@ async def backup_status(now: datetime | None = None) -> dict[str, Any]:
     # 백업을 시작한 지 8일이 넘었는데 성공한 복구 시험이 없으면 (처음 설치 직후에는 경고하지 않는다)
     if (settings.backup_verify_weekday and data["first_backup_at"] and now - data["first_backup_at"] > VERIFY_STALE
             and (data["verify_ok"] is None or now - data["verify_ok"]["at"] > VERIFY_STALE)):
-        problems.append("최근 8일 안에 성공한 복구 시험이 없습니다")
+        problems.append("최근 8일 동안 성공한 복구 시험이 없습니다")
 
     # 외부 저장소 복제 (B-17): 켜 두었으면 밀리거나 실패한 것, 원본이 만료 전에 사라진 것(사고일 수 있다)을 알린다
     replicate = latest.get("backup.replicate")
     if settings.replica:
         if replicate is None:
-            problems.append("외부 저장소 복제 기록이 없습니다 — WLM_REPLICA_DIR 마운트와 backup 서비스 로그를 확인하세요")
+            problems.append("외부 저장소 복제 기록이 없습니다. WLM_REPLICA_DIR 마운트와 backup 서비스 로그를 확인하세요")
         elif now - replicate["at"] > REPLICA_STALE:
             problems.append(f"마지막 외부 저장소 복제가 {int((now - replicate['at']).total_seconds() // 3600)}시간 전입니다")
         elif not replicate["detail"].get("ok"):
             problems.append(f"외부 저장소 복제가 실패했습니다: {replicate['detail'].get('error') or str(replicate['detail'].get('failed')) + '개 파일'}")
         if replicate is not None and replicate["detail"].get("missing_locally"):
-            problems.append(f"복제본에는 있는데 이 서버에서 만료 전에 사라진 보관 파일 {replicate['detail']['missing_locally']}개 — "
-                            "삭제·사고 여부를 확인하세요 (복제본은 지우지 않았습니다)")
+            problems.append(f"만료 전에 이 서버에서 삭제된 보관 파일이 {replicate['detail']['missing_locally']}개 있습니다. "
+                            "삭제 원인을 확인하세요. 복제본은 남아 있습니다")
 
     def row(r: dict | None, keys: tuple[str, ...]) -> dict | None:
         return None if r is None else {"at": r["at"], "file": r["target"], **{k: r["detail"].get(k) for k in keys}}

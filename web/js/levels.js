@@ -1,5 +1,6 @@
 // 로그 수준(level) / PC 상태 표시. 색만으로 구분하지 않도록 항상 아이콘 + 글자를 함께 쓴다.
-import { html, raw } from './util.js';
+import { icon } from './icons.js';
+import { html } from './util.js';
 
 export const LEVELS = {
   1: { key: 'critical', label: '심각', en: 'Critical' },
@@ -12,21 +13,31 @@ export const LEVELS = {
 export const levelColor = (level) => `var(--lvl-${LEVELS[level] ? level : 4})`;
 export const levelLabel = (level) => LEVELS[level]?.label ?? String(level);
 
-// 16x16 아이콘. 모양이 수준마다 달라서 색약/흑백 인쇄에서도 구분된다.
-const ICONS = {
-  1: '<path d="M5.3 1h5.4L15 5.3v5.4L10.7 15H5.3L1 10.7V5.3z" fill="var(--lvl-1)"/><path d="M8 4.3v4.6M8 11.3v.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
-  2: '<circle cx="8" cy="8" r="7" fill="var(--lvl-2)"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>',
-  3: '<path d="M8 1.2l7 12.6H1z" fill="var(--lvl-3)" stroke="var(--lvl-3)" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.8v3.6M8 11.5v.3" stroke="#3a2a00" stroke-width="1.7" stroke-linecap="round"/>',
-  4: '<circle cx="8" cy="8" r="7" fill="var(--lvl-4)"/><path d="M8 7.2v4.3M8 4.6v.3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
-  5: '<circle cx="8" cy="8" r="4" fill="var(--lvl-5)"/>',
-};
+// 모양이 수준마다 달라서 색약/흑백 인쇄에서도 구분된다.
+const ICONS = { 1: 'critical', 2: 'error', 3: 'alert', 4: 'info', 5: 'verbose' };
 
+// 색은 currentColor — 배지 안에서는 배지 글자색, 홀로 쓰면 .lvl-icon 이 수준 색을 준다
 export function levelIcon(level) {
-  return raw(`<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[level] || ICONS[4]}</svg>`);
+  const lv = ICONS[level] ? level : 4;
+  return icon(ICONS[lv], 16, `lvl-icon i${lv}`);
 }
 
 export function levelBadge(level) {
-  return html`<span class="lvl" title="${LEVELS[level]?.en ?? ''}">${levelIcon(level)}<span>${levelLabel(level)}</span></span>`;
+  const m = LEVELS[level] ?? LEVELS[4];
+  return html`<span class="lvl ${m.key}" title="${m.en}">${levelIcon(level)}<span>${levelLabel(level)}</span></span>`;
+}
+
+// 보안 감사 로그는 Windows 수준이 모두 0 이라 서버가 감사 실패 = 경고, 성공 = 정보로 바꿔 둔다(ADR-008).
+// 목록에서는 원래 뜻(감사 실패·성공)으로 보인다. 같은 Security 채널이라도 다른 공급자(로그 가득 참 등)는 진짜 수준이다
+const AUDIT_PROVIDER = 'Microsoft-Windows-Security-Auditing';
+const AUDIT = {
+  3: { key: 'audit-fail', label: '감사 실패', en: 'Audit Failure', icon: 'shieldX' },
+  4: { key: 'audit-ok', label: '감사 성공', en: 'Audit Success', icon: 'shieldCheck' },
+};
+/** 로그 한 줄의 배지: 보안 감사면 감사 실패·성공, 아니면 수준 */
+export function eventBadge(ev) {
+  const a = ev.channel === 'Security' && ev.provider === AUDIT_PROVIDER ? AUDIT[ev.level] : null;
+  return a ? html`<span class="lvl ${a.key}" title="${a.en}">${icon(a.icon)}<span>${a.label}</span></span>` : levelBadge(ev.level);
 }
 
 export const STATUS = {
@@ -36,7 +47,7 @@ export const STATUS = {
 };
 
 export function statusBadge(status) {
-  return html`<span class="status ${status}"><span class="dot"></span>${STATUS[status] ?? status}</span>`;
+  return html`<span class="status pc ${status}"><span class="dot"></span>${STATUS[status] ?? status}</span>`;
 }
 
 export const SOURCE_LABELS = {
@@ -77,5 +88,5 @@ export const SEVERITIES = {
 
 export function severityBadge(severity) {
   const s = SEVERITIES[severity] ?? SEVERITIES.info;
-  return html`<span class="lvl">${levelIcon(s.level)}<span>${s.label}</span></span>`;
+  return html`<span class="lvl ${LEVELS[s.level].key}">${levelIcon(s.level)}<span>${s.label}</span></span>`;
 }

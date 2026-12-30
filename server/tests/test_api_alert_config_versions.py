@@ -273,7 +273,7 @@ def test_disable_edit_then_enable_is_compared_with_the_last_enabled_version(clie
     source, _, weakened, changes = _versions()[-1]
     assert (source, weakened) == ("ui", True)
     assert [c["text"] for c in changes if c["weakens"]] == [
-        f"규칙 '로그온 실패 급증'(1000001) 다시 켬 — 판본 #{enabled_version}에서 켜져 있던 때와 비교: 건수 기준 10 → 99,999"]
+        f"규칙 '로그온 실패 급증'(1000001) 다시 켬 (판본 #{enabled_version} 대비) 건수 기준 10 → 99,999"]
     assert len(_config_alerts()) == before + 1
 
 
@@ -331,8 +331,8 @@ def test_renaming_onto_a_silenced_name_is_flagged(client):
     _, _, weakened, changes = _versions()[-1]
     assert weakened is True
     assert [c["text"] for c in changes if c["weakens"]] == [
-        ("규칙 '로그온 실패 급증'(1000001) 이름 '로그온 실패 급증' → '계정 잠금' (이전 발생 기록과의 연결이 끊김)"
-         " — 이 이름에 걸린 무음이 이 규칙에 적용됩니다")]
+        ("규칙 '로그온 실패 급증'(1000001) 이름 '로그온 실패 급증' → '계정 잠금' (이전 발생 기록과 연결되지 않음)"
+         ". 이 이름에 설정된 무음이 적용됩니다.")]
     _reset(client)
 
 
@@ -413,8 +413,8 @@ def test_report_lists_the_changes(client):
     assert al["config_changes_direct"] == sum(1 for v in _versions()[1:] if v[0] != "ui")
     wide = sql("SELECT count(*) FROM audit_log WHERE action = 'alerts.silence.create' AND (detail->>'wide')::boolean")[0][0]
     assert al["wide_silences_total"] == wide == 3   # 모든 규칙 1시간 · 한 규칙 3일 · 이어 붙인 하루+하루
-    assert any(t.startswith("탐지를 약하게 하는 알림 설정 변경") for t in texts)
-    assert any(t.startswith("화면을 거치지 않고 서버에서 고친 알림 설정") for t in texts)
+    assert any(t.startswith("탐지 약화 알림 설정 변경") for t in texts)
+    assert any(t.startswith("서버 파일을 직접 수정한 알림 설정 변경") for t in texts)
     assert any(t.startswith("넓은 무음 3건") for t in texts)
     page = render.html(payload)
     assert "알림 설정 변경" in page and "&lt;script&gt;점검&lt;/script&gt;" in page and "<script>점검" not in page

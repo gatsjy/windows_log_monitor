@@ -1,6 +1,6 @@
 {
   "title": "웹 서버 (IIS)",
-  "description": "IIS 접속 로그와 IIS 관련 Windows 이벤트. 5xx 는 오류, 401·403·429 는 경고로 분류됩니다.",
+  "description": "IIS 접속 로그와 IIS 관련 Windows 이벤트입니다. 5xx 는 오류, 401·403·429 는 경고로 분류합니다.",
   "time_range": "24h",
   "refresh_sec": 60,
   "widgets": [

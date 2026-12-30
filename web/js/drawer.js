@@ -1,18 +1,23 @@
 // 오른쪽에서 열리는 상세 패널 + 이벤트 상세 보기.
+// 두 가지로 열린다: 설정·편집은 화면을 덮는 패널(overlay), 이벤트 상세는 목록 옆에 붙는 패널(dock) — 목록을 보며 다음 로그로 넘어간다.
 import * as api from './api.js';
 import { can } from './auth.js';
 import { eventDoc } from './catalog.js';
+import { eventXml } from './eventxml.js';
+import { icon } from './icons.js';
 import { jsonView } from './jsonview.js';
-import { categoryLabel, levelBadge, sourceLabel } from './levels.js';
+import { LEVELS, categoryLabel, eventBadge, levelBadge, sourceLabel } from './levels.js';
+import { closePopover, openPopover } from './popover.js';
 import { accountKey, addTerm, aliasPath, formatTerm, parseTerms } from './querylang.js';
 import { runTest } from './ruletest.js';
-import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, navigate } from './util.js';
+import { searchContext as currentSearch } from './searchctx.js';
+import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, isolate, lockScroll, navigate, toast, ts, visible } from './util.js';
+
+// 이벤트 검색·실시간 화면이 열려 있으면 상세 패널의 값에서 지금 검색을 '좁히기'(조건 추가)·'제외'(-조건)할 수 있다 (B-01, searchctx.js)
+export { setSearchContext } from './searchctx.js';
 
 let current = null;
-// 이벤트 검색·실시간 화면이 열려 있는 동안: { query(): 지금 확정된 문장, apply(text): 문장을 바꿔 바로 검색 }
-// 상세 패널의 값에서 지금 검색을 '좁히기'(조건 추가)·'제외'(-조건)할 수 있게 한다 (B-01)
-let searchContext = null;
-export function setSearchContext(ctx) { searchContext = ctx; }
+let opener = null;   // 덮는 패널을 연 단추 — 닫으면 초점을 돌려준다
 
 const INT_KEYS = new Set(['event_id', 'level']);
 
@@ -26,6 +31,7 @@ function termOf(filter) {
   try {
     const parsed = parseTerms(formatTerm(term));
     const p = parsed[0];
+    if (/[\r\n]/.test(String(value))) return null;   // 한 줄 입력 칸을 거치며 줄바꿈이 띄어쓰기로 바뀐다 — 다른 조건이 된다
     const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
     return parsed.length === 1 && p.key === term.key && same(p.path, term.path) && same(p.values, term.values) ? term : null;
   } catch {
@@ -33,58 +39,101 @@ function termOf(filter) {
   }
 }
 
-function actions(filter) {
-  const term = termOf(filter);
-  const enc = (v) => JSON.stringify(v);
-  if (searchContext && term) {
-    return html` <a href="#" class="filter-link" data-act="only" data-filter='${enc(filter)}'>이 값만</a>
-      <a href="#" class="filter-link" data-act="narrow" data-filter='${enc(filter)}' title="지금 검색 문장에 이 조건을 더합니다">＋ 좁히기</a>
-      <a href="#" class="filter-link" data-act="exclude" data-filter='${enc(filter)}' title="지금 검색에서 이 값을 뺍니다">－ 제외</a>`;
-  }
-  return html` <a href="#" class="filter-link" data-act="only" data-filter='${enc(filter)}'>이 값으로 검색</a>
-    ${term ? html`<a href="#" class="filter-link" data-act="without" data-filter='${enc(filter)}'>제외하고 검색</a>` : ''}`;
-}
+const isWide = () => window.matchMedia('(min-width: 1240px)').matches;   // 패널이 목록 옆에 붙는 폭 (app.css .drawer.dock)
 
-// 값 + 개체 페이지 링크 (B-67) — 그 PC·계정·IP 의 알림·로그를 한 화면에서
-function entityValue(kind, value, text) {
-  if (value == null || value === '') return text || '–';
-  return html`${text} <a class="filter-link" href="${entityHash(kind, value)}" title="이 ${ENTITY_LABELS[kind]}의 알림·로그">개체 페이지</a>`;
+/** 이 값으로 할 수 있는 것. 문장으로 쓸 수 없는 값(빈 값·아주 긴 값·줄바꿈)은 검색 화면에서 더하거나 뺄 수 없다 — 단추를 두면 지금 검색을 통째로 갈아 치운다(검토에서 재현) */
+const canAct = (kind, filter) => Boolean(termOf(filter)) || (kind === 'narrow' && !currentSearch() && canSearch(filter));
+/** 이 값 하나로 검색을 열 수 있나 (빈 값은 조건이 되지 않고, 줄바꿈은 문장에 남지 않는다) */
+const canSearch = (filter) => { const v = String(Object.values(filter)[0]); return v !== '' && !/[\r\n]/.test(v); };
+
+/** 값 옆의 + (포함)·− (제외). 검색 화면이면 지금 문장에 더하고, 아니면 그 조건으로 검색을 연다 */
+function plusMinus(filter, label) {
+  const inSearch = Boolean(currentSearch());
+  const enc = JSON.stringify(filter);
+  return html`${canAct('narrow', filter) ? html`<button type="button" class="btn ghost icon" data-act="narrow" data-filter="${enc}" aria-label="${label} 포함" title="${inSearch ? '포함' : '이 값으로 검색'}">${icon('plus')}</button>` : ''}${
+    canAct('exclude', filter) ? html`<button type="button" class="btn ghost icon" data-act="exclude" data-filter="${enc}" aria-label="${label} 제외" title="${inSearch ? '제외' : '제외하고 검색'}">${icon('minus')}</button>` : ''}`;
 }
 
 function act(kind, filter) {
   const term = termOf(filter);
+  const ctx = currentSearch();
   if (kind === 'only' && term?.key === 'account') { searchBy({ query: formatTerm(term) }); return; }   // account 는 주소 파라미터가 없다
   if (kind === 'only' || !term) { searchBy(filter); return; }
-  if (kind === 'without') { searchBy({ query: formatTerm({ ...term, neg: true }) }); return; }
-  const ctx = searchContext;
-  closeDrawer();
-  ctx.apply(addTerm(ctx.query(), kind === 'exclude' ? { ...term, neg: true } : term));
+  if (!ctx) {
+    if (kind === 'exclude') searchBy({ query: formatTerm({ ...term, neg: true }) });
+    else if (term.key === 'account') searchBy({ query: formatTerm(term) });
+    else searchBy(filter);
+    return;
+  }
+  // 고치던 틀린 문장이 있으면 덮지 않는다 — 화면이 알린다(applySentence). 그때는 패널도 그대로
+  let next;
+  try { next = addTerm(ctx.query(), kind === 'exclude' ? { ...term, neg: true } : term); } catch {
+    toast('검색 문장의 오류를 수정하세요.', { type: 'error' });
+    return;
+  }
+  // 목록 옆에 붙은 패널은 열어 둔다 — 조건을 이어서 더할 수 있게. 목록을 덮는 좁은 화면에서는 결과가 보이게 닫는다
+  if (!isWide() && !ctx.broken?.()) closeDrawer();
+  ctx.apply(next);
+}
+
+/** 값을 눌렀을 때의 메뉴: 이 값만 검색 · 포함 · 제외 · 복사 */
+function pickMenu(anchor, filter, text) {
+  const inSearch = Boolean(currentSearch());
+  const term = termOf(filter);
+  const pop = openPopover(anchor, html`<div class="pop-menu ins-menu"><code>${text}</code>
+    ${canSearch(filter) ? html`<button type="button" class="pop-item" data-m="only">${inSearch ? '이 값만 검색' : '이 값으로 검색'}</button>` : ''}
+    ${inSearch && term ? html`<button type="button" class="pop-item" data-m="narrow">검색 문장에 추가</button>` : ''}
+    ${term ? html`<button type="button" class="pop-item" data-m="exclude">${inSearch ? '검색 문장에서 제외' : '제외하고 검색'}</button>` : ''}
+    <button type="button" class="pop-item" data-m="copy">값 복사</button></div>`, { label: '값으로 검색', width: 236 });
+  pop?.querySelector('button').focus();
+  pop?.addEventListener('click', async (e) => {
+    const kind = e.target.closest('[data-m]')?.dataset.m;
+    if (!kind) return;
+    closePopover();
+    if (kind !== 'copy') { act(kind, filter); return; }
+    try { await navigator.clipboard.writeText(String(Object.values(filter)[0])); toast('복사했습니다.', { type: 'success' }); } catch { toast('복사하지 못했습니다.', { type: 'error' }); }
+  });
 }
 
 export function closeDrawer() {
-  current?.();
+  const close = current;
   current = null;
+  close?.();
 }
 
-/** @returns {HTMLElement} 본문 요소 */
-export function openDrawer({ title, subtitle = '', actions = '' }) {
+/**
+ * dock: 목록 옆에 붙는 패널 — 화면을 가리지 않고 본문이 그만큼 좁아진다(좁은 화면에서는 위에 겹친다).
+ * @returns {HTMLElement} 본문 요소
+ */
+export function openDrawer({ title, subtitle = '', actions = '', dock = false }) {
+  if (!document.activeElement?.closest('#drawer-root')) opener = document.activeElement;
+  const from = opener;
+  const still = dock && Boolean(document.querySelector('.drawer.dock'));   // 다음 로그로 넘어갈 때마다 미끄러져 들어오지 않게
   closeDrawer();
   const root = document.getElementById('drawer-root');
   root.innerHTML = html`
-    <div class="drawer-overlay"></div>
-    <aside class="drawer" role="dialog" aria-modal="true">
+    ${dock ? '' : html`<div class="drawer-overlay"></div>`}
+    <aside class="drawer${dock ? ' dock' : ''}${still ? ' still' : ''}" role="${dock ? 'complementary' : 'dialog'}" aria-label="${title}" ${dock ? '' : html`aria-modal="true" tabindex="-1"`}>
       <div class="drawer-head">
-        <div><h2>${title}</h2>${subtitle ? html`<div class="page-sub">${subtitle}</div>` : ''}</div>
-        <div class="toolbar">${actions}<button class="btn ghost sm" data-close aria-label="닫기">닫기 ✕</button></div>
+        <div class="drawer-title"><h2>${title}</h2>${subtitle ? html`<div class="page-sub">${subtitle}</div>` : ''}</div>
+        <div class="toolbar">${actions}<button class="btn ghost sm icon" type="button" data-close aria-label="닫기" title="닫기 (Esc)">${icon('close', 18)}</button></div>
       </div>
       <div class="drawer-body"></div>
     </aside>`;
+  document.body.classList.toggle('docked', dock);
+  const unlock = dock ? null : lockScroll();   // 뒤 화면의 막대와 패널의 막대가 나란히 두 줄 보였다
+  const release = dock ? null : isolate(root);   // 덮는 패널이 열린 동안 Tab 이 뒤 화면의 단추로 가지 않게
   // 안의 입력 칸이 Esc 를 이미 썼으면(자동완성 닫기·되돌리기) 패널은 닫지 않는다
   const onKey = (ev) => { if (ev.key === 'Escape' && !ev.defaultPrevented) closeDrawer(); };
   document.addEventListener('keydown', onKey);
-  root.querySelector('.drawer-overlay').addEventListener('click', closeDrawer);
+  root.querySelector('.drawer-overlay')?.addEventListener('click', closeDrawer);
   root.querySelector('[data-close]').addEventListener('click', closeDrawer);
-  current = () => { document.removeEventListener('keydown', onKey); root.innerHTML = ''; };
+  current = () => { document.removeEventListener('keydown', onKey); document.body.classList.remove('docked'); unlock?.(); release?.(); root.innerHTML = '';
+    if (dock || document.activeElement !== document.body) return;
+    // 뒤의 목록이 그 사이 다시 그려졌으면 같은 줄을 찾는다
+    const back = from?.isConnected ? from : from?.dataset?.key && [...document.querySelectorAll('[data-key]')].find((x) => x.dataset.key === from.dataset.key);
+    if (back) back.focus({ preventScroll: true }); };
+  if (!dock) root.querySelector('.drawer').focus({ preventScroll: true });   // 옆에 붙는 패널은 초점을 옮기지 않는다 — 목록에서 ↑↓ 로 넘긴다
   return root.querySelector('.drawer-body');
 }
 
@@ -130,27 +179,27 @@ function contextLogs(body, ev) {
     const rows = [...[...state.before].reverse(), { ...ev, base: true }, ...state.after];
     const edge = (direction, label, none) => (state.more[direction]
       ? html`<button class="btn sm" type="button" data-ctx-more="${direction}">${label}</button>`
-      : html`<span class="muted" style="font-size:12.5px">${none}</span>`);
-    box.innerHTML = html`<div style="margin:4px 0 6px">${edge('before', `더 앞 ${CONTEXT_PAGE}건`, '이 앞에는 로그가 없습니다')}</div>
+      : html`<span class="muted small">${none}</span>`);
+    box.innerHTML = html`<div class="ctx-edge">${edge('before', `이전 ${CONTEXT_PAGE}건 더 보기`, '이전 로그가 없습니다.')}</div>
       <div class="table-wrap"><table class="table ctx-table"><tbody>${rows.map((r) => html`<tr class="${r.base ? 'ctx-base' : ''}"
-          ${r.base ? '' : html`data-ctx-id="${r.id}" title="이 로그 상세 보기"`}>
-        <td class="nowrap num">${fmtTime(r.ts)}</td><td>${levelBadge(r.level)}</td>
+          ${r.base ? '' : html`data-ctx-id="${r.id}" title="상세 보기" tabindex="0"`}>
+        <td class="nowrap">${ts(r.ts)}</td><td>${levelBadge(r.level)}</td>
         <td class="nowrap ink-2">${sourceLabel(r.source)}${r.event_id != null ? ` · ${r.event_id}` : ''}</td>
         <td class="ctx-msg">${(r.message || '').slice(0, 160)}</td></tr>`)}</tbody></table></div>
-      <div style="margin:6px 0 4px">${edge('after', `더 뒤 ${CONTEXT_PAGE}건`, '이 뒤에는 로그가 없습니다')}</div>`;
+      <div class="ctx-edge">${edge('after', `다음 ${CONTEXT_PAGE}건 더 보기`, '다음 로그가 없습니다.')}</div>`;
     box.querySelectorAll('[data-ctx-more]').forEach((b) => b.addEventListener('click', () => more(b.dataset.ctxMore)));
     box.querySelectorAll('[data-ctx-id]').forEach((tr) => tr.addEventListener('click', () => openEvent(Number(tr.dataset.ctxId))));
   }
   body.querySelector('[data-ctx-open]').addEventListener('click', load);
   seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     state.same = b.dataset.v;
-    seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    seg.querySelectorAll('button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
     if (state.open) load();
   }));
 }
 
 // 계정 잠김 원인 (B-68): 같은 사용자의 로그온 실패(4625·4771·4776)를 접속지·PC 마다. 헬프데스크가 4740 → 4771 → 4625 를 손으로 따라가던 것
-const LOCKOUT_EVENTS = { 4625: '로그온 실패', 4771: 'Kerberos 사전 인증 실패', 4776: 'NTLM 확인 실패' };
+const LOCKOUT_EVENTS = { 4625: '로그온 실패', 4771: 'Kerberos 사전 인증 실패', 4776: 'NTLM 인증 실패' };
 
 // 규칙 시험 (B-52): 규칙 목록은 고를 때 한 번만 불러온다 (상세를 열 때마다 알림 설정을 읽지 않게)
 function ruleTest(body, ev) {
@@ -182,106 +231,193 @@ async function lockoutCause(box, ev) {
     box.innerHTML = errorBox(err);
     return;
   }
-  box.innerHTML = res.items.length ? html`<p class="muted" style="font-size:12.5px;margin:0 0 6px">
-      접속지가 많은 순 — 가장 위가 오래된 비밀번호를 계속 넣는 곳일 가능성이 큽니다(휴대폰 메일·매핑 드라이브·예약 작업·서비스 계정 등).</p>
-    <div class="table-wrap"><table class="table ctx-table"><thead><tr><th>접속지 IP</th><th>기록한 PC</th><th>무엇</th>
+  box.innerHTML = res.items.length ? html`<p class="muted small">
+      실패 횟수가 많은 순입니다. 이전 비밀번호가 저장된 메일 앱, 네트워크 드라이브, 예약 작업, 서비스 계정을 확인하세요.</p>
+    <div class="table-wrap"><table class="table ctx-table"><thead><tr><th>접속지 IP</th><th>기록 PC</th><th>이벤트</th>
       <th class="r">횟수</th><th>처음</th><th>마지막</th></tr></thead>
-      <tbody>${res.items.map((i) => html`<tr><td class="nowrap num">${i.ip ?? html`<span class="muted">(없음)</span>`}</td>
+      <tbody>${res.items.map((i) => html`<tr><td class="nowrap mono">${i.ip ?? html`<span class="muted">(없음)</span>`}</td>
         <td class="nowrap">${i.host}</td><td class="nowrap ink-2">${LOCKOUT_EVENTS[i.event_id] ?? i.event_id}</td>
-        <td class="r num"><b>${fmtNum(i.n)}</b></td><td class="nowrap muted">${fmtTime(i.first_ts)}</td>
-        <td class="nowrap">${fmtTime(i.last_ts)}</td></tr>`)}</tbody></table></div>`
-    : html`<p class="muted">잠김 30분 전~5분 뒤에 ${res.username} 의 로그온 실패가 없습니다 — 도메인 컨트롤러의 감사 정책(Kerberos 인증·자격 증명 확인)이 켜져 있는지 확인하세요.</p>`;
+        <td class="r num"><b>${fmtNum(i.n)}</b></td><td class="nowrap">${ts(i.first_ts)}</td>
+        <td class="nowrap">${ts(i.last_ts)}</td></tr>`)}</tbody></table></div>`
+    : html`<p class="muted">계정 잠금 전후(30분 전~5분 뒤)에 ${res.username} 계정의 로그온 실패가 없습니다. 도메인 컨트롤러의 감사 정책(Kerberos 인증, 자격 증명 확인)을 확인하세요.</p>`;
 }
 
-/** 이벤트 하나의 상세. ev 에 raw 가 있으면(실시간 화면) 그대로, 아니면 id 로 조회 */
-export async function openEvent(evOrId) {
-  const body = openDrawer({ title: '이벤트 상세' });
+// Windows 보안 감사의 작업 범주(Task) — 이벤트 뷰어의 '작업 범주' 칸. 에이전트는 번호만 보낸다
+const AUDIT_TASKS = {
+  12544: '로그온', 12545: '로그오프', 12546: '계정 잠금', 12548: '특수 로그온', 13312: '프로세스 생성', 13313: '프로세스 종료',
+  13568: '감사 정책 변경', 13824: '사용자 계정 관리', 13825: '컴퓨터 계정 관리', 13826: '보안 그룹 관리',
+  14336: '자격 증명 확인', 14337: 'Kerberos 서비스 티켓', 14339: 'Kerberos 인증',
+};
+function taskCategory(ev) {
+  const task = ev.raw?.Task;
+  if (task == null || task === '' || Number(task) === 0) return null;
+  const name = ev.provider === 'Microsoft-Windows-Security-Auditing' ? AUDIT_TASKS[task] : null;
+  return name ? html`${name} <span class="muted mono">${task}</span>` : html`<span class="mono">${task}</span>`;
+}
+
+const copyLabel = () => html`${icon('copy')}복사`;
+function bindCopy(btn, text) {
+  btn?.addEventListener('click', async () => {
+    let ok = true;
+    try { await navigator.clipboard.writeText(text()); } catch { ok = false; }
+    btn.innerHTML = html`${icon(ok ? 'check' : 'close')}${ok ? '복사됨' : '복사 실패'}`;
+    setTimeout(() => { btn.innerHTML = copyLabel(); }, 1400);
+  });
+}
+
+let lastPane = 'message';   // 다음 로그로 넘어가도 보던 탭 그대로
+let lastRaw = 'json';
+const MESSAGE_LINES = 12;   // 이보다 긴 원문은 접어 두고 '전체 보기' — 바로 아래의 원본이 밀려나지 않게
+let opening = 0;
+
+/**
+ * 이벤트 하나의 상세. ev 에 raw 가 있으면(실시간 화면) 그대로, 아니면 id 로 조회.
+ * nav: 목록에서 열었을 때 이전·다음 로그로 {prev, next}
+ */
+export async function openEvent(evOrId, { nav = null } = {}) {
+  const my = ++opening;
+  const body = openDrawer({
+    title: '이벤트 상세', dock: true,
+    actions: nav ? html`<button class="btn ghost sm icon" type="button" data-prev aria-label="이전 로그" title="이전 로그 (↑)">${icon('up', 18)}</button>
+      <button class="btn ghost sm icon" type="button" data-next aria-label="다음 로그" title="다음 로그 (↓)">${icon('down', 18)}</button>` : '',
+  });
+  const panel = body.closest('.drawer');
+  panel.querySelector('[data-prev]')?.addEventListener('click', () => nav.prev());
+  panel.querySelector('[data-next]')?.addEventListener('click', () => nav.next());
   body.innerHTML = '<div class="skeleton"></div>';
   let ev;
   try {
     ev = typeof evOrId === 'object' && evOrId.raw ? evOrId : await api.get(`/api/events/${typeof evOrId === 'object' ? evOrId.id : evOrId}`);
   } catch (err) {
-    body.innerHTML = errorBox(err);
+    if (my === opening) body.innerHTML = errorBox(err);
     return;
   }
+  if (my !== opening || !body.isConnected) return;   // 그 사이 다른 로그로 넘어갔거나 닫았다
 
   const doc = eventDoc(ev.event_id, ev.source);
-  const row = (label, value, filter) => html`
-    <dt>${label}</dt>
-    <dd>${value ?? '–'}${filter ? actions(filter) : ''}</dd>`;
+  const xml = ev.source === 'winevtlog' ? eventXml(ev.raw) : null;
+  const code = ev.source === 'iis' ? 'HTTP' : 'ID';
+  const task = taskCategory(ev);
+  // 한 줄: 이름 | 값(누르면 메뉴) | 개체 페이지 · 포함 · 제외. filter 가 없는 줄(시각 등)은 값만
+  const row = (label, value, { filter = null, text = '', entity = null, mono = true } = {}) => {
+    const none = value == null || value === '';
+    return html`<div class="ins-row"><dt>${label}</dt>
+      <dd>${none ? html`<span class="muted">–</span>` : filter
+        ? html`<button type="button" class="ins-val${mono ? ' mono' : ''}" data-val='${JSON.stringify(filter)}' data-text="${text || value}" aria-haspopup="dialog" aria-expanded="false">${value}</button>`
+        : html`<span class="ins-val${mono ? ' mono' : ''}">${value}</span>`}</dd>
+      <span class="ins-act">${entity && !none ? html`<a class="btn ghost icon" href="${entityHash(entity[0], entity[1])}" aria-label="${text || value} ${ENTITY_LABELS[entity[0]]}별 알림·로그" title="${ENTITY_LABELS[entity[0]]}별 알림·로그">${icon('activity')}</a>` : ''}${
+        filter && !none ? plusMinus(filter, `${label} ${text || value}`) : ''}</span></div>`;
+  };
+  const ms = new Date(ev.ts).getMilliseconds();
+  const account = ev.username ? accountKey(ev.username) : null;
+  const lines = (ev.message || '').split(/\r?\n/).length;
+  const long = lines > MESSAGE_LINES || (ev.message || '').length > 1200;
 
+  panel.querySelector('.drawer-title').innerHTML = html`<div class="ins-top">${eventBadge(ev)}
+      <span class="muted mono">${ev.event_id != null ? `${code} ${ev.event_id}` : sourceLabel(ev.source)}</span></div>
+    <h2>${doc || ev.summary || ev.provider || ev.channel || sourceLabel(ev.source)}</h2>`;
+
+  body.classList.add('ins');
   body.innerHTML = html`
-    <div class="toolbar" style="margin-bottom:14px">
-      ${levelBadge(ev.level)}
-      <span class="muted">·</span>
-      <b>${ev.provider || ev.channel || sourceLabel(ev.source)}</b>
-      ${ev.event_id != null ? html`<span class="muted">이벤트 ${ev.event_id}${doc ? ` · ${doc}` : ''}</span>` : ''}
-    </div>
-    <dl class="kv">
-      ${row('발생 시각', html`${fmtTime(ev.ts)} <span class="muted">(${fmtRelative(ev.ts)})</span>`)}
+    ${doc && ev.summary ? html`<p class="ins-summary">${ev.summary}</p>` : ''}
+    <dl class="ins-sum">
+      ${row('수준', levelBadge(ev.level), { filter: { level: ev.level }, text: LEVELS[ev.level]?.label ?? String(ev.level), mono: false })}
+      ${row('시각', html`${fmtTime(ev.ts)}${ms ? html`<span class="muted">.${String(ms).padStart(3, '0')}</span>` : ''} <span class="muted ins-rel">${fmtRelative(ev.ts)}</span>`)}
+      ${row('PC', ev.host, { filter: { host: ev.host }, entity: ['host', ev.host] })}
+      ${row('채널', ev.channel, { filter: { channel: ev.channel }, mono: false })}
+      ${row(ev.source === 'iis' ? 'HTTP 상태' : '이벤트 ID', ev.event_id, { filter: { event_id: ev.event_id } })}
+      ${row('분류', ev.category && categoryLabel(ev.category), { filter: { category: ev.category }, mono: false })}
+      ${row('사용자', ev.username, { filter: { user: ev.username } })}
+      ${account ? row('계정', account, { filter: { account }, entity: ['user', account] }) : ''}
+      ${row('IP', ev.src_ip, { filter: { ip: ev.src_ip }, entity: ['ip', ev.src_ip] })}
+      ${row('공급자', ev.provider, { filter: { provider: ev.provider }, mono: false })}
+      ${task ? row('작업 범주', task, { mono: false }) : ''}
+      ${row('소스', sourceLabel(ev.source), { filter: { source: ev.source }, mono: false })}
       ${row('수집 시각', fmtTime(ev.received_at))}
-      ${row('PC', entityValue('host', ev.host, ev.host), { host: ev.host })}
-      ${row('분류', categoryLabel(ev.category), ev.category ? { category: ev.category } : null)}
-      ${row('소스', sourceLabel(ev.source), { source: ev.source })}
-      ${row('채널', ev.channel, ev.channel ? { channel: ev.channel } : null)}
-      ${row('공급자', ev.provider, ev.provider ? { provider: ev.provider } : null)}
-      ${row(ev.source === 'iis' ? 'HTTP 상태' : '이벤트 ID', ev.event_id, ev.event_id != null ? { event_id: ev.event_id } : null)}
-      ${row('수준', levelBadge(ev.level), { level: ev.level })}
-      ${ev.username ? row('사용자', ev.username, { user: ev.username }) : ''}
-      ${ev.username ? row('계정(표기 통일)', html`<code title="HOSP\\kim·kim@hosp.local·KIM 처럼 표기가 달라도 같은 계정으로 찾습니다">${accountKey(ev.username)}</code>${entityValue('user', accountKey(ev.username), '')}`,
-        { account: accountKey(ev.username) }) : ''}
-      ${ev.src_ip ? row('접속 IP', entityValue('ip', ev.src_ip, ev.src_ip), { ip: ev.src_ip }) : ''}
     </dl>
-    ${ev.summary ? html`<div class="section-title">요약</div><p class="summary-line">${ev.summary}</p>` : ''}
-    ${ev.decoded?.length ? html`<div class="section-title">코드 풀이</div>
-      <dl class="kv">${ev.decoded.map((d) => html`<dt>${d.field}</dt><dd><code>${d.value}</code> <span class="ink-2">${d.meaning}</span></dd>`)}</dl>` : ''}
-    ${ev.event_id === 4740 && ev.source === 'winevtlog' && ev.id != null ? html`<div class="section-title"
-        style="display:flex;justify-content:space-between;align-items:center">
-      <span>계정 잠김 원인 <span class="muted" style="font-weight:400">잠김 30분 전~5분 뒤의 로그온 실패</span></span>
-      <button class="btn sm" type="button" data-lockout>찾기</button></div><div data-lockout-out></div>` : ''}
-    <div class="section-title">메시지</div>
-    <pre class="message-box">${ev.message || '(메시지 없음)'}</pre>
-    ${ev.id != null ? html`<div class="section-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-      <span>앞뒤 로그 <span class="muted" style="font-weight:400">같은 PC 에서 이 로그 전후</span></span>
-      <span class="toolbar"><span class="seg" data-ctx-same><button data-v="host" class="on">같은 PC</button><button data-v="source">같은 소스만</button></span>
-        <button class="btn sm" type="button" data-ctx-open>보기</button></span>
-    </div>
-    <div data-ctx></div>` : ''}
-    ${ev.id != null && can('alerts.manage') ? html`<div class="section-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-      <span>규칙 시험 <span class="muted" style="font-weight:400">이 로그가 규칙 조건에 맞는지 조건마다</span></span>
-      <span class="toolbar"><select class="select" data-rt-rule aria-label="시험할 규칙"><option value="">규칙 고르기…</option></select>
-        <button class="btn sm" type="button" data-rt-run>시험</button></span></div>
-    <div data-rt-out></div>` : ''}
-    <div class="section-title" style="display:flex;justify-content:space-between;align-items:center">
-      <span>원본 데이터 (에이전트가 보낸 그대로)</span>
-      <button class="btn sm" data-copy>JSON 복사</button>
-    </div>
-    <div class="hint-box" style="margin-bottom:8px">${searchContext ? '값을 클릭하면 그 값으로 검색을 좁히거나 제외할 수 있습니다.' : '값을 클릭하면 그 값을 가진 이벤트만 검색합니다.'}</div>
-    <div data-picked></div>
-    <div data-json></div>`;
+    <nav class="tabs ins-tabs" aria-label="상세 구역">${[['message', '메시지'], ['raw', xml ? '원본 JSON·XML' : '원본 JSON'], ['context', '앞뒤 로그']].map(([k, label]) => html`
+      <button type="button" data-pane-tab="${k}">${label}</button>`)}</nav>
 
-  const bind = (root) => root.querySelectorAll('[data-act]').forEach((a) => a.addEventListener('click', (e) => {
-    e.preventDefault();
-    act(a.dataset.act, JSON.parse(a.dataset.filter));
-  }));
-  bind(body);
-  jsonView(body.querySelector('[data-json]'), ev.raw, (path, value) => {
-    const filter = { [`f.${aliasPath(path)}`]: value };
-    if (!searchContext) { searchBy(filter); return; }
-    // 검색 화면에서는 고를 수 있게: 이 값만 / 좁히기 / 제외
-    const picked = body.querySelector('[data-picked]');
-    picked.innerHTML = html`<div class="picked-bar"><code>${aliasPath(path)} = ${value}</code>${actions(filter)}</div>`;
-    bind(picked);
+    <section class="ins-pane" data-pane="message" aria-label="메시지">
+      <div class="code-head"><h3>메시지</h3><button class="btn ghost sm" type="button" data-copy-msg>${copyLabel()}</button></div>
+      <pre class="message-box${long ? ' folded' : ''}">${ev.message ? visible(ev.message) : '(메시지 없음)'}</pre>
+      ${long ? html`<button class="btn ghost sm ins-more" type="button" data-msg-more>전체 보기 <span class="muted num">${fmtNum(lines)}줄</span></button>` : ''}
+      ${ev.decoded?.length ? html`<h3>코드 의미</h3>
+        <dl class="ins-codes">${ev.decoded.map((d) => html`<dt>${d.field}</dt><dd><code>${d.value}</code> ${d.meaning}</dd>`)}</dl>` : ''}
+      ${ev.event_id === 4740 && ev.source === 'winevtlog' && ev.id != null ? html`<div class="code-head"><h3>계정 잠금 원인</h3>
+          <button class="btn sm" type="button" data-lockout>조회</button></div>
+        <p class="muted small">잠금 30분 전부터 5분 뒤까지의 로그온 실패</p><div data-lockout-out></div>` : ''}
+    </section>
+
+    <section class="ins-pane" data-pane="raw" aria-label="수집 원본">
+      <div class="code-head"><h3>수집 원본</h3>${xml ? html`<span class="seg" role="group" aria-label="원본 형식" data-raw-kind><button type="button" data-v="json">JSON</button><button type="button" data-v="xml">XML</button></span>` : ''}
+        <button class="btn ghost sm" type="button" data-copy>${copyLabel()}</button></div>
+      <div data-raw="json" data-json></div>
+      ${xml ? html`<div data-raw="xml" hidden><p class="muted small">수집한 값을 이벤트 뷰어의 XML 형식으로 변환한 내용입니다. 수집 원본은 JSON입니다.</p>
+        <pre class="message-box mono">${visible(xml)}</pre></div>` : ''}
+    </section>
+
+    <section class="ins-pane" data-pane="context" aria-label="앞뒤 로그">
+      ${ev.id != null ? html`<div class="code-head"><h3>앞뒤 로그</h3><span class="seg" role="group" aria-label="앞뒤 로그의 범위" data-ctx-same><button type="button" data-v="host" class="on" aria-pressed="true">같은 PC</button><button type="button" data-v="source" aria-pressed="false">같은 소스</button></span>
+          <button class="btn sm" type="button" data-ctx-open>조회</button></div>
+        <div data-ctx></div>` : html`<h3>앞뒤 로그</h3><p class="muted small">실시간 화면에서는 앞뒤 로그를 조회할 수 없습니다. 이벤트 검색에서 조회하세요.</p>`}
+      ${ev.id != null && can('alerts.manage') ? html`<h3>규칙 시험 <span class="muted">조건별 일치 여부</span></h3>
+        <div class="toolbar"><select class="select grow" data-rt-rule aria-label="시험할 규칙"><option value="">규칙 선택</option></select>
+          <button class="btn" type="button" data-rt-run>시험</button></div>
+        <div data-rt-out></div>` : ''}
+    </section>`;
+
+  body.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, JSON.parse(b.dataset.filter))));
+  body.querySelectorAll('[data-val]').forEach((b) => b.addEventListener('click', () => pickMenu(b, JSON.parse(b.dataset.val), b.dataset.text)));
+
+  // 구역 단추: 한 줄로 이어진 상세에서 그 구역으로 민다. 다음 로그로 넘어가도 보던 구역 그대로
+  const tabsEl = body.querySelector('.ins-tabs');
+  const paneEls = [...body.querySelectorAll('[data-pane]')];
+  let jumpedAt = 0;
+  function markPane(name) {
+    lastPane = name;
+    body.querySelectorAll('[data-pane-tab]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.paneTab === name);
+      b.setAttribute('aria-current', String(b.dataset.paneTab === name));
+    });
+  }
+  function showPane(name) {
+    markPane(name);
+    jumpedAt = Date.now();
+    const pane = paneEls.find((x) => x.dataset.pane === name);
+    body.scrollTop += pane.getBoundingClientRect().top - body.getBoundingClientRect().top - tabsEl.offsetHeight;
+    // 첫 구역은 요약까지 함께 보이게 맨 위로
+    if (name === 'message') body.scrollTop = 0;
+  }
+  body.querySelectorAll('[data-pane-tab]').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.paneTab)));
+  body.addEventListener('scroll', () => {
+    if (Date.now() - jumpedAt < 300) return;   // 끝까지 밀리지 않는 마지막 구역을 골랐을 때 고른 표시가 되돌아가지 않게
+    const line = tabsEl.getBoundingClientRect().bottom + 24;
+    markPane([...paneEls].reverse().find((x) => x.getBoundingClientRect().top <= line)?.dataset.pane ?? 'message');
+  }, { passive: true });
+
+  const rawKind = () => (xml ? lastRaw : 'json');
+  function showRaw(kind) {
+    lastRaw = kind;
+    body.querySelectorAll('[data-raw]').forEach((x) => { x.hidden = x.dataset.raw !== kind; });
+    body.querySelectorAll('[data-raw-kind] button').forEach((b) => { b.classList.toggle('on', b.dataset.v === kind); b.setAttribute('aria-pressed', String(b.dataset.v === kind)); });
+  }
+  body.querySelectorAll('[data-raw-kind] button').forEach((b) => b.addEventListener('click', () => showRaw(b.dataset.v)));
+  if (xml) showRaw(lastRaw);
+
+  const rawFilter = (path, value) => ({ [`f.${aliasPath(path)}`]: value });
+  jsonView(body.querySelector('[data-json]'), ev.raw, (path, value, anchor) => pickMenu(anchor, rawFilter(path, value), `${aliasPath(path)} = ${value}`), {
+    onAct: (kind, path, value) => act(kind, rawFilter(path, value)),
+    canAct: (kind, path, value) => canAct(kind, rawFilter(path, value)),
+  });
+  body.querySelector('[data-msg-more]')?.addEventListener('click', (e) => {
+    body.querySelector('.message-box').classList.remove('folded');
+    e.currentTarget.remove();
   });
   if (ev.id != null) contextLogs(body, ev);
   if (body.querySelector('[data-rt-rule]')) ruleTest(body, ev);
   body.querySelector('[data-lockout]')?.addEventListener('click', () => lockoutCause(body.querySelector('[data-lockout-out]'), ev));
-  body.querySelector('[data-copy]').addEventListener('click', async (e) => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(ev.raw, null, 2));
-      e.target.textContent = '복사됨';
-    } catch {
-      e.target.textContent = '복사 실패';
-    }
-  });
+  bindCopy(body.querySelector('[data-copy-msg]'), () => ev.message || '');
+  bindCopy(body.querySelector('[data-copy]'), () => (rawKind() === 'xml' ? xml : JSON.stringify(ev.raw, null, 2)));
+  if (lastPane !== 'message') showPane(lastPane); else markPane('message');
 }

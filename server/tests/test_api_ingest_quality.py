@@ -68,11 +68,11 @@ def test_quality_columns_report_and_readiness(client):
 
     payload = client.portal.call(builder.build, "daily", now - timedelta(days=1), now + timedelta(days=1))
     texts = [a["text"] for a in payload["attention"]]
-    assert any(x.startswith("필드 수가 템플릿과 다른 Windows 이벤트 2건 — DC-Q") for x in texts)
-    assert any("원문 그대로 둔 IIS 줄 1건" in x for x in texts) and any("5분 넘게 미래인 로그 1건 — PC-FUTURE" in x for x in texts)
-    assert any("1시간 넘게 늦게 들어온 로그 150건" in x for x in texts)
+    assert any(x.startswith("필드 수가 템플릿과 다른 Windows 이벤트 2건: DC-Q") for x in texts)
+    assert any("원문으로 저장한 IIS 로그 1건" in x for x in texts) and any("5분 넘게 미래인 로그 1건: PC-FUTURE" in x for x in texts)
+    assert any("1시간 이상 늦게 수신한 로그 150건" in x for x in texts)
     page = render.html(payload, 1)
-    assert "수집 품질 — 해석이 깨졌거나 늦게 온 로그" in page and "PC-LATE" in page
+    assert "수집 품질 (해석 오류·지연 수신)" in page and "PC-LATE" in page
     assert "수집 품질" not in render.html({k: v for k, v in payload.items() if k != "ingest_quality"}, 1)   # 옛 보고서도 그린다
 
     items = {i.key: i for i in readiness.judge(client.portal.call(readiness.collect, now))}

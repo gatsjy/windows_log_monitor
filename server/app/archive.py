@@ -182,7 +182,7 @@ async def archive_partition(partition: str, start: datetime, end: datetime,
     if rows != expected:
         for g in groups.values():
             g.discard()
-        raise ArchiveError(f"{partition}: 기록한 행 수({rows})와 파티션 행 수({expected})가 다릅니다")
+        raise ArchiveError(f"{partition}: 기록한 행 수({rows})와 파티션 행 수({expected})가 다릅니다.")
 
     created = datetime.now(UTC).isoformat()
     base = {"partition": partition, "from": start.isoformat(), "to": end.isoformat(), "created_at": created, "format": FORMAT}
@@ -227,7 +227,7 @@ def verify(partition: str, tier: str | None = None) -> dict[str, Any]:
         return {**meta, "ok": False, "problem": "파일 없음"}
     actual = sha256_file(path)
     return {**meta, "ok": actual == meta["sha256"], "actual_sha256": actual,
-            "problem": None if actual == meta["sha256"] else "해시 불일치 (파일이 바뀌었을 수 있음)"}
+            "problem": None if actual == meta["sha256"] else "해시 불일치 (파일 변경 가능성)"}
 
 
 async def restore(partition: str, hold_days: int, actor: str) -> int:
@@ -235,11 +235,11 @@ async def restore(partition: str, hold_days: int, actor: str) -> int:
     hold_days 동안 자동 정리에서 제외한다."""
     metas = [m for m in list_archives() if m["partition"] == partition]
     if not metas:
-        raise ArchiveError(f"{partition}: 보관 파일이 없습니다")
+        raise ArchiveError(f"{partition}: 보관 파일이 없습니다.")
     checks = [await asyncio.to_thread(verify, partition, m["tier"]) for m in metas]
     for checked in checks:
         if not checked["ok"]:
-            raise ArchiveError(f"{checked['file']}: {checked['problem']} — 복원하지 않습니다")
+            raise ArchiveError(f"{checked['file']}: {checked['problem']}. 복원을 중지했습니다.")
     start, end = datetime.fromisoformat(checks[0]["from"]), datetime.fromisoformat(checks[0]["to"])
     restored = derived = 0
     async with await db.connect_autocommit() as conn:
@@ -248,7 +248,7 @@ async def restore(partition: str, hold_days: int, actor: str) -> int:
         existing = (await (await conn.execute(
             sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(partition)))).fetchone())["n"]
         if existing:
-            raise ArchiveError(f"{partition} 파티션에 이미 {existing}건이 있습니다 (이미 복원됨?)")
+            raise ArchiveError(f"{partition} 파티션에 이미 {existing:,}건이 있습니다. 복원된 상태인지 확인하세요.")
         async with conn.transaction():
             # 같은 행이 두 파일에 있을 수 있다(만들다 멈춘 달을 등급 이름을 바꾼 뒤 다시 만듦 — 검토에서 재현) — 임시 표에 모은 뒤 겹치는 것은 한 번만
             staging = sql.Identifier(f"restore_{partition}")

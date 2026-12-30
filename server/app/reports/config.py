@@ -41,18 +41,18 @@ def clean(body: dict[str, Any], known_targets: set[str]) -> dict[str, Any]:
         part = cfg[key]
         part["enabled"] = bool(part.get("enabled"))
         if not _TIME.match(str(part.get("time", ""))):
-            raise ReportConfigError(f"{'일간' if key == 'daily' else '주간'} 보고서 시각은 HH:MM 입니다 (예: 09:00)")
+            raise ReportConfigError(f"{'일간' if key == 'daily' else '주간'} 보고서 시각은 HH:MM 형식으로 입력하세요 (예: 09:00).")
     try:
         weekday = int(cfg["weekly"].get("weekday", 1))
     except (TypeError, ValueError) as exc:
-        raise ReportConfigError("주간 보고서 요일은 1(월)~7(일)입니다") from exc
+        raise ReportConfigError("주간 보고서 요일은 1(월)~7(일) 중에서 선택하세요.") from exc
     if not 1 <= weekday <= 7:
-        raise ReportConfigError("주간 보고서 요일은 1(월)~7(일)입니다")
+        raise ReportConfigError("주간 보고서 요일은 1(월)~7(일) 중에서 선택하세요.")
     cfg["weekly"]["weekday"] = weekday
     names = sorted({str(t).strip() for t in cfg["targets"] if str(t).strip()})
     unknown = [n for n in names if n not in known_targets]
     if unknown:
-        raise ReportConfigError(f"없는 받는 곳: {', '.join(unknown)} — 환경설정의 수신 그룹·웹훅 이름을 고르세요")
+        raise ReportConfigError(f"등록되지 않은 받는 곳입니다: {', '.join(unknown)}. 환경설정에서 수신 그룹·웹훅 이름을 확인하세요.")
     cfg["targets"] = names
     return {"daily": {k: cfg["daily"][k] for k in ("enabled", "time")},
             "weekly": {k: cfg["weekly"][k] for k in ("enabled", "weekday", "time")}, "targets": names}

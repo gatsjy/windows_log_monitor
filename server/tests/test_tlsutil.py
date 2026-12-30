@@ -182,7 +182,7 @@ def test_preflight(tmp_path):
     assert tlsutil.preflight(SimpleNamespace(tls_mode="off", trusted_proxies=("10.0.0.5", "10.0.0.0/24", "fd00::/8"))) == []
     bad = tlsutil.preflight(SimpleNamespace(tls_mode="yes", trusted_proxies=("*", "0.0.0.0/0", "::/0", "abc")))
     assert len(bad) == 5 and "off 또는 on" in bad[0] and "'*'" in bad[1] and "모든 주소" in bad[2] and "모든 주소" in bad[3]
-    assert "IP 나 CIDR" in bad[4]
+    assert "IP 또는 CIDR" in bad[4]
     # uvicorn 은 호스트 비트가 있는 대역·IPv4 매핑 주소를 조용히 무시한다 — 여기서 막고 바른 값을 알려 준다
     bad = tlsutil.preflight(SimpleNamespace(tls_mode="off", trusted_proxies=("10.0.0.5/24", "::ffff:10.0.0.5")))
     assert "10.0.0.0/24 또는 10.0.0.5" in bad[0] and "IPv4 주소로" in bad[1] and "10.0.0.5" in bad[1]
@@ -238,7 +238,7 @@ def test_status_problems(tmp_path):
     s, *_ = _files(b, now=datetime.now(UTC) - timedelta(days=800))
     s.public_url = "https://monitor.corp.local"
     st = tlsutil.status(s)
-    assert st.problems[0][0] == "error" and "만료됐습니다" in st.problems[0][1]
+    assert st.problems[0][0] == "error" and "만료되어" in st.problems[0][1]
     assert any("인증서 이름에 없습니다" in t for _, t in st.problems)
     assert not st.ca_ok and any(lv == "error" and "X509 code 10" in t for lv, t in st.problems)
 

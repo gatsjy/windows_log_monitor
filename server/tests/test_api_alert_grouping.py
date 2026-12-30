@@ -127,8 +127,9 @@ def test_storm_of_300_is_two_messages(client):
     ids = fire(client, "서비스 비정상 종료", [f"PC-{i:03d}" for i in range(300)])
     drain(client)
     assert posts() == []                                        # 같은 규칙 알림을 모으는 중
-    [(held,)] = sql("SELECT count(*) FROM alert_deliveries WHERE alert_id = ANY(%s) AND status = 'pending'"
-                    " AND next_attempt_at > now() + interval '20 seconds'", (ids,))
+    # 가장 먼저 들어온 알림부터 30초 — '지금부터 몇 초 뒤'로 보면 300건을 넣는 데 10초 넘게 걸리는 느린 PC 에서 실패했다
+    [(held,)] = sql("SELECT count(*) FROM alert_deliveries WHERE alert_id = ANY(%s) AND status = 'pending' AND next_attempt_at ="
+                    " (SELECT min(queued_at) FROM alert_deliveries WHERE alert_id = ANY(%s)) + interval '30 seconds'", (ids, ids))
     assert held == 300
     passed("서비스 비정상 종료", 31)
     drain(client)

@@ -24,11 +24,11 @@ const ALL_OPTIONS = [...new Set(Object.values(TYPE_OPTIONS).flat())];
 // 조건을 쓰는 위젯 — 나머지는 조건·기간 칸을 보이지 않는다 (dashboard.js takesQuery 와 같은 판단)
 export const takesQuery = (w) => ['timeseries', 'top', 'events'].includes(w.type) || (w.type === 'stat' && (w.metric || 'count') === 'count');
 
-export const METRICS = [['count', '건수'], ['agents', 'PC 수 (연결 중/전체)'], ['rate', '초당 수집 건수']];
+export const METRICS = [['count', '건수'], ['agents', 'PC 수 (온라인/전체)'], ['rate', '분당 수집 건수']];
 export const GROUPS = [['level', '수준'], ['channel', '채널'], ['host', 'PC'], ['source', '소스'], ['event_id', '이벤트 ID']];
 export const TOP_FIELDS = [['host', 'PC'], ['user', '사용자'], ['account', '계정(표기 통일)'], ['ip', 'IP'], ['event_id', '이벤트 ID'],
   ['channel', '채널'], ['provider', '공급자'], ['category', '분류'], ['source', '소스'], ['level', '수준']];
-export const COLORS = [['var(--critical)', '심각(빨강)'], ['var(--serious)', '오류'], ['var(--warning)', '경고(주황)'], ['var(--accent)', '강조(파랑)']];
+export const COLORS = [['var(--critical)', '심각·오류(빨강)'], ['var(--warning)', '경고(주황)'], ['var(--accent)', '강조(남보라)']];   // var(--serious)는 심각과 같은 색 — 저장된 것만 그대로
 
 // ---- 서버와 같은 규칙 (routers/dashboards.py — NUMBER_RANGES·REFRESH_MAX·RELATIVE_RE·UNIT_SEC·RELATIVE_MAX_SEC·COLOR_RE·MAX_TITLE)
 export const NUMBER_RANGES = { w: [1, 12], limit: [1, 1000], buckets: [4, 400], height: [60, 2000] };
@@ -54,8 +54,8 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 /** 저장할 수 없는 글자(NUL·짝 없는 서로게이트) — 서버 _check_text 와 같은 경로 이름으로 */
 function checkText(value, where, out) {
   if (typeof value === 'string') {
-    if (value.includes('\u0000')) out.push({ path: where, message: 'NUL 문자가 있습니다' });
-    else if (!isWellFormed(value)) out.push({ path: where, message: '저장할 수 없는 글자가 있습니다 (잘린 이모지 등)' });
+    if (value.includes('\u0000')) out.push({ path: where, message: 'NUL 문자가 있습니다. 삭제하세요.' });
+    else if (!isWellFormed(value)) out.push({ path: where, message: '저장할 수 없는 글자가 있습니다. 삭제하세요.' });
   } else if (Array.isArray(value)) {
     value.forEach((v, i) => checkText(v, `${where}[${i}]`, out));
   } else if (isObject(value)) {
@@ -70,25 +70,25 @@ const isWellFormed = (s) => (typeof s.isWellFormed === 'function' ? s.isWellForm
 function checkVariables(raw, out) {
   if (raw == null) return;
   if (!Array.isArray(raw) || raw.length > MAX_VARS) {
-    out.push({ path: 'variables', message: `${MAX_VARS}개까지의 배열이어야 합니다` });
+    out.push({ path: 'variables', message: `최대 ${MAX_VARS}개의 배열이어야 합니다.` });
     return;
   }
   const names = new Set();
   raw.forEach((v, i) => {
     const where = `variables[${i}]`;
     if (!isObject(v) || typeof v.name !== 'string' || !VAR_NAME_RE.test(v.name)) {
-      out.push({ path: `${where}.name`, message: '영문 소문자로 시작하는 32자 이내 이름 (주소의 var-<이름>)' });
+      out.push({ path: `${where}.name`, message: '영문 소문자로 시작해야 하며 영문 소문자, 숫자, _ 를 32자까지 쓸 수 있습니다.' });
       return;
     }
-    if (names.has(v.name)) out.push({ path: `${where}.name`, message: `이름이 겹칩니다 (${v.name})` });
+    if (names.has(v.name)) out.push({ path: `${where}.name`, message: `이름이 겹칩니다: ${v.name}` });
     names.add(v.name);
     const key = v.key;
     if (typeof key !== 'string' || !(VAR_KEYS.includes(key) || (key.startsWith('f.') && key.slice(2).split('.').some(Boolean)))) {
-      out.push({ path: `${where}.key`, message: `${VAR_KEYS.join(', ')} 또는 f.<원본 경로>` });
+      out.push({ path: `${where}.key`, message: `${VAR_KEYS.join(', ')}, f.<원본 경로> 중 하나여야 합니다.` });
       return;
     }
     for (const opt of ['label', 'default']) {
-      if (opt in v && typeof v[opt] !== 'string') out.push({ path: `${where}.${opt}`, message: '문자열이어야 합니다' });
+      if (opt in v && typeof v[opt] !== 'string') out.push({ path: `${where}.${opt}`, message: '문자열이어야 합니다.' });
     }
     const dflt = typeof v.default === 'string' ? v.default.trim() : '';
     if (dflt) {
@@ -111,46 +111,46 @@ const legacyFieldCount = (query) => Object.keys(query).filter((k) => k.startsWit
  */
 export function validateDashboard(doc) {
   const out = [];
-  if (!isObject(doc)) return [{ path: '', message: '대시보드는 JSON 객체여야 합니다' }];
+  if (!isObject(doc)) return [{ path: '', message: '대시보드는 JSON 객체여야 합니다.' }];
   checkText(doc, '대시보드', out);
   checkVariables(doc.variables, out);
   if ('time_range' in doc && !isRelative(doc.time_range)) {
-    out.push({ path: 'time_range', message: '상대 기간이어야 합니다 (예: 24h, 7d, 2w — 9999일 이내)' });
+    out.push({ path: 'time_range', message: '9999일 이내의 상대 기간이어야 합니다. 예: 24h, 7d, 2w' });
   }
   if ('refresh_sec' in doc && !(isInt(doc.refresh_sec) && doc.refresh_sec >= 0 && doc.refresh_sec <= REFRESH_MAX)) {
-    out.push({ path: 'refresh_sec', message: `0~${REFRESH_MAX} 정수여야 합니다 (0 = 주기 동기화 끔)` });
+    out.push({ path: 'refresh_sec', message: `0~${REFRESH_MAX} 정수여야 합니다. 0은 자동 동기화를 끕니다.` });
   }
   if (!Array.isArray(doc.widgets)) {
-    out.push({ path: 'widgets', message: '배열이 필요합니다' });
+    out.push({ path: 'widgets', message: '배열이어야 합니다.' });
     return out;
   }
   doc.widgets.forEach((w, i) => {
     const where = `widgets[${i}]`;
     if (!isObject(w) || !WIDGET_TYPES.includes(w.type)) {
-      out.push({ path: `${where}.type`, message: `${WIDGET_TYPES.join(', ')} 중 하나여야 합니다` });
+      out.push({ path: `${where}.type`, message: `${WIDGET_TYPES.join(', ')} 중 하나여야 합니다.` });
       return;
     }
     if ('query' in w && !isObject(w.query)) {
-      out.push({ path: `${where}.query`, message: '객체여야 합니다' });
+      out.push({ path: `${where}.query`, message: '객체여야 합니다.' });
       return;
     }
     // 길이는 서버(Python len = 코드 포인트)와 같게 — JS length(UTF-16)로 재면 이모지 제목이 화면에서만 막힌다
     if ('title' in w && !(typeof w.title === 'string' && Array.from(w.title).length <= MAX_TITLE)) {
-      out.push({ path: `${where}.title`, message: `${MAX_TITLE}자 이내 문자열이어야 합니다` });
+      out.push({ path: `${where}.title`, message: `${MAX_TITLE}자 이내 문자열이어야 합니다.` });
     }
     for (const [key, [low, high]] of Object.entries(NUMBER_RANGES)) {
-      if (key in w && !(isInt(w[key]) && w[key] >= low && w[key] <= high)) out.push({ path: `${where}.${key}`, message: `${low}~${high} 정수여야 합니다` });
+      if (key in w && !(isInt(w[key]) && w[key] >= low && w[key] <= high)) out.push({ path: `${where}.${key}`, message: `${low}~${high} 정수여야 합니다.` });
     }
     if ('since' in w && !isRelative(w.since)) {
-      out.push({ path: `${where}.since`, message: '상대 기간이어야 합니다 (예: 7d, 2w — 9999일 이내)' });
+      out.push({ path: `${where}.since`, message: '9999일 이내의 상대 기간이어야 합니다. 예: 7d, 2w' });
     }
     if ('color' in w && !(typeof w.color === 'string' && COLOR_RE.test(w.color))) {
-      out.push({ path: `${where}.color`, message: 'var(--이름) 또는 #16진수여야 합니다 (예: var(--critical), #d64545)' });
+      out.push({ path: `${where}.color`, message: 'var(--이름) 또는 #16진수여야 합니다. 예: var(--critical), #d64545' });
     }
     const text = w.query?.query;
     if (text !== undefined && text !== null) {
       if (typeof text !== 'string') {
-        out.push({ path: `${where}.query.query`, message: '문자열이어야 합니다' });
+        out.push({ path: `${where}.query.query`, message: '문자열이어야 합니다.' });
       } else {
         try {
           parseTerms(text, { fieldBudget: LIMITS.max_fields - legacyFieldCount(w.query) });
@@ -224,7 +224,7 @@ export function newWidget(type) {
   if (type === 'top') Object.assign(base, { field: 'host', limit: 8 });
   if (type === 'events') base.limit = 20;
   if (type === 'alerts') base.limit = 10;
-  if (type === 'text') base.text = '여기에 안내문을 씁니다.';
+  if (type === 'text') base.text = '안내문을 입력하세요.';
   return base;
 }
 

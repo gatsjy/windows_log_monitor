@@ -183,7 +183,7 @@ def test_bad_sentence_is_400_with_position(ctx):
     body = r.json()
     assert body["detail"].startswith("검색 문장 15번째 글자 'hots':")
     assert body["query_error"] == {"param": "query", "code": "unknown_key", "start": 14, "end": 18,
-                                   "message": "알 수 없는 조건 'hots' 입니다. 'host' 를 찾으셨나요? 글자 그대로 찾으려면 따옴표로 감싸세요."}
+                                   "message": "알 수 없는 조건 'hots' 입니다. 비슷한 이름: 'host'. 글자 그대로 찾으려면 따옴표로 감싸세요."}
     # 같은 이름을 두 번(빈 값 포함) 보내면 거절 — 실행한 문장과 접속기록이 어긋나지 않게
     twice = ctx["admin"].get("/api/events?query=user%3Aadmin&query=&limit=5")
     assert twice.status_code == 400 and "한 번만" in twice.json()["detail"]

@@ -1,0 +1,216 @@
+/* =========================================================================
+   Log Monitor — 디자인 토큰 (ADR-082). 화면의 색·선·글자·크기는 전부 여기서만 정한다.
+   원칙
+     1) 바탕은 흑연, 선은 1px 반투명. 구역은 그림자·둥근 카드가 아니라 선으로만 나눈다. 모서리는 4px(누르는 것·배지)와 6px(구역·뜨는 창) 둘.
+     2) 강조는 색이 아니라 밝기: 주 단추·켠 스위치는 다크에서 오프화이트, 밝은 화면에서 차콜. 고른 자리만 절제한 인디고(다크)·차콜(밝게).
+        색은 뜻이 있는 곳 — 로그 수준, 상태, MITRE·ISMS 태그, 전송 암호화, 원문의 구문 — 에만 쓰고 늘 아이콘이나 글자와 함께.
+     3) 관제 화면의 밀도: 본문 12.5px, 로그 한 줄 24px, 누르는 것 28·24px.
+     4) 시각·이벤트 ID·IP·사용자·SID·규칙 문장·원본·해시는 고정폭 + 같은 폭 숫자(--mono, app.css .mono).
+   기본은 다크, 밝은 화면은 헤더에서 고른 사람만([data-theme="light"]).
+   파일 순서: tokens → app(뼈대·공용 부품) → logs · detect · monitor · ops(화면 묶음)
+   ========================================================================= */
+
+/* 글꼴은 이 서버의 /assets/fonts/ 에서만 받는다 — 폐쇄망이라 외부 주소(CDN)를 쓰지 않는다.
+   파일이 없으면 --font·--mono 의 다음 글꼴(윈도 기본: Segoe UI·맑은 고딕, Consolas)로 그린다.
+   Pretendard·JetBrains Mono 모두 SIL OFL 1.1 (web/assets/fonts/ 의 OFL 파일) */
+@font-face {
+  font-family: "Pretendard Variable";
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+  src: url("/assets/fonts/PretendardVariable.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: local("JetBrains Mono"), local("JetBrainsMono-Regular"), url("/assets/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+
+  /* ---- 면 */
+  --page: #08090a;
+  --surface: #111215;
+  --surface-2: #16171b;      /* 표 머리줄·안내 상자·안쪽 면 */
+  --surface-3: #2a2c33;      /* 스크롤 막대·눌린 것 */
+  --raised: #191a1f;         /* 뜨는 창 (메뉴·고르기·확인 창) */
+  --hover: rgba(255, 255, 255, 0.035);
+  --fill: rgba(255, 255, 255, 0.045);    /* 고르기 칸의 바탕·안쪽 상자 */
+  --fill-2: rgba(255, 255, 255, 0.085);  /* 고른 메뉴·올린 칩 */
+  --overlay: rgba(3, 4, 5, 0.62);
+
+  /* ---- 글자 */
+  --ink: #ececef;
+  --ink-2: #b3b8c2;
+  --muted: #878c97;
+  --icon: #64748b;           /* 선 아이콘의 기본색 (icons.js) */
+
+  /* ---- 선 */
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.17);
+  --grid: rgba(255, 255, 255, 0.05);
+  --baseline: rgba(255, 255, 255, 0.16);
+
+  /* ---- 강조: 채우는 것(단추·스위치·체크)은 오프화이트, 고른 자리는 인디고 선 + 옅은 면 */
+  --accent: #e6e7ea;
+  --accent-strong: #ffffff;
+  --on-accent: #0b0c0e;
+  --select: #7480e0;
+  --accent-wash: rgba(116, 128, 224, 0.15);
+  --accent-ink: #a7aef3;     /* 글자로 쓰는 강조색 */
+  --focus: #8490f5;
+  --danger: #c93036;         /* 되돌릴 수 없는 일의 단추 바탕 */
+  --danger-strong: #b3262d;
+  --on-danger: #ffffff;
+
+  /* ---- 상태 — 아이콘 + 글자와 항상 함께 */
+  --good: #10b981;
+  --good-ink: #34d399;
+  --good-line: rgba(16, 185, 129, 0.38);
+  --warning: #f59e0b;
+  --warn-ink: #fbb040;
+  --warn-line: rgba(245, 158, 11, 0.4);
+  --serious: #ef4444;
+  --critical: #ef4444;       /* 심각·오류를 합친 수, 끊김·실패. 수준 하나는 --lvl-N */
+  --bad-ink: #f98080;
+  --bad-line: rgba(239, 68, 68, 0.42);
+
+  /* ---- 로그 수준: 점·막대 색 / 배지 글자 / 배지 바탕.
+     막대에서 맞붙는 심각·오류·경고는 색각 이상에서도 갈리게 계산해 고른 값이다 (design.test.mjs 가 잰다) */
+  --lvl-1: #cc2222;  --lvl-1-ink: #ffffff;  --lvl-1-bg: #b4232c;
+  --lvl-2: #f96a6a;  --lvl-2-ink: #f98080;  --lvl-2-bg: rgba(239, 68, 68, 0.13);
+  --lvl-3: #f59e0b;  --lvl-3-ink: #f5a524;  --lvl-3-bg: rgba(245, 158, 11, 0.13);
+  --lvl-4: #4f6d9e;  --lvl-4-ink: #9db6dd;  --lvl-4-bg: rgba(94, 130, 190, 0.14);
+  --lvl-5: #474b55;  --lvl-5-ink: #878c97;  --lvl-5-bg: rgba(255, 255, 255, 0.05);
+  --audit-fail: #f43f5e;  --audit-fail-ink: #fb7a90;  --audit-fail-bg: rgba(244, 63, 94, 0.13);
+  --audit-ok: #10b981;    --audit-ok-ink: #34d399;    --audit-ok-bg: rgba(16, 185, 129, 0.1);
+
+  /* ---- 태그: 1px 고리 + 글자 (면은 칠하지 않는다) */
+  --mitre-ink: #b9a7f2;  --mitre-line: rgba(160, 138, 236, 0.42);
+  --isms-ink: #6fcac3;   --isms-line: rgba(79, 178, 170, 0.42);
+
+  /* ---- 구문 강조: 검색 문장·원본 JSON */
+  --syn-key: #8fb4ee;
+  --syn-str: #d5d8de;
+  --syn-num: #e3b679;
+  --syn-bool: #cf9fe0;
+  --syn-neg: #f98080;
+  --syn-op: #7f8591;
+  /* 규칙 문장은 두 테마 모두 어두운 터미널 상자 */
+  --term-bg: #0c0e12;
+  --term-line: rgba(255, 255, 255, 0.1);
+  --term-ink: #ccd0d8;
+  --term-key: #8fb4ee;
+  --term-str: #a9cf96;
+  --term-num: #e3b679;
+  --term-act: #f98080;
+  --term-op: #7f8591;
+
+  /* ---- 그래프: 계열이 하나면 무채색 — 색은 수준의 몫 */
+  --data: #7b8294;
+  /* 범주(categorical) 색 — 순서 고정, 순환 금지. 이웃한 색끼리 색각 이상에서도 갈리는지 계산해 고른 순서다 */
+  --s1: #6e79db; --s2: #d9702f; --s3: #2aa38b; --s4: #bd8c14;
+  --s5: #cc5c93; --s6: #5f9433; --s7: #3b8fc4; --s8: #d85a50;
+  --s-other: #6b707a;
+
+  /* ---- 뜨는 것에만 그림자 */
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 10px 28px rgba(0, 0, 0, 0.45);
+  --selection: rgba(116, 128, 224, 0.4);
+  --tooltip-bad: #f98080;      /* 알림 토스트의 표시 — 바탕이 두 테마 모두 어둡다 */
+  --tooltip-warn: #f5a524;
+  --tooltip-good: #34d399;
+  --tooltip-bg: #1c1d23;
+  --tooltip-ink: #ececef;
+  --tooltip-line: rgba(255, 255, 255, 0.14);
+  --paper: #ffffff;          /* 인쇄용 문서(점검 보고서) 바탕 — 다크에서도 종이처럼 흰색 그대로 */
+
+  /* ---- 글자 크기: 꼬리표 11 · 보조 12 · 본문 12.5 · 구역 제목 14 · 큰 제목 16 · 큰 숫자 20 */
+  --fs-cap: 11px;
+  --fs-sm: 12px;
+  --fs-base: 12.5px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --font: "Pretendard Variable", "Segoe UI", "Malgun Gothic", sans-serif;
+  /* 고정폭 글꼴에는 한글이 없다 — 한글 글꼴을 적어 두지 않으면 윈도가 도트 글꼴(굴림체)로 그린다 */
+  --mono: "JetBrains Mono", Consolas, Menlo, "Pretendard Variable", "Malgun Gothic", monospace;
+
+  /* ---- 크기: 누르는 것 28·24, 로그 한 줄 24, 헤더 44, 사이드바 210 (손가락 화면은 app.css 끝에서 키운다) */
+  --ctl: 28px;
+  --ctl-sm: 24px;
+  --row: 24px;
+  --mast-h: 44px;
+  --side-w: 210px;
+  --dock-w: 448px;
+  --gutter: 14px;            /* 본문의 좌우 여백 */
+  --pad: 12px;               /* 구역 안쪽 여백 */
+  --gap: 10px;               /* 구역 사이 */
+
+  --radius: 6px;             /* 구역·뜨는 창 */
+  --radius-sm: 4px;          /* 누르는 것·입력 칸·배지 */
+
+  --fade-x: linear-gradient(90deg, #000 calc(100% - 24px), transparent);   /* 옆으로 미는 줄의 오른쪽 끝 */
+  --fade-y: linear-gradient(#000 calc(100% - 20px), transparent);          /* 위아래로 미는 곳의 아래 끝 */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f5f5f6;
+  --surface-3: #d6d8dd;
+  --raised: #ffffff;
+  --hover: rgba(17, 18, 22, 0.035);
+  --fill: rgba(17, 18, 22, 0.05);
+  --fill-2: rgba(17, 18, 22, 0.085);
+  --overlay: rgba(17, 18, 22, 0.34);
+  --ink: #131417;
+  --ink-2: #3d4049;
+  --muted: #646873;
+  --border: rgba(17, 18, 22, 0.11);
+  --border-strong: rgba(17, 18, 22, 0.24);
+  --grid: rgba(17, 18, 22, 0.06);
+  --baseline: rgba(17, 18, 22, 0.24);
+  --accent: #1a1b1f;
+  --accent-strong: #000000;
+  --on-accent: #ffffff;
+  --select: #2b2d34;
+  --accent-wash: rgba(17, 18, 22, 0.07);
+  --accent-ink: #1a1b1f;
+  --focus: #5560cf;
+  --good: #0f9f6e;
+  --good-ink: #046a4e;
+  --good-line: rgba(4, 106, 78, 0.4);
+  --warning: #d98200;
+  --warn-ink: #8a4b08;
+  --warn-line: rgba(176, 98, 0, 0.45);
+  --serious: #dc2f2f;
+  --critical: #dc2f2f;
+  --bad-ink: #b91c1c;
+  --bad-line: rgba(185, 28, 28, 0.4);
+  --lvl-1: #8f1420;  --lvl-1-bg: #8f1420;
+  --lvl-2: #e04545;  --lvl-2-ink: #b91c1c;  --lvl-2-bg: rgba(224, 69, 69, 0.1);
+  --lvl-3: #e08a00;  --lvl-3-ink: #8a4b08;  --lvl-3-bg: rgba(224, 138, 0, 0.14);
+  --lvl-4: #6f8fc0;  --lvl-4-ink: #33507f;  --lvl-4-bg: rgba(60, 98, 160, 0.1);
+  --lvl-5: #b9bcc4;  --lvl-5-ink: #646873;  --lvl-5-bg: rgba(17, 18, 22, 0.05);
+  --audit-fail: #e11d48;  --audit-fail-ink: #be123c;  --audit-fail-bg: rgba(225, 29, 72, 0.09);
+  --audit-ok: #0f9f6e;    --audit-ok-ink: #046a4e;    --audit-ok-bg: rgba(15, 159, 110, 0.1);
+  --mitre-ink: #5a3fb0;  --mitre-line: rgba(90, 63, 176, 0.36);
+  --isms-ink: #0d645f;   --isms-line: rgba(13, 100, 95, 0.38);
+  --syn-key: #20509c;
+  --syn-str: #26282e;
+  --syn-num: #8a4b08;
+  --syn-bool: #7a2f8f;
+  --syn-neg: #b91c1c;
+  --syn-op: #6b6f7a;
+  --data: #6b7180;
+  --s1: #5e6ad2; --s2: #dd6a2c; --s3: #1f9d86; --s4: #cf9a10;
+  --s5: #cf5a93; --s6: #4c7f24; --s7: #2f7fb5; --s8: #cc463d;
+  --s-other: #9ba0aa;
+  --shadow: 0 10px 28px rgba(17, 18, 22, 0.14), 0 1px 3px rgba(17, 18, 22, 0.08);
+  --tooltip-bg: #1b1c21;
+}

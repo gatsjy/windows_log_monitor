@@ -93,7 +93,7 @@ pgdata_decide() {
 
   # 업그레이드: 기록한 폴더(.env)나 --pgdata 를 지킨다. 둘 다 없으면 지금처럼 아무것도 하지 않는다
   if [ -n "$want" ] && [ -n "$rec" ] && [ "$want" != "$rec" ]; then
-    echo "error DB 데이터는 이미 $rec 에 있습니다 — 다른 폴더로 옮기는 것은 자동으로 하지 않습니다 (docs/AIRGAP.md §7.6 'DB 데이터 옮기기')"
+    echo "error DB 데이터는 이미 $rec 에 있습니다 — 다른 폴더로 옮기는 것은 자동으로 하지 않습니다. deploy/airgap/move-pgdata.sh 로 옮기세요 (docs/AIRGAP.md §7.6)"
     return
   fi
   target=${want:-$rec}
@@ -101,7 +101,7 @@ pgdata_decide() {
   if [ "$exists" = 1 ]; then
     if [ "$dev" = "$target" ]; then echo "reuse $target"; return; fi
     if [ -z "$rec" ]; then
-      echo "error 지금 DB 는 $(pgdata_where "$name") 에 있습니다 — --pgdata 로 옮기는 것은 자동으로 하지 않습니다 (docs/AIRGAP.md §7.6 'DB 데이터 옮기기')"
+      echo "error 지금 DB 는 $(pgdata_where "$name") 에 있습니다 — --pgdata 로 옮기는 것은 자동으로 하지 않습니다. deploy/airgap/move-pgdata.sh 로 옮기세요 (docs/AIRGAP.md §7.6)"
     else
       echo "error DB 볼륨 $name 가 $rec 가 아니라 $(pgdata_where "$name") 를 가리킵니다 — 덮지 않습니다. 볼륨을 지운 채 compose 로 올려 빈 볼륨이 새로 생겼을 수 있습니다 (docs/AIRGAP.md §12)"
     fi

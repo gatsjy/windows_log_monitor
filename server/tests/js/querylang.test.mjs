@@ -8,7 +8,7 @@ import { CATEGORY_LABELS, LEVELS } from '../../../web/js/levels.js';
 import { fieldValue, getPath, matchesQuery } from '../../../web/js/livefilter.js';
 import {
   CATEGORIES, LEVEL_NAMES, QueryError, accountKey, addTerm, compileQuery, cpToUtf16, foldParams, formatQuery, parseTerms, rawText,
-  setKey, setLevels, termJson, tokenAt, utf16ToCp,
+  includedValues, setKey, setLevels, termJson, tokenAt, utf16ToCp,
 } from '../../../web/js/querylang.js';
 
 const CASES = JSON.parse(readFileSync(new URL('../querylang_cases.json', import.meta.url), 'utf8'));
@@ -61,6 +61,14 @@ test('edits: 드롭다운·수준 칩·상세 패널이 문장을 고치는 규�
   for (const c of CASES.edits) {
     assert.equal(ops[c.op](c.text, ...c.args), c.result, `${c.op}(${JSON.stringify(c.text)}, ${JSON.stringify(c.args)})`);
   }
+});
+
+test('includedValues: 고른 PC 읽기 — 없음은 [], 겹치지 않으면 null', () => {
+  const of = (text) => includedValues(parseTerms(text), 'host');
+  assert.deepEqual(of('timeout -host:A'), []);
+  assert.deepEqual(of('host:B,A,B x'), ['B', 'A']);
+  assert.deepEqual(of('host:A,B host:B,C'), ['B']);
+  assert.equal(of('host:A host:B'), null);
 });
 
 test('원본 값 글자 표현은 PostgreSQL #>> 와 같다', () => {

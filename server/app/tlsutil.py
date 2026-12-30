@@ -71,9 +71,9 @@ def _unreadable(path: str) -> str | None:
     except FileNotFoundError:
         return "없습니다"
     except IsADirectoryError:
-        return "폴더입니다(파일 경로를 적으세요)"
+        return "폴더입니다. 파일 경로를 지정하세요"
     except PermissionError:
-        return "권한이 없어 읽을 수 없습니다 (소유자 uid 10001(api), 권한 0600 으로)"
+        return "권한이 없어 읽을 수 없습니다 (소유자 uid 10001, 권한 0600 필요)"
     except OSError as exc:
         return f"읽을 수 없습니다 ({exc.strerror or exc})"
 
@@ -90,10 +90,9 @@ def _key_load_error(exc: ssl.SSLError, key_file: str = "") -> str:
     text = f"{exc.reason or ''} {exc}".upper()
     # OpenSSL 은 암호 걸린 키를 'PEM lib' 로만 알리기도 해서 파일 머리도 본다
     if (key_file and _encrypted(key_file)) or "DECRYPT" in text or "PASSWORD" in text or "PASS PHRASE" in text:
-        return ("키에 암호가 걸려 있습니다. 암호 없는 키로 바꾸세요 (예: openssl pkey -in 암호키.key -out server.key) — "
-                "api 는 기동할 때 암호를 물을 곳이 없습니다.")
+        return "키에 암호가 걸려 있습니다. 암호 없는 키로 변환하세요 (예: openssl pkey -in 암호키.key -out server.key)."
     if "MISMATCH" in text:
-        return "인증서와 키가 짝이 맞지 않습니다 — 그 인증서를 만들 때 쓴 키를 두세요."
+        return "인증서와 키의 짝이 맞지 않습니다. 인증서를 만들 때 사용한 키를 지정하세요."
     return f"인증서나 키가 PEM 형식이 아니거나 읽을 수 없습니다 ({exc.reason or exc})."
 
 
@@ -105,7 +104,7 @@ def preflight(s: Any) -> list[str]:
     for item in s.trusted_proxies:
         # '*' 나 /0 을 믿으면 누구나 X-Forwarded-For 로 IP 를 속인다 — 로그인 시도 제한·감사로그 IP·PC 마지막 IP 가 흔들린다
         if item == "*":
-            errors.append("WLM_TRUSTED_PROXIES 에 '*' 를 쓸 수 없습니다. 리버스 프록시의 IP 나 대역만 적으세요.")
+            errors.append("WLM_TRUSTED_PROXIES 에 '*' 를 사용할 수 없습니다. 리버스 프록시의 IP 또는 대역을 입력하세요.")
             continue
         try:
             # uvicorn 과 같은 해석(strict). 호스트 비트가 있는 대역(10.0.0.5/24)은 uvicorn 이 오류 없이 무시해
@@ -115,22 +114,21 @@ def preflight(s: Any) -> list[str]:
             try:
                 loose = ipaddress.ip_network(item, strict=False)
             except ValueError:
-                errors.append(f"WLM_TRUSTED_PROXIES 의 {item!r} 은 IP 나 CIDR 이 아닙니다.")
+                errors.append(f"WLM_TRUSTED_PROXIES 의 {item!r} 은 IP 또는 CIDR 형식이 아닙니다.")
                 continue
-            errors.append(f"WLM_TRUSTED_PROXIES 의 {item!r} 은 대역 표기가 틀렸습니다(호스트 비트). "
-                          f"{loose} 또는 {item.split('/')[0]} 로 적으세요.")
+            errors.append(f"WLM_TRUSTED_PROXIES 의 {item!r} 은 대역 표기가 올바르지 않습니다. "
+                          f"{loose} 또는 {item.split('/')[0]} 로 입력하세요.")
             continue
         if net.prefixlen == 0:
-            errors.append(f"WLM_TRUSTED_PROXIES 에 모든 주소({item})를 넣을 수 없습니다. 리버스 프록시의 IP 나 대역만 적으세요.")
+            errors.append(f"WLM_TRUSTED_PROXIES 에 모든 주소({item})를 지정할 수 없습니다. 리버스 프록시의 IP 또는 대역을 입력하세요.")
         elif net.version == 6 and net.network_address.ipv4_mapped:
-            errors.append(f"WLM_TRUSTED_PROXIES 의 {item!r} 는 IPv4 주소로 적으세요 ({net.network_address.ipv4_mapped}) — "
-                          "접속 주소는 IPv4 로 비교됩니다.")
+            errors.append(f"WLM_TRUSTED_PROXIES 의 {item!r} 는 IPv4 주소로 입력하세요 ({net.network_address.ipv4_mapped}).")
     if s.tls_mode == "on":
         missing = [f"{label} {path} 이(가) {why}" for label, path in (("인증서", s.tls_cert_file), ("키", s.tls_key_file))
                    if (why := _unreadable(path))]
         if missing:
             errors.append(f"WLM_TLS=on 인데 {'; '.join(missing)}. python -m app.cli tls-init 으로 만들거나 "
-                          "사내 인증서를 tls/ 에 두세요 (docs/AIRGAP.md §7.5).")
+                          "사내 인증서를 tls/ 에 저장하세요 (docs/AIRGAP.md §7.5).")
         else:
             try:
                 ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(s.tls_cert_file, s.tls_key_file,
@@ -146,18 +144,18 @@ def preflight(s: Any) -> list[str]:
 
 # OpenSSL 의 확인 오류 번호 → 고치는 방법 (에이전트 로그의 'X509 code' 와 같은 번호)
 _VERIFY_HINTS = {
-    2: "ca.crt 에 루트 CA 가 아니라 중간(발급) CA 를 넣었습니다 — 자체 서명된 루트 CA 를 넣으세요",
-    9: "인증서가 아직 유효하지 않습니다 — 서버·PC 시계(NTP)나 인증서의 시작 시각을 확인하세요",
-    10: "인증서(서버 또는 CA)가 만료됐습니다 — tls-renew 로 갱신하세요",
-    18: "서버 인증서가 자체 서명입니다 — CA 가 발급한 인증서를 쓰세요(tls-init)",
-    19: "ca.crt 가 서버 인증서를 발급한 CA 가 아닙니다 — 다른 CA 입니다",
-    20: "ca.crt 가 서버 인증서를 발급한 CA 가 아니거나, server.crt 에 중간 CA 가 빠졌습니다",
+    2: "ca.crt 가 루트 CA 가 아닌 중간(발급) CA 입니다. 루트 CA 로 교체하세요",
+    9: "인증서가 아직 유효하지 않습니다. 서버·PC 시계(NTP)와 인증서 시작 시각을 확인하세요",
+    10: "서버 또는 CA 인증서가 만료되었습니다. tls-renew 로 갱신하세요",
+    18: "서버 인증서가 자체 서명 인증서입니다. CA 가 발급한 인증서를 사용하세요 (tls-init)",
+    19: "ca.crt 가 서버 인증서를 발급한 CA 와 다른 CA 입니다",
+    20: "ca.crt 가 서버 인증서를 발급한 CA 가 아니거나 server.crt 에 중간 CA 가 없습니다",
     21: "ca.crt 가 서버 인증서를 발급한 CA 가 아닙니다",
-    24: "연쇄 안의 인증서가 CA 가 아닙니다(basicConstraints)",
-    26: "서버 인증용(EKU serverAuth) 인증서가 아닙니다",
-    47: "서버 인증서의 이름이 CA 의 이름 제한 밖입니다 — 그 이름을 허용하는 CA 가 필요합니다",
+    24: "인증서 체인에 CA 가 아닌 인증서가 있습니다 (basicConstraints)",
+    26: "서버 인증용 인증서가 아닙니다 (EKU serverAuth)",
+    47: "서버 인증서의 이름이 CA 의 이름 제한 밖입니다. 해당 이름을 허용하는 CA 가 필요합니다",
     62: "인증서 이름이 맞지 않습니다",
-    79: "연쇄 안의 중간 인증서가 CA 가 아닙니다(basicConstraints)",
+    79: "인증서 체인의 중간 인증서가 CA 가 아닙니다 (basicConstraints)",
 }
 
 
@@ -200,14 +198,14 @@ def agent_handshake(cert_file: str, key_file: str, ca_file: str, name: str) -> t
         return False, exc.verify_code, exc.verify_message or str(exc)
     except ssl.SSLError as exc:
         return False, None, str(exc.reason or exc)
-    return False, None, "핸드셰이크가 끝나지 않았습니다"
+    return False, None, "핸드셰이크가 완료되지 않았습니다"
 
 
 def trust_problem(code: int | None, message: str) -> str:
     hint = _VERIFY_HINTS.get(code or -1, "")
     detail = f"OpenSSL: {message}" + (f", X509 code {code}" if code is not None else "")
-    return (f"에이전트가 서버 인증서를 믿지 않습니다{' — ' + hint if hint else ''} ({detail}). "
-            "이대로면 설치 묶음을 만들지 않습니다.")
+    return (f"에이전트가 서버 인증서를 신뢰할 수 없어 설치 묶음을 만들 수 없습니다.{' ' + hint + '.' if hint else ''}"
+            f" ({detail})")
 
 
 # ---- 인증서 상태 ----
@@ -345,28 +343,28 @@ def _read_status(s: Any, now: datetime) -> TlsStatus:
     not_after = leaf.not_valid_after_utc
     days_left = (not_after - now).days
     if not_after <= now:
-        problems.append(("error", (f"서버 인증서가 만료됐습니다 ({not_after:%Y-%m-%d}). 에이전트가 로그를 보내지 못합니다 — "
-                                  "python -m app.cli tls-renew 후 api 를 다시 시작하세요.")))
+        problems.append(("error", (f"서버 인증서가 만료되어({not_after:%Y-%m-%d}) 에이전트가 로그를 보낼 수 없습니다. "
+                                  "python -m app.cli tls-renew 실행 후 api 를 다시 시작하세요.")))
     elif days_left <= WARN_DAYS:
-        problems.append(("warn", f"서버 인증서가 {days_left}일 뒤({not_after:%Y-%m-%d}) 만료됩니다 — tls-renew 로 갱신하세요."))
+        problems.append(("warn", f"서버 인증서가 {days_left}일 뒤({not_after:%Y-%m-%d}) 만료됩니다. tls-renew 로 갱신하세요."))
     served_end = None
     if _served and _served["sha256"] != leaf.fingerprint(hashes.SHA256()).hex():
         served_end = _served["not_after"]
         level = "error" if served_end <= now else "warn"
-        problems.append((level, (f"인증서 파일이 바뀌었지만 api 를 다시 시작하지 않아 옛 인증서(만료 {served_end:%Y-%m-%d}, "
-                                 f"D-{(served_end - now).days})를 내보내고 있습니다 — "
+        problems.append((level, (f"인증서 변경 후 api 를 다시 시작하지 않아 이전 인증서(만료 {served_end:%Y-%m-%d}, "
+                                 f"D-{(served_end - now).days})를 사용 중입니다. 실행할 명령: "
                                  "docker compose -f docker-compose.yml restart api")))
     if not dns:
-        problems.append(("warn", ("서버 인증서에 DNS 이름이 없습니다. 에이전트가 서버 이름을 확인할 수 없어 설치 묶음을 만들 수 없습니다 "
-                                 "(DNS 에 등록하지 않은 이름이어도 됩니다).")))
+        problems.append(("warn", ("서버 인증서에 DNS 이름이 없습니다. 에이전트 설치 묶음을 만들려면 DNS 이름이 필요합니다 "
+                                 "(DNS 에 등록하지 않은 이름도 가능).")))
     url = urlsplit(s.public_url)
     if url.scheme != "https":
         problems.append(("warn", "WLM_PUBLIC_URL 이 https 가 아닙니다. 알림·보고서의 링크가 열리지 않습니다."))
     elif url.hostname and not (any(name_matches(n, url.hostname) for n in dns) or url.hostname in ips):
-        problems.append(("warn", f"WLM_PUBLIC_URL 의 호스트({url.hostname})가 인증서 이름에 없습니다. 브라우저가 경고합니다."))
+        problems.append(("warn", f"WLM_PUBLIC_URL 의 호스트({url.hostname})가 인증서 이름에 없습니다. 브라우저에 보안 경고가 표시됩니다."))
     try:
         if os.stat(s.tls_key_file).st_mode & stat.S_IROTH:
-            problems.append(("warn", "서버 키 파일을 누구나 읽을 수 있습니다. 소유자 api 계정(uid 10001), 권한 0600 으로 두세요."))
+            problems.append(("warn", "서버 키 파일을 누구나 읽을 수 있습니다. 소유자를 uid 10001, 권한을 0600 으로 변경하세요."))
     except OSError:
         pass
 
@@ -384,30 +382,27 @@ def _read_status(s: Any, now: datetime) -> TlsStatus:
     if cas:
         ca_sha256 = cas[0].fingerprint(hashes.SHA256()).hex()
         if b"TRUSTED CERTIFICATE" in ca_raw:
-            problems.append(("error", ("CA 파일에 OpenSSL 전용 'TRUSTED CERTIFICATE' 형식이 있습니다 — 에이전트 묶음에는 들어가지 않습니다. "
-                                      "openssl x509 -in 그파일 -out ca.crt 로 일반 인증서로 바꾸세요.")))
+            problems.append(("error", ("CA 파일에 지원하지 않는 'TRUSTED CERTIFICATE' 형식이 있습니다. "
+                                      "openssl x509 -in <파일> -out ca.crt 로 변환하세요.")))
         first = cas[0]
         if first.not_valid_after_utc <= now or first.not_valid_before_utc > now:
             # 설치 스크립트는 맨 앞 인증서를 이 CA 로 보고 지문·만료를 확인한다 — 루트를 바꾼 뒤엔 지금 쓰는 루트를 맨 앞에
-            problems.append(("error", (f"CA 파일 맨 앞 인증서가 지금 유효하지 않습니다(유효 {first.not_valid_before_utc:%Y-%m-%d}"
-                                      f"~{first.not_valid_after_utc:%Y-%m-%d}). 지금 쓰는 루트 CA 를 맨 앞에 두세요 — "
-                                      "설치 스크립트가 맨 앞 인증서로 확인합니다.")))
+            problems.append(("error", (f"CA 파일 맨 앞 인증서가 유효하지 않습니다 (유효 기간 {first.not_valid_before_utc:%Y-%m-%d}"
+                                      f"~{first.not_valid_after_utc:%Y-%m-%d}). 현재 사용하는 루트 CA 를 맨 앞에 두세요.")))
         if b"PRIVATE KEY" in ca_raw:
-            problems.append(("error", (f"CA 파일({s.tls_ca_file})에 개인키가 들어 있습니다. 인증서(BEGIN CERTIFICATE)만 남기세요 — "
-                                      "설치 묶음에는 인증서만 넣지만 파일이 공개값으로 다뤄집니다.")))
+            problems.append(("error", f"CA 파일({s.tls_ca_file})에 개인키가 있습니다. 인증서(BEGIN CERTIFICATE)만 남기세요."))
         try:
             is_ca = cas[0].extensions.get_extension_for_class(x509.BasicConstraints).value.ca
         except x509.ExtensionNotFound:
             is_ca = False
         if not is_ca:
-            problems.append(("error", ("CA 파일의 첫 인증서가 CA 가 아닙니다(서버 인증서를 넣었나요?). 설치 스크립트가 지문으로 대조하는 "
-                                      "인증서라 루트 CA 를 맨 앞에 두세요.")))
+            problems.append(("error", "CA 파일의 첫 인증서가 CA 가 아닙니다. 루트 CA 를 맨 앞에 두세요."))
         name = _check_name(dns)
         if name:
             try:
                 ca_ok, code, message = agent_handshake(s.tls_cert_file, s.tls_key_file, s.tls_ca_file, name)
             except (OSError, ssl.SSLError) as exc:
-                problems.append(("error", "서버 키를 읽을 수 없거나 인증서와 짝이 아닙니다 — "
+                problems.append(("error", "서버 키를 사용할 수 없습니다. "
                                           + (_key_load_error(exc, s.tls_key_file) if isinstance(exc, ssl.SSLError)
                                              else str(exc))))
             else:
@@ -433,13 +428,13 @@ def check_names(names: list[str], ips: list[str]) -> tuple[list[str], list[ipadd
     for raw in names:
         name = raw.strip().lower().rstrip(".")
         if is_ip(name):
-            raise TlsError(f"{raw!r} 은 IP 입니다. IP 는 --ip 로 주세요(에이전트는 DNS 이름으로 서버를 확인합니다).")
+            raise TlsError(f"{raw!r} 은 IP 입니다. IP 는 --ip 로 지정하세요. --name 에는 DNS 이름을 지정합니다.")
         if not is_dns_name(name):
-            raise TlsError(f"{raw!r} 은 DNS 이름 형식이 아닙니다 (영문자·숫자·하이픈과 점, 와일드카드 없이).")
+            raise TlsError(f"{raw!r} 은 DNS 이름 형식이 아닙니다 (영문자·숫자·하이픈·점만 가능, 와일드카드 불가).")
         if name not in clean:
             clean.append(name)
     if not clean:
-        raise TlsError("DNS 이름이 하나 이상 필요합니다 (--name). DNS 에 등록하지 않은 이름(예: logmon.internal)이어도 됩니다.")
+        raise TlsError("DNS 이름이 하나 이상 필요합니다 (--name). DNS 에 등록하지 않은 이름도 가능합니다 (예: logmon.internal).")
     addrs = []
     for raw in ips:
         try:
@@ -507,7 +502,7 @@ def issue_server(ca_key, ca_cert: x509.Certificate, names: list[str], ips: list[
     dns, addrs = check_names(names, ips)
     outside = ca_allows(ca_cert, dns, addrs)
     if outside:
-        raise TlsError(f"CA 의 이름 제한 밖입니다: {', '.join(outside)}. 이 이름을 쓰려면 새 CA(tls-init --force)와 "
+        raise TlsError(f"CA 의 이름 제한 밖입니다: {', '.join(outside)}. 이 이름을 사용하려면 새 CA(tls-init --force)와 "
                        "전체 에이전트 재배포가 필요합니다.")
     now = now or datetime.now(UTC)
     key = ec.generate_private_key(ec.SECP256R1())

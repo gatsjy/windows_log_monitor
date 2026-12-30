@@ -293,7 +293,7 @@ def test_overflow_clears_when_max_terms_raised(client):
     evaluate(client, rule)
     for i in range(102):
         ev(f"ov{i}", "10.12.0.1", 4812)
-    with pytest.raises(CappedError, match="두지 못하고 있습니다"):
+    with pytest.raises(CappedError, match="도달해 새 값을 알리지 않습니다"):
         evaluate(client, rule)                              # 둔 100개는 한 통으로 알림
     rule = own_rule("상한 시험", 4812, max_terms=1000)
     fired, run = evaluate(client, rule)                     # 겹쳐 본 2분에서 두지 못한 2개를 두고 알린다 — 오류는 풀린다

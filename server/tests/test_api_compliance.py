@@ -117,9 +117,9 @@ def test_bundle_manifest_verifies_and_is_logged(ctx):
     rows = list(csv.reader(io.StringIO(z.read("ISMS_2.11.3/알림.csv").decode("utf-8-sig"))))
     assert rows[0][4] == "대상" and len(rows) == 4
     assert any(row[4].startswith("'=HYPERLINK") for row in rows[1:])      # 로그에서 온 값이 엑셀 수식이 되지 않게
-    assert "종료 분류" in rows[0] and "오탐 — 규칙 문제" in {row[11] for row in rows[1:]}
+    assert "종료 분류" in rows[0] and "오탐: 규칙 문제" in {row[11] for row in rows[1:]}
     assert len(list(csv.reader(io.StringIO(z.read("ISMS_2.10.1/알림.csv").decode("utf-8-sig"))))) == 3   # 공백이 다른 태그도
     rules_txt = z.read("ISMS_2.11.3/규칙.txt").decode()
-    assert "예외: user:svc_backup — 백업 계정" in rules_txt                    # 그 기간에 걸려 있던 예외도 증적
+    assert "예외: user:svc_backup · 사유: 백업 계정" in rules_txt                    # 그 기간에 걸려 있던 예외도 증적
     assert detail["rows"] == 5                                              # 점검 보고서 '개인정보 내려받기'의 건수
     assert ctx["viewer"].get("/api/compliance/isms/bundle", params={"reason": "보기"}).status_code == 403

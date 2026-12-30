@@ -21,7 +21,7 @@ from . import groups
 from .service import ROLE_LABELS
 
 DECISIONS = {"keep": "유지", "revoke": "회수", "change": "조정"}
-STATUS_LABELS = {"open": "진행 중", "signed": "서명 — 승인 대기", "approved": "승인됨"}
+STATUS_LABELS = {"open": "진행 중", "signed": "승인 대기", "approved": "승인됨"}
 
 
 class ReviewError(Exception):
@@ -49,7 +49,7 @@ async def snapshot() -> list[dict[str, Any]]:
             "id": r["id"], "username": r["username"], "display_name": r["display_name"] or "", "role": r["role"],
             "role_label": ROLE_LABELS.get(r["role"], r["role"]), "is_active": r["is_active"],
             "disabled_reason": r["disabled_reason"], "mfa": r["mfa"], "groups": list(dict.fromkeys(r["groups"])),
-            "permissions": ["(관리자 — 모든 기능)"] if r["role"] == "admin" else perms,
+            "permissions": ["관리자 (모든 기능)"] if r["role"] == "admin" else perms,
             # 조회 범위 (groups.access_for 와 같은 판단): 범위 없는 그룹이 하나라도 있으면 제한 없음
             "scoped": r["role"] != "admin" and bool(r["any_scope"]) and not r["any_unscoped"],
             "last_login_at": _iso(r["last_login_at"]), "last_used": _iso(r["last_used"]), "created_at": _iso(r["created_at"]),
@@ -92,7 +92,7 @@ async def _load(conn: Any, review_id: int, lock: bool) -> tuple[dict[str, Any], 
                              + (" FOR UPDATE" if lock else ""), (review_id,))
     review = await cur.fetchone()
     if review is None:
-        raise ReviewError("권한 검토가 없습니다", 404)
+        raise ReviewError("권한 검토를 찾을 수 없습니다.", 404)
     cur = await conn.execute("SELECT id, kind, user_id, username, decision, note, author, at FROM access_review_entries"
                              " WHERE review_id = %s ORDER BY id", (review_id,))
     return review, await cur.fetchall()
@@ -127,29 +127,29 @@ async def add(review_id: int, kind: str, actor: str, *, user_id: int | None = No
         username = None
         if kind == "decision":
             if st["status"] != "open":
-                raise ReviewError("서명한 검토는 결정을 바꿀 수 없습니다 — 책임자가 반려하면 다시 바꿀 수 있습니다")
+                raise ReviewError("서명한 검토의 결정은 변경할 수 없습니다. 변경하려면 책임자의 반려가 필요합니다.")
             user = next((u for u in review["users"] if u["id"] == user_id), None)
             if user is None or not user["is_active"]:
-                raise ReviewError("이 검토에서 결정할 계정이 아닙니다 (시작할 때 켜져 있던 계정만)", 422)
+                raise ReviewError("이 검토의 대상 계정이 아닙니다. 검토 시작 시 활성 상태였던 계정만 결정할 수 있습니다.", 422)
             if decision not in DECISIONS:
-                raise ReviewError(f"결정은 {', '.join(DECISIONS)} 중 하나", 422)
+                raise ReviewError(f"결정은 {', '.join(DECISIONS)} 중 하나여야 합니다.", 422)
             if decision != "keep" and len(note) < 2:
-                raise ReviewError("회수·조정은 사유를 적으세요", 422)
+                raise ReviewError("회수·조정은 사유를 입력하세요.", 422)
             username = user["username"]
         elif kind == "sign":
             if st["status"] != "open":
-                raise ReviewError("이미 서명했거나 승인한 검토입니다")
+                raise ReviewError("이미 서명했거나 승인한 검토입니다.")
             if st["missing"]:
-                raise ReviewError(f"결정하지 않은 계정 {len(st['missing'])}개: {', '.join(st['missing'][:5])}", 422)
+                raise ReviewError(f"결정하지 않은 계정이 {len(st['missing'])}개 있습니다: {', '.join(st['missing'][:5])}", 422)
         elif kind in ("approve", "reject"):
             if st["status"] != "signed":
-                raise ReviewError("서명한(승인 대기) 검토만 승인·반려합니다")
+                raise ReviewError("승인 대기 상태의 검토만 승인하거나 반려할 수 있습니다.")
             if st["signed"]["author"] == actor:
-                raise ReviewError("서명한 사람이 아닌 다른 관리자가 승인·반려합니다 (2단계 결재)", 403)
+                raise ReviewError("본인이 서명한 검토는 승인하거나 반려할 수 없습니다. 다른 관리자가 처리해야 합니다.", 403)
             if kind == "reject" and len(note) < 2:
-                raise ReviewError("반려 사유를 적으세요", 422)
+                raise ReviewError("반려 사유를 입력하세요.", 422)
         else:
-            raise ReviewError("알 수 없는 동작", 422)
+            raise ReviewError("지원하지 않는 동작입니다.", 422)
         cur = await conn.execute(
             "INSERT INTO access_review_entries (review_id, kind, user_id, username, decision, note, author)"
             " VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id, kind, user_id, username, decision, note, author, at",
@@ -200,10 +200,10 @@ def attention(ar: dict[str, Any] | None) -> list[dict[str, str]]:
         return []
     out = []
     if ar["follow_up"]:
-        out.append({"level": "bad", "text": f"권한 검토에서 회수로 정했는데 아직 켜진 계정 {len(ar['follow_up'])}개: "
-                                            f"{', '.join(ar['follow_up'][:5])} — 사용자 화면에서 끄세요"})
+        out.append({"level": "bad", "text": f"권한 검토에서 회수로 결정했으나 활성 상태인 계정 {len(ar['follow_up'])}개: "
+                                            f"{', '.join(ar['follow_up'][:5])}. 사용자 화면에서 비활성화하세요"})
     if ar["overdue"]:
         when = (f"마지막 승인 {ar['age_days']}일 전('{ar['last_title']}')" if ar["age_days"] is not None
-                else "승인한 권한 검토가 없습니다")
-        out.append({"level": "warn", "text": f"권한 검토 주기({ar['days']}일)를 넘겼습니다 — {when}. 사용자 > 권한 검토"})
+                else "승인된 권한 검토 없음")
+        out.append({"level": "warn", "text": f"권한 검토 주기({ar['days']}일)를 초과했습니다 ({when}). 사용자 > 권한 검토에서 진행하세요"})
     return out

@@ -1048,7 +1048,7 @@ async def silent_agents(cutoff: datetime, hosts: tuple[str, ...]) -> list[dict]:
     return await db.fetch_all("SELECT host, last_seen FROM agents WHERE last_seen < %s", (cutoff,))
 
 
-OBSERVE_REASON = "관찰 모드 — 규칙을 켜기 전 시험 중이라 보내지 않음"
+OBSERVE_REASON = "관찰 모드 규칙이라 보내지 않음"
 
 # 알림의 개체 (B-67, ADR-064): 종류 → alerts 열. 계정은 표기 통일 열쇠(wlm_user_key)
 ENTITY_KINDS = ("host", "account", "ip")

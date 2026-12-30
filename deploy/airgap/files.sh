@@ -40,6 +40,35 @@ restrict_data_dirs() {
   return "$rc"
 }
 
+# 이 서버의 IPv4 하나(없으면 빈 글): 기본 경로가 나가는 네트워크 카드의 것을 먼저, 없으면(폐쇄망은 기본 경로가 없을 수 있다) 처음 나오는 것.
+# Docker·가상 머신이 만든 다리의 주소(172.17.0.1 등)는 다른 PC 에서 닿지 않아 뺀다. Docker 의 다리는 늘 br- 뒤 16진수 12자리 —
+# 길이까지 봐야 운영자가 만든 br-db·br-fe 를 빼지 않는다({12} 는 옛 mawk 가 모른다)
+server_ip() {
+  local dev
+  if command -v ip >/dev/null 2>&1; then
+    dev=$(ip -4 route show default 2>/dev/null | awk '!d {for (i = 1; i < NF; i++) if ($i == "dev") d = $(i + 1)} END {print d}') || dev=""
+    ip -4 -o addr show scope global 2>/dev/null | awk -v dev="$dev" '
+      $2 ~ /^(docker|veth|virbr|cni|flannel|podman|lxc|lxd)/ || (length($2) == 15 && $2 ~ /^br-[0-9a-f]+$/) {next}
+      {sub(/\/.*/, "", $4)} first == "" {first = $4} $2 == dev && own == "" {own = $4}
+      END {print (own != "" ? own : first)}' || true
+  else
+    hostname -I 2>/dev/null | awk '{print $1}' || true
+  fi
+}
+
+# 사용자가 접속하는 주소(WLM_PUBLIC_URL — 알림 메일의 링크, 에이전트 설치 묶음의 서버 주소): <--public-url 값, 없으면 빈 글> <화면 포트>
+# 주지 않으면 이 서버의 IP 로, 'http://' 를 빼고 주면 붙여서. 앞이 없으면 링크가 열리지 않고 서버 주소도 비었다. TLS 는 https:// 로 줄 때만
+public_url() {
+  local ip
+  case "$1" in
+    [Hh][Tt][Tt][Pp][Ss]://*) printf 'https://%s' "${1#*://}" ;;   # HTTPS:// 로 주면 https 로 보지 않아 평문으로 설치됐다
+    [Hh][Tt][Tt][Pp]://*) printf 'http://%s' "${1#*://}" ;;
+    *://*) printf '%s' "$1" ;;
+    "") ip=$(server_ip); printf 'http://%s:%s' "${ip:-localhost}" "$2" ;;
+    *) printf 'http://%s' "$1" ;;
+  esac
+}
+
 # config/ 안의 심볼릭 링크(그 밖에 일반 파일·폴더가 아닌 것도)를 다섯 개까지 낸다: TARGET — 없으면 빈 글.
 # config/ 는 api(uid 10001)가 쓴다. 침해된 api 가 호스트 파일을 가리키는 링크를 심어 두면, root 로 도는 설치가 새 기본 설정을 복사하다
 # 그 파일을 덮어썼다(재현). config 자체가 링크인 것은 api 가 만들 수 없는 것(운영자가 둠)이라 따라간다. cat -v: 이름 속 제어 문자

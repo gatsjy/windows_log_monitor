@@ -57,55 +57,53 @@ def _installers(os_name: str) -> list[Path]:
 
 
 def _guide(os_name: str, server: str, port: int, installers: list[Path], tls: dict | None = None) -> str:
-    fb = ", ".join(f.name for f in installers) or "없음 — Fluent Bit 을 먼저 설치하세요"
+    fb = ", ".join(f.name for f in installers) or "없음. Fluent Bit 을 먼저 설치하세요."
     if os_name == "windows":
         steps = [
-            "1. 이 폴더를 PC 의 자기 폴더(바탕 화면·다운로드 등)에 복사합니다.",
-            "   - C:\\Temp 처럼 다른 사용자도 고칠 수 있는 곳은 피합니다 (관리자 권한으로 실행할 파일입니다).",
-            "2. install.cmd 를 두 번 누릅니다. 관리자 권한을 묻는 창이 뜨면 '예'.",
-            "   - 여러 대에 배포할 때(GPO 시작 스크립트·SCCM — 관리자나 SYSTEM 으로): install.cmd /quiet",
-            "3. 30초 안에 Log Monitor 화면의 '수집 PC' 목록에 나타나면 끝입니다.",
-            "   - 설치 끝에 서버 수집 포트에 닿지 않는다는 경고가 나오면 방화벽을 확인합니다.",
+            "1. 이 폴더를 PC 의 사용자 폴더(예: 바탕 화면, 다운로드)에 복사합니다.",
+            "   - 관리자 권한으로 실행하는 파일입니다. 다른 사용자가 수정할 수 있는 폴더(예: C:\\Temp)에는 두지 않습니다.",
+            "2. install.cmd 를 더블클릭하고 관리자 권한 창에서 '예'를 누릅니다.",
+            "   - 여러 대 배포(GPO 시작 스크립트·SCCM, 관리자 또는 SYSTEM 권한): install.cmd /quiet",
+            "3. 30초 안에 Log Monitor '수집 PC' 목록에 표시되는지 확인합니다.",
+            "   - 서버 수집 포트에 연결할 수 없다는 경고가 나오면 방화벽을 확인합니다.",
             "",
-            "지우기 (서비스·Fluent Bit·설정을 한 번에):",
+            "제거 (서비스·Fluent Bit·설정 모두):",
             "  - 한 대: 설정 > 앱 > 설치된 앱(또는 제어판 > 프로그램 제거)에서 'knuh 윈도우 모니터링' > 제거",
-            "    (이 폴더의 uninstall.cmd 를 두 번 눌러도 같습니다)",
-            "  - 여러 대(GPO·SCCM — 관리자나 SYSTEM 으로): 공유 폴더에 둔 uninstall.cmd /quiet",
-            "    · 공유 폴더에는 이 폴더의 uninstall.cmd·uninstall.ps1 두 파일만 둡니다 (settings.json 에는 API 키가 있습니다).",
-            "    · 0.9.1 이하 묶음으로 설치한 PC 도 지우고, 지울 것이 없으면 0 을 돌려줍니다 (1 = 남은 것 있음 — 다시 실행하면 이어서 지움).",
-            "    · PC 의 \"C:\\Program Files\\knuh-agent\\uninstall.cmd\" /quiet 도 같지만, 이 버전 이후 묶음으로 설치한 PC 에만 있습니다.",
-            "  - /keepdata 를 붙이면 C:\\ProgramData\\wlm-agent(읽은 위치·못 보낸 로그, 수집 API 키가 든 설정)를 남깁니다 — 곧 다시 설치할 때만.",
-            "    다시 설치하지 않으면 /keepdata 없이 한 번 더 지웁니다.",
-            "  - 지운 PC 는 Log Monitor '수집 PC' 화면에서도 삭제합니다 (그대로 두면 끊긴 PC 로 남습니다).",
+            "    또는 이 폴더의 uninstall.cmd 를 더블클릭",
+            "  - 여러 대(GPO·SCCM, 관리자 또는 SYSTEM 권한): 공유 폴더에 둔 uninstall.cmd /quiet",
+            "    · 공유 폴더에는 uninstall.cmd·uninstall.ps1 두 파일만 둡니다. settings.json 에는 API 키가 있습니다.",
+            "    · 0.9.1 이하 묶음으로 설치한 PC 에도 사용합니다. 제거할 항목이 없으면 종료 코드 0, 남은 항목이 있으면 1 입니다. 1 이면 다시 실행합니다.",
+            "    · PC 의 \"C:\\Program Files\\knuh-agent\\uninstall.cmd\" /quiet 도 같습니다. 이 버전 이후 묶음으로 설치한 PC 에만 있습니다.",
+            "  - 곧 다시 설치할 PC: /keepdata 를 붙이면 C:\\ProgramData\\wlm-agent(읽은 위치·미전송 로그·수집 API 키가 든 설정)를 남깁니다.",
+            "    다시 설치하지 않으면 /keepdata 없이 한 번 더 제거합니다.",
+            "  - 제거한 PC 는 Log Monitor '수집 PC' 화면에서도 삭제합니다.",
         ]
     else:
         steps = [
             "1. 이 폴더를 서버에 복사합니다.",
-            "2. 그 폴더에서: sudo bash ./install-configured.sh",
-            "   - bash 로 부르면 윈도 PC 에서 풀어 옮겨 실행 권한이 빠진 파일도 됩니다.",
-            "   - Fluent Bit 이 없으면 packages/ 에서 이 서버에 맞는 패키지(rpm·deb, 아키텍처)를 골라 설치합니다",
-            "     (의존 패키지는 설치하지 않습니다 — 빠졌으면 그것을 먼저 설치합니다).",
-            "3. 30초 안에 '수집 PC' 목록에 나타나면 끝입니다.",
+            "2. 복사한 폴더에서 실행합니다: sudo bash ./install-configured.sh",
+            "   - Fluent Bit 이 없으면 packages/ 의 패키지(rpm·deb)를 설치합니다.",
+            "     의존 패키지는 포함되어 있지 않습니다. 없으면 먼저 설치합니다.",
+            "3. 30초 안에 Log Monitor '수집 PC' 목록에 표시되는지 확인합니다.",
             "",
-            "지우기: sudo /etc/wlm-agent/uninstall.sh",
-            "  - 묻지 않고(여러 대): --yes / 읽은 위치·못 보낸 로그를 남기려면: --keep-data",
-            "  - 이 묶음이 설치한 Fluent Bit 패키지도 함께 지웁니다 (다른 서비스가 쓰면 남김).",
-            "  - /etc/wlm-agent/uninstall.sh 는 이 버전 이후 묶음으로 설치한 서버에만 있습니다 — 옛 서버는 이 폴더에서 sudo bash ./uninstall.sh",
-            "  - 지운 서버는 Log Monitor '수집 PC' 화면에서도 삭제합니다.",
+            "제거: sudo /etc/wlm-agent/uninstall.sh",
+            "  - 확인 없이 제거(여러 대): --yes / 읽은 위치·미전송 로그 유지: --keep-data",
+            "  - 이 묶음이 설치한 Fluent Bit 패키지도 제거합니다. 다른 서비스가 사용 중이면 남깁니다.",
+            "  - 이전 버전 묶음으로 설치해 /etc/wlm-agent/uninstall.sh 가 없는 서버: 이 폴더에서 sudo bash ./uninstall.sh",
+            "  - 제거한 서버는 Log Monitor '수집 PC' 화면에서도 삭제합니다.",
         ]
     lines = [
         "Log Monitor 에이전트 설치 묶음",
-        f"만든 시각: {datetime.now(UTC):%Y-%m-%d %H:%M} UTC · 서버 버전 {__version__}",
-        f"보낼 곳: {server}:{port} (수집 전용 포트, {'TLS' if tls else '평문 — 암호화하지 않음'})",
-        *([f"서버 인증서 이름: {tls['name']} (확인용 — DNS 에 등록되어 있지 않아도 됩니다)",
-           f"CA 지문(SHA-256): {tls['ca_sha256'][:16]}… — 설치 스크립트가 ca.crt 와 대조합니다"] if tls else []),
+        f"생성 시각: {datetime.now(UTC):%Y-%m-%d %H:%M} UTC · 서버 버전 {__version__}",
+        f"수집 서버: {server}:{port} ({'TLS' if tls else '평문, 암호화 안 함'})",
+        *([f"서버 인증서 이름: {tls['name']} (DNS 등록 불필요)",
+           f"CA 지문(SHA-256): {tls['ca_sha256'][:16]}…"] if tls else []),
         f"Fluent Bit 설치 파일: {fb}",
         "",
         *steps,
         "",
-        ("주의: settings.json(또는 install-configured.sh)에는 수집 API 키가 들어 있습니다. 배포가 끝나면 이 폴더를 지우세요 "
-         "(지우기 도구는 설치할 때 PC 에 따로 복사됩니다)."),
-        "방화벽: PC → 서버 TCP " + str(port) + " 이 열려 있어야 합니다.",
+        "주의: settings.json(또는 install-configured.sh)에 수집 API 키가 있습니다. 배포가 끝나면 이 폴더를 삭제하세요.",
+        "방화벽: PC → 서버 TCP " + str(port) + " 허용 필요",
     ]
     return "\ufeff" + "\r\n".join(lines) + "\r\n"  # 메모장에서 한글이 깨지지 않도록 BOM + CRLF
 
@@ -135,22 +133,22 @@ def _tls_bundle(server: str, name: str | None) -> dict:
     if st.ca_sha256 is None:
         raise HTTPException(409, f"CA 인증서({settings.tls_ca_file})가 없어 TLS 설치 묶음을 만들 수 없습니다 (docs/AIRGAP.md §7.5)")
     if not st.dns_names:
-        raise HTTPException(409, "서버 인증서에 DNS 이름이 없어 에이전트가 서버를 확인할 수 없습니다 — "
-                                 "python -m app.cli tls-renew --name <이름> 으로 이름을 넣으세요")
+        raise HTTPException(409, "서버 인증서에 DNS 이름이 없어 에이전트가 서버를 확인할 수 없습니다. "
+                                 "python -m app.cli tls-renew --name <이름> 으로 추가하세요.")
     if name:
         name = name.strip().lower().rstrip(".")
         if tlsutil.is_ip(name):
-            raise HTTPException(422, "인증서 이름은 DNS 이름이어야 합니다 (에이전트는 IP 로 서버를 확인하지 못합니다)")
+            raise HTTPException(422, "인증서 이름에 IP 는 사용할 수 없습니다. DNS 이름을 입력하세요.")
         # 와일드카드 SAN 에 맞더라도 그대로 설정 파일·스크립트에 들어가므로 DNS 이름 모양만 받는다
         if not tlsutil.is_dns_name(name):
-            raise HTTPException(422, "인증서 이름은 DNS 이름(영문자·숫자·하이픈과 점)만 됩니다 (와일드카드·공백 불가)")
+            raise HTTPException(422, "인증서 이름은 DNS 이름(영문자·숫자·하이픈·점)만 사용할 수 있습니다. 와일드카드와 공백은 사용할 수 없습니다.")
         if not any(tlsutil.name_matches(n, name) for n in st.dns_names):
             raise HTTPException(422, f"서버 인증서에 없는 이름입니다. 가능한 이름: {', '.join(st.dns_names)}")
     else:
         name = tlsutil.pick_server_name(st, server)
         if not name:   # 와일드카드(*.corp.local)만 있고 서버 주소가 IP 등이라 고를 수 없다
-            raise HTTPException(409, f"서버 인증서에 와일드카드 이름({', '.join(st.wildcards)})만 있습니다 — "
-                                     "그 아래의 서버 이름(예: logmon.corp.local)을 '인증서 이름'으로 지정하세요")
+            raise HTTPException(409, f"서버 인증서에 와일드카드 이름({', '.join(st.wildcards)})만 있습니다. "
+                                     "'인증서 이름'에 서버 이름을 입력하세요 (예: logmon.corp.local).")
     try:
         ca = tlsutil.ca_bundle_pem(settings.tls_ca_file)   # 인증서만 다시 써서 (개인키가 섞인 파일도 퍼지지 않게)
     except (OSError, ValueError) as exc:
@@ -171,9 +169,9 @@ async def agent_package(
 ):
     server = server.strip()
     if not _HOST.fullmatch(server):
-        raise HTTPException(422, "서버 주소는 호스트 이름 또는 IP 만 적습니다 (예: logmon.corp.local, 10.0.0.10)")
+        raise HTTPException(422, "서버 주소에는 호스트 이름 또는 IP 만 입력하세요 (예: logmon.corp.local, 10.0.0.10).")
     if not settings.ingest_api_keys:
-        raise HTTPException(409, "서버에 수집 API 키(WLM_INGEST_API_KEYS)가 설정되어 있지 않습니다")
+        raise HTTPException(409, "서버에 수집 API 키(WLM_INGEST_API_KEYS)가 설정되지 않았습니다. .env 를 확인하세요.")
     tls = _tls_bundle(server, name) if settings.tls else None
     port = port or (settings.ingest_tls_public_port if tls else settings.ingest_public_port)
     key = settings.ingest_api_keys[0]

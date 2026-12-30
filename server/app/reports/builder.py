@@ -293,7 +293,7 @@ async def _alerting() -> dict[str, Any]:
     # 전송기를 끈 것(WLM_ALERT_DISPATCHER=off)은 시험용 설정이라 보고서에 싣지 않는다 — 화면·/healthz/alerts 에는 나온다
     # 오류 원문은 싣지 않는다 — 서버·메일 주소가 들어 있고, 보고서는 관리 권한이 없는 사람도 보고 메일로도 나간다
     problems = [{"level": p["level"], "code": p["code"],
-                 "text": p["text"].replace(p["error"], "(오류 내용은 알림 화면에서)") if p.get("error") else p["text"]}
+                 "text": p["text"].replace(p["error"], "(오류 내용은 알림 화면에서 확인)") if p.get("error") else p["text"]}
                 for p in state["problems"] if p["code"] != "dispatcher_off"]
     return {"problems": problems}
 
@@ -303,11 +303,11 @@ def _attention(p: dict[str, Any]) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     ev = p["events"]
     if ev["total"] == 0:
-        out.append({"level": "bad", "text": "이 기간에 들어온 로그가 없습니다 — 수집이 멈췄을 수 있습니다"})
+        out.append({"level": "bad", "text": "기간 내 수집된 로그가 없습니다. 수집 상태를 확인하세요"})
     elif ev["previous"] and ev["total"] < ev["previous"] * 0.5:
         drop = round((1 - ev["total"] / ev["previous"]) * 100)
         out.append({"level": "warn",
-                    "text": f"로그 수가 {ev.get('previous_label', '직전 기간')}보다 {drop}% 줄었습니다 — 수집 PC 상태를 확인하세요"})
+                    "text": f"로그 수가 {ev.get('previous_label', '직전 기간')}보다 {drop}% 감소했습니다. 수집 PC 상태를 확인하세요"})
     for problem in p["backup"]["problems"]:
         out.append({"level": "bad", "text": f"백업: {problem}"})
     for item in p["security"]["items"]:
@@ -317,65 +317,65 @@ def _attention(p: dict[str, Any]) -> list[dict[str, str]]:
     serious = unresolved.get("critical", 0) + unresolved.get("error", 0)
     if serious:
         out.append({"level": "bad" if unresolved.get("critical") else "warn",
-                    "text": f"해결 안 된 심각·오류 알림 {serious:,}건"})
+                    "text": f"미해결 심각·오류 알림 {serious:,}건"})
     for problem in (p.get("alerting") or {}).get("problems", []):   # ADR-045 이전 보고서에는 없다
         out.append({"level": problem["level"], "text": f"알림 기능: {problem['text']}"})
     al = p["alerts"]
     if al.get("config_error"):
         out.append({"level": "bad", "text": f"알림 설정 파일 오류: {al['config_error'][:200]}"})
     if al.get("config_changes_weakened"):
-        out.append({"level": "warn", "text": f"탐지를 약하게 하는 알림 설정 변경 {al['config_changes_weakened']:,}건"
-                                             " — 누가 왜 바꿨는지 확인하세요"})
+        out.append({"level": "warn", "text": f"탐지 약화 알림 설정 변경 {al['config_changes_weakened']:,}건"
+                                             ". 변경자와 사유를 확인하세요"})
     if al.get("config_changes_direct"):
-        out.append({"level": "warn", "text": f"화면을 거치지 않고 서버에서 고친 알림 설정 {al['config_changes_direct']:,}건"})
+        out.append({"level": "warn", "text": f"서버 파일을 직접 수정한 알림 설정 변경 {al['config_changes_direct']:,}건"})
     if al.get("wide_silences_total"):
-        out.append({"level": "warn", "text": f"넓은 무음 {al['wide_silences_total']:,}건 (모든 규칙·모든 대상이거나 24시간 넘음)"})
+        out.append({"level": "warn", "text": f"넓은 무음 {al['wide_silences_total']:,}건 (모든 규칙, 모든 대상 또는 24시간 초과)"})
     ingest = p.get("ingest") or {}
     if ingest.get("quarantined"):
-        out.append({"level": "warn", "text": f"저장하지 못해 격리한 수집 레코드 {ingest['quarantined']:,}건 — 수집 PC 화면에서 확인하세요"})
+        out.append({"level": "warn", "text": f"저장하지 못해 격리한 수집 레코드 {ingest['quarantined']:,}건. 수집 PC 화면에서 확인하세요"})
     for r in ingest.get("rejected") or []:
         if r["status"] == 499:   # 보내는 쪽이 끊음(PC 끄기 등) — 서버가 거절한 것이 아니다
             continue
-        reason = "API 키가 틀리거나 없어" if r["status"] == 401 else f"{r['status']}"
+        reason = "API 키 오류로" if r["status"] == 401 else f"HTTP {r['status']} 로"
         out.append({"level": "warn", "text": f"{reason} 거절된 수집 요청 {r['n']:,}건 (보낸 곳 {r['ips']:,}곳)"
-                                             + (" — 키를 바꾼 뒤 옛 설치 묶음으로 보내는 PC" if r["status"] == 401 else "")})
+                                             + (". 변경 전 API 키를 쓰는 PC가 있는지 확인하세요" if r["status"] == 401 else "")})
     if p["agents"].get("silent_streams_total"):
         first = p["agents"]["silent_streams"][:3]
         names = ", ".join(f"{s['host']} {s['channel'] or s['source']}" for s in first)
         more = p["agents"]["silent_streams_total"] - len(first)
-        out.append({"level": "warn", "text": f"늘 오던 로그가 끊긴 채널 {p['agents']['silent_streams_total']:,}개: {names}"
-                                             + (f" 외 {more:,}개" if more > 0 else "") + " — 감사 정책·에이전트 설정을 확인하세요"})
+        out.append({"level": "warn", "text": f"수신이 끊긴 채널 {p['agents']['silent_streams_total']:,}개: {names}"
+                                             + (f" 외 {more:,}개" if more > 0 else "") + ". 감사 정책·에이전트 설정을 확인하세요"})
     for g in p["agents"].get("coverage_gaps", [])[:3]:   # B-37 2단계 이전 보고서에는 없다
         names = ", ".join(g["hosts"][:3]) + (f" 외 {g['total'] - 3:,}대" if g["total"] > 3 else "")
-        out.append({"level": "warn", "text": f"규칙이 보는 채널 {g['channel']} 을(를) 보내지 않는 PC {g['total']:,}대: {names}"
-                                             f" — 규칙 {len(g['rules'])}개가 이 PC 에서는 동작하지 않습니다 (감사 정책·에이전트 설정)"})
+        out.append({"level": "warn", "text": f"규칙에 필요한 채널 {g['channel']} 을(를) 보내지 않는 PC {g['total']:,}대: {names}"
+                                             f". 이 PC에서는 규칙 {len(g['rules'])}개가 동작하지 않습니다. 감사 정책·에이전트 설정을 확인하세요"})
     listed = p["agents"].get("assets")   # B-55 이전 보고서에는 없다
     if listed and listed["critical_missing"]:
         names = ", ".join(m["name"] for m in listed["missing"] if m["grade"] == "critical")
-        out.append({"level": "warn", "text": f"로그가 오지 않는 중요 시스템 {listed['critical_missing']}대: {names} — 에이전트 설치·연결 확인"})
+        out.append({"level": "warn", "text": f"로그 수신이 없는 중요 시스템 {listed['critical_missing']}대: {names}. 에이전트 설치와 연결을 확인하세요"})
     if p["agents"]["offline"]:
-        out.append({"level": "warn", "text": f"연락이 끊긴 PC {p['agents']['offline']:,}대"})
+        out.append({"level": "warn", "text": f"오프라인 PC {p['agents']['offline']:,}대"})
     tls = p.get("tls")   # B-31 이전 보고서에는 없다
     if tls and tls.get("enabled"):
         for err in tls["errors"]:
             out.append({"level": "bad", "text": f"보안 연결(TLS): {err}"})
         if tls["days_left"] is not None and 0 <= tls["days_left"] <= 30:   # 이미 만료면 위 오류 줄이 말한다
             out.append({"level": "bad" if tls["days_left"] <= 7 else "warn",
-                        "text": f"서버 인증서가 {tls['days_left']}일 뒤 만료됩니다 — 만료되면 에이전트가 보내지 못합니다 "
-                                + ("(인증서 파일은 갱신했지만 api 를 다시 시작하지 않아 옛 인증서를 내보내는 중 — restart api)"
-                                   if tls.get("restart_pending") else "(python -m app.cli tls-renew, AIRGAP.md §13)")})
+                        "text": f"서버 인증서가 {tls['days_left']}일 뒤 만료됩니다. 만료되면 에이전트가 로그를 보내지 못합니다. "
+                                + ("갱신한 인증서 파일을 적용하려면 api 를 다시 시작하세요 (docker compose restart api)"
+                                   if tls.get("restart_pending") else "python -m app.cli tls-renew 로 갱신하세요 (AIRGAP.md §13)")})
         if tls["plain_pcs"]:
             names = ", ".join(tls["plain_names"][:3]) + (f" 외 {tls['plain_pcs'] - 3:,}대" if tls["plain_pcs"] > 3 else "")
-            out.append({"level": "warn", "text": f"TLS 를 켰는데 아직 평문으로 보내는 PC {tls['plain_pcs']:,}대: {names} — 새 설치 묶음으로 다시 설치"})
+            out.append({"level": "warn", "text": f"평문으로 보내는 PC {tls['plain_pcs']:,}대: {names}. 새 설치 묶음(TLS)으로 다시 설치하세요"})
     clk = p["agents"].get("clock")   # B-57 이전 보고서에는 없다
     if clk and clk["server_suspect"]:
         out.append({"level": "bad", "text": f"시계: {clk['server_suspect']['text']}"})
     elif clk and clk["bad"]:
         bad = [o for o in clk["off"] if o["level"] == "bad"]
         out.append({"level": "warn", "text": f"시계가 5분 넘게 어긋난 PC {clk['bad']}대: "
-                                             f"{', '.join(f'{o['host']}({o['text']})' for o in bad[:3])} — 로그 시각·도메인 로그온에 영향"})
+                                             f"{', '.join(f'{o['host']}({o['text']})' for o in bad[:3])}. 시간 동기화를 확인하세요"})
     if p["retention"]["archives_missing"]:
-        out.append({"level": "bad", "text": f"보관 파일 {p['retention']['archives_missing']}개가 없습니다 (목록에는 있음)"})
+        out.append({"level": "bad", "text": f"목록에 있는 보관 파일 {p['retention']['archives_missing']}개가 없습니다"})
     for warning in p["retention"].get("warnings") or []:
         out.append({"level": "warn", "text": f"보관기간: {warning}"})
     bad = integrity_bad_count(p["retention"]["last_integrity_check"])
@@ -384,13 +384,13 @@ def _attention(p: dict[str, Any]) -> list[dict[str, str]]:
     out.extend(dict(n) for n in (p["retention"].get("audit_chain") or {}).get("notices") or [])   # B-71 이전 보고서에는 없다
     due = (p.get("rule_exceptions") or {}).get("review_due") or []   # B-46 이전 보고서에는 없다
     if due:
-        out.append({"level": "warn", "text": f"검토일이 지난 알림 규칙 예외 {len(due)}건 — 아직 필요한지 확인하고 끝내거나 다시 정하세요"})
+        out.append({"level": "warn", "text": f"검토일이 지난 알림 규칙 예외 {len(due)}건. 계속 필요한지 확인해 종료하거나 다시 설정하세요"})
     out.extend(review.attention(p.get("access_review")))   # B-72 2단계 이전 보고서에는 없다
     out.extend(inspection.attention(p.get("access_log_inspection")))   # B-72 3단계 이전 보고서에는 없다
     out.extend(quality.attention(p.get("ingest_quality")))   # B-56 이전 보고서에는 없다
     weak = (p.get("exports") or {}).get("weak_total")   # B-38 이전 보고서에는 없다
     if weak:
-        out.append({"level": "warn", "text": f"사유가 짧은 개인정보 내려받기 {weak}건 — 누가 왜 꺼냈는지 확인하세요"})
+        out.append({"level": "warn", "text": f"사유가 짧은 개인정보 내려받기 {weak}건. 내려받은 사람과 목적을 확인하세요"})
     return sorted(out, key=lambda a: a["level"] != "bad")
 
 

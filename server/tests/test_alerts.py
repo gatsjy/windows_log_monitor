@@ -135,7 +135,7 @@ def test_message_round_trip_and_text():
 
 def test_silent_message_summary():
     m = message(kind="agent_silent", event_count=0, threshold=0, last_event_at=NOW - timedelta(minutes=12))
-    assert "로그/하트비트가 들어오지 않았습니다" in m.summary()
+    assert "로그/하트비트 수신이 없습니다" in m.summary()
 
 
 # ------------------------------------------------------------- notifiers
@@ -271,8 +271,8 @@ def test_distinct_rule_parses():
     ({"field": "user", "min": "x"}, {}, "2 이상"),
     ({"field": "user"}, {}, "2 이상"),
     ({"field": "host", "min": 3}, {"group_by": "host"}, "group_by 와 같"),
-    ({"field": "user", "min": 3, "max": 9}, {}, "모양"),
-    ("user", {}, "모양"),
+    ({"field": "user", "min": 3, "max": 9}, {}, "형식"),
+    ("user", {}, "형식"),
     ({"field": "user", "min": 3}, {"window": "2d"}, "1d 이하"),
 ])
 def test_distinct_rule_validation(distinct, extra, message_part):

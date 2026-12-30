@@ -130,7 +130,7 @@ def test_search_time_limit(client, monkeypatch):
     # 검색 문장 칸이 없는 화면에는 그 화면에서 할 수 있는 안내만
     monkeypatch.setattr(repository, "agents", slow)
     r = client.get("/api/agents", params={"since": "30d"}, headers=CSRF)
-    assert r.status_code == 503 and "기간을 줄여" in r.json()["detail"] and "따옴표" not in r.json()["detail"]
+    assert r.status_code == 503 and "기간을 줄이세요" in r.json()["detail"] and "따옴표" not in r.json()["detail"]
     # 끝나지 않은 검색도 접속기록에 남는다 (ISMS 2.9.4)
     monkeypatch.setattr(repository, "list_events", slow)
     r = client.get("/api/events", params={"since": "1h", "query": "user:timeout-check"}, headers=CSRF)
@@ -369,6 +369,12 @@ def test_personal_timeseries_live_stream_and_audit_list_are_logged(client, monke
         assert client.get("/api/stats/timeseries", params={"since": "1h", "group": "user"}, headers=CSRF).status_code == 200
     assert client.get("/api/stats/timeseries", params={"since": "1h", "group": "level"}, headers=CSRF).status_code == 200
     assert [r[0] for r in _audit_rows("events.stats")[before:]] == ["user"]
+
+    # PC 별 막대는 합계를 센 구간을 그대로 다시 묻는다 — '최근 24시간'을 나중에 다시 재면 칸이 밀려 없는 시간대가 0건으로 보였다
+    first = client.get("/api/stats/timeseries", params={"since": "24h"}, headers=CSRF).json()
+    again = client.get("/api/stats/timeseries", params={"since": first["since"], "until": first["until"], "group": "host"}, headers=CSRF).json()
+    assert first["buckets"][0] <= first["since"] < first["until"]
+    assert [again[k] for k in ("since", "until", "interval_sec", "buckets")] == [first[k] for k in ("since", "until", "interval_sec", "buckets")]
 
     # 스트림은 끝나지 않으므로 기록 바로 뒤(구독)에서 멈춘다 — 기록이 흐름보다 먼저인지도 같이 본다
     class Opened(Exception):
