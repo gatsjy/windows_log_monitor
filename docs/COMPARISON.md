@@ -170,7 +170,7 @@
 | 설정 차이·중앙 관리 | Wazuh merged.mg 체크섬, Elastic Fleet 정책 revision, Graylog Sidecar ETag·검증 명령, OpAMP RemoteConfigStatus | △ 손으로 올리는 설정 버전 상수 하나 표시 | B-11 |
 | 상태 모델·기대 일정 | Elastic Fleet Offline/Inactive, Fleet(fleetd) 호스트별 기대 간격 | △ 전역 90초/900초. 퇴근 때 끈 PC 도 보고서의 '연락이 끊긴 PC' | B-11 |
 | 에이전트 신원 | Elastic Fleet 등록 토큰 → 에이전트별 키, osquery `enroll_secret` → `node_key` | ❌ 공용 수집 키, PC 이름은 레코드가 스스로 주장 | B-58 |
-| 배포 무결성 | Fleet(fleetd) TUF·되돌리기 방지, Elastic 단계 업그레이드 | △ 반입 묶음 SHA-256·CA 지문 고정. 설치 스크립트 서명 없음 | B-58 |
+| 배포 무결성 | Fleet(fleetd) TUF·되돌리기 방지, Elastic 단계 업그레이드 | △ 묶음 안 파일별 SHA-256(`SHA256SUMS`)·Docker 설치 파일 해시 고정·CA 지문 고정. 반입 묶음 해시 확인·설치 스크립트 서명 없음 | B-58 |
 | 감사 정책 기준선·XPath | Microsoft WEF Appendix A·C, Fluent Bit `event_query`, NSA·Palantir WEF 구독 | ❌ 채널 단위 수집, 기준선은 문서만 | B-59 |
 | Windows 이름 필드 | Fluent Bit 5.1 `event_data_as_map`(PR #12082) | ✅ 서버가 이름을 붙임(ADR-038). 원본에 중복(저장 +6~39%) | B-33 |
 | 수집 대상 대조 | Sentinel watchlist(High Value Assets), Elastic Fleet 등록 목록(개념) | ❌ 한 번이라도 보낸 PC 만 보임 | B-55 |
