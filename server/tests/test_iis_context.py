@@ -199,3 +199,69 @@ def test_custom_field_named_like_a_standard_one_does_not_override_it():
     assert (e.src_ip, e.event_id, e.level) == ("203.0.113.5", 401, 3)
     assert (e.raw["iis"]["client_ip"], e.raw["iis"]["x_client_ip"], e.raw["iis"]["x_status"]) == \
         ("203.0.113.5", "198.51.100.77", "200")
+
+
+# ------------------------------------------------------------- HTTPERR 의 모양 규칙 (같은 방식: 목록을 시험에 적는다)
+
+ERR_FILE, ERR_DIR = "C:\\Windows\\System32\\LogFiles\\HTTPERR\\httperr1.log", "C:/Windows/System32/LogFiles/HTTPERR"
+ERR_FULL = ("date", "time", "c-ip", "c-port", "s-ip", "s-port", "cs-version", "cs-method", "cs-uri", "streamid", "streamid_ex",
+            "sc-status", "s-siteid", "s-reason", "s-queuename", "transport", "fault-code", "extended-fault-code")
+ERR_GOOD = {"date": "2026-10-04", "time": "01:02:03", "c-ip": "203.0.113.5", "c-port": "58233", "s-ip": "10.0.0.10", "s-port": "443",
+            "cs-version": "HTTP/2", "cs-method": "GET", "cs-uri": "/a?id=7", "streamid": "5", "streamid_ex": "0", "sc-status": "503",
+            "s-siteid": "1", "s-reason": "AppOffline", "s-queuename": "EMRPool", "transport": "TCP", "fault-code": "0",
+            "extended-fault-code": "0"}
+ERR_SHAPES = ("date", "time", "c-ip", "c-port", "s-ip", "s-port", "sc-status", "s-siteid", "s-reason")
+ERR_GUESS_SHAPES = ("cs-version", "streamid", "transport")
+
+
+def _read_err(**changes):
+    """(기본 순서로 추정했을 때 해석했나, 그 파일의 순서일 때 해석했나)"""
+    line = " ".join({**ERR_GOOD, **changes}[name] for name in ERR_FULL)
+    rec = {"log": line, "file": ERR_FILE, "agent_host": "WEB-X", "log_source": "iis"}
+    guess = normalize(rec, NOW, IisContext())
+    own = normalize(rec, NOW, IisContext(stored={("WEB-X", ERR_FILE): ERR_FULL}))
+    return "iis" in guess.raw, "iis" in own.raw
+
+
+def test_httperr_rule_lists_match_the_pinned_lists():
+    assert _read_err() == (True, True)
+    assert set(iis._HTTPERR_SHAPES) == set(ERR_SHAPES) and set(iis._HTTPERR_GUESS_SHAPES) == set(ERR_GUESS_SHAPES)
+    assert iis.HTTPERR_LAYOUTS[-1] == ERR_FULL and [len(f) for f in iis.HTTPERR_LAYOUTS] == [13, 14, 18]
+
+
+@pytest.mark.parametrize("name", ERR_SHAPES)
+def test_httperr_server_shape_rejects_every_layout(name):
+    assert _read_err(**{name: "!"}) == (False, False)
+
+
+@pytest.mark.parametrize("name", ERR_GUESS_SHAPES)
+def test_httperr_guess_shape_rejects_only_a_guess(name):
+    assert _read_err(**{name: "!"}) == (False, True)
+
+
+@pytest.mark.parametrize("name", [n for n in ERR_FULL if n not in ("date", "time", "s-reason")])
+def test_httperr_missing_value_is_normal(name):
+    assert _read_err(**{name: "-"}) == (True, True)   # 접속 로그와 달리 '-' 가 흔하다
+
+
+@pytest.mark.parametrize(("name", "expected"), [("s-reason", (False, False)), ("date", (False, True)), ("time", (False, True))])
+def test_httperr_always_present_values(name, expected):
+    assert _read_err(**{name: "-"}) == expected
+
+
+def test_httperr_custom_field_name_cannot_override_a_standard_one():
+    # 사용자 지정 필드가 표준 필드에서 온 이름(client_ip·uri_stem)을 덮지 않는다
+    fields = "date time c-ip cs-uri sc-status s-reason client-ip uri-stem"
+    ctx = IisContext()
+    normalize({"log": "#Fields: " + fields, "file": ERR_FILE, "agent_host": "WEB-X", "log_source": "iis"}, NOW, ctx)
+    line = "2026-10-04 01:02:03 203.0.113.5 /a 400 URL 198.51.100.77 /b"
+    e = normalize({"log": line, "file": ERR_FILE, "agent_host": "WEB-X", "log_source": "iis"}, NOW, ctx)
+    got = e.raw["iis"]
+    assert (e.src_ip, got["client_ip"], got["x_client_ip"], got["uri_stem"], got["x_uri_stem"]) == \
+        ("203.0.113.5", "203.0.113.5", "198.51.100.77", "/a", "/b")
+
+
+def test_site_dir_keeps_httperr_apart_from_access_logs():
+    assert iis.site_dir(ERR_FILE) == ERR_DIR
+    assert iis.site_dir("D:\\weblogs\\httperr1.log") == "D:/weblogs/HTTPERR" != iis.site_dir("D:\\weblogs\\u_ex261004.log")
+    assert iis.site_dir("C:\\logs\\W3SVC1\\u_ex261004.log") == "C:/logs/W3SVC1"

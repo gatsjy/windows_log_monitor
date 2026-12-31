@@ -1,12 +1,13 @@
 # Windows 에이전트
 
 각 Windows PC/서버에 [Fluent Bit](https://fluentbit.io) (Apache 2.0)를 서비스로 설치해서 이벤트 로그를 서버로 보냅니다.
-웹 서버(IIS)·DB 서버(SQL Server)에서는 스위치 하나로 IIS 접속 로그와 SQL Server ERRORLOG 도 함께 보냅니다.
+웹 서버(IIS)·DB 서버(SQL Server)에서는 IIS 로그와 SQL Server ERRORLOG 도 함께 보냅니다. 설치 묶음을 받을 때 고르고, 로그 위치도 그때 적을 수 있습니다([가이드](#iissql-server-로그-수집-가이드)).
 
 ## 설치 (권장: 서버에서 받은 설치 묶음 — 폐쇄망 PC 도 그대로)
 
 1. Log Monitor 화면 **수집 PC > 에이전트 설치** 에서 설치 묶음(zip)을 내려받습니다 (관리자 또는 '에이전트 배포' 권한).
    - 서버 주소·수집 포트(6976)·API 키가 `settings.json` 에, Fluent Bit 설치 파일이 `fluent-bit\` 에 들어 있습니다.
+   - IIS·SQL Server 로그를 고르면 `settings.json` 에 `Iis`·`MssqlErrorlog` 로, 로그 위치를 적으면 `IisLogPath`·`MssqlErrorlogPath` 로 들어갑니다. IIS·SQL Server 가 없는 PC 에도 같은 묶음을 씁니다 — 없다고 한 줄로 알리고 나머지를 설치합니다.
    - 서버가 HTTPS 를 켰으면 묶음에 CA 인증서 `ca.crt` 가 함께 들어 있고, 포트는 6977 입니다. 에이전트는 TLS 로 보냅니다([HTTPS(TLS) 전송](#httpstls-전송)).
 2. PC 에 복사해서 압축을 풀고 `install.cmd` 를 **두 번 누릅니다**. 관리자 권한을 묻는 창이 뜨면 '예' — 새 창에서 설치하고 Enter 를 기다립니다.
    - 압축은 자기 폴더(바탕 화면·다운로드 등)에 풉니다. `C:\Temp` 처럼 다른 사용자도 고칠 수 있는 곳은 피합니다 — 관리자 권한으로 실행할 파일입니다.
@@ -35,10 +36,10 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -Ap
 | `-ServerPort` | **6976** (TLS 면 **6977**) | 서버의 **수집 전용 포트** (`.env` 의 `WLM_INGEST_PORT`, TLS 는 `WLM_INGEST_TLS_PORT`). 화면 포트(8080)와 다릅니다 |
 | `-ApiKey` | `settings.json` | 서버 `.env` 의 `WLM_INGEST_API_KEYS` 중 하나 |
 | `-Channels` | System, Application, Security, PowerShell/Operational, Windows Defender/Operational, TerminalServices-LocalSessionManager/Operational | 수집할 이벤트 로그 채널 (콤마로 구분, 없는 채널은 무시) |
-| `-Iis` | 끔 | IIS W3C 접속 로그 수집 |
-| `-IisLogPath` | `C:\inetpub\logs\LogFiles\W3SVC*` 자동 탐색 | IIS 로그 파일 패턴 (콤마로 구분, 예: `D:\logs\W3SVC1\*.log`) |
-| `-MssqlErrorlog` | 끔 | SQL Server ERRORLOG 수집 (UTF-16) |
-| `-MssqlErrorlogPath` | `C:\Program Files\Microsoft SQL Server\**\ERRORLOG` 자동 탐색 | ERRORLOG 경로 (콤마로 구분, 이름 있는 인스턴스 여러 개 가능) |
+| `-Iis` | `settings.json`, 없으면 끔 | IIS 접속 로그(W3C)와 Windows 가 IIS 에 넘기기 전에 거절한 요청의 로그(HTTPERR) 수집 |
+| `-IisLogPath` | `settings.json`, 없으면 IIS 설정에서 찾음 | IIS 로그 위치. 폴더·파일·`*` 패턴, `,` 나 `;` 로 여러 곳 (예: `D:\logs\LogFiles`). 주면 `-Iis` 는 없어도 됩니다 |
+| `-MssqlErrorlog` | `settings.json`, 없으면 끔 | SQL Server ERRORLOG 수집 (UTF-16) |
+| `-MssqlErrorlogPath` | `settings.json`, 없으면 레지스트리에서 모든 인스턴스를 찾음 | ERRORLOG 파일이나 그 폴더, `,` 나 `;` 로 여러 곳 (예: `D:\MSSQL16.MSSQLSERVER\MSSQL\Log`). 주면 `-MssqlErrorlog` 는 없어도 됩니다 |
 | `-FluentBitExe` | C:\Program Files\fluent-bit\bin\fluent-bit.exe | Fluent Bit 실행 파일 경로. 서비스가 SYSTEM 으로 실행하므로 일반 사용자가 바꿀 수 없는 곳이어야 합니다 — 묶음이 풀 때는 새 폴더를 잠가 만들고, 묶음이 만들지 않은 그 폴더가 이미 있거나 위의 폴더를 다른 계정이 고칠 수 있으면(예: `C:\` 아래 사용자가 만든 폴더) 멈춥니다. `<폴더>\bin\fluent-bit.exe` 꼴이어야 합니다(두 단계 위가 Fluent Bit 폴더 — 드라이브 맨 위·Windows 폴더가 되면 멈춤). 이미 있는 실행 파일을 쓸 때는 다른 계정이 고칠 수 있으면 경고만 합니다 |
 | `-Settings` | 스크립트 옆 `settings.json` | 설치 묶음의 설정 파일. 명령줄 값이 우선 |
 | `-CaFile` | `settings.json` 의 `CaFile` | 서버 인증서를 발급한 CA 인증서(PEM). 주면 **HTTPS(TLS)** 로 보내고 서버 인증서와 이름을 검증합니다. `settings.json` 의 상대 경로는 그 파일이 있는 폴더 기준 |
@@ -67,15 +68,15 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -Ap
 수동 설치 예 (묶음 없이):
 
 ```powershell
-.\install.ps1 -ServerHost 10.0.0.10 -ApiKey <수집 API 키> -CaFile .\ca.crt -TlsServerName logmon.corp.local
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -ApiKey <수집 API 키> -CaFile .\ca.crt -TlsServerName logmon.corp.local
 # 설정만 미리 보기 (설치하지 않음)
-.\install.ps1 -ServerHost 10.0.0.10 -ApiKey <키> -CaFile .\ca.crt -TlsServerName logmon.corp.local -RenderOnly .\preview.yaml
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -ApiKey <키> -CaFile .\ca.crt -TlsServerName logmon.corp.local -RenderOnly .\preview.yaml
 ```
 
 ## 수집 채널 추가 예시
 
 ```powershell
-.\install.ps1 -ServerHost 10.0.0.10 -ApiKey <키> -Channels "System,Application,Security,Microsoft-Windows-PowerShell/Operational,Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -ApiKey <키> -Channels "System,Application,Security,Microsoft-Windows-PowerShell/Operational,Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"
 ```
 
 - 채널 이름은 `이벤트 뷰어 > 로그 속성 > 전체 이름` 또는 `wevtutil el` 로 확인합니다.
@@ -84,53 +85,82 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -Ap
 
 ## IIS·SQL Server 로그 수집 가이드
 
-웹 서버(IIS)와 데이터베이스 서버(SQL Server)의 추가 로그 수집은 스위치 하나로 간단하게 켤 수 있습니다.
-**이미 에이전트 서비스가 실행 중인 상태에서도** 동일한 폴더에서 아래 명령을 실행하면 기존 수집 위치(sqlite DB)를 유지하면서 설정을 갱신하고 서비스를 자동 재시작합니다.
+웹 서버(IIS)와 데이터베이스 서버(SQL Server)의 로그 파일을 함께 모읍니다. 서버의 **수집 PC > 에이전트 설치** 화면에서 고르고 새 묶음으로 설치하거나, 아래 명령으로 켭니다.
+**이미 에이전트가 설치된 PC 에서도** 같은 방법으로 다시 설치하면 됩니다. 이미 읽은 곳(sqlite DB)은 그대로 이어 갑니다.
 
-### 1. 스크립트로 활성화 (권장)
+### 1. 켜기
 
-관리자 권한의 PowerShell에서 실행:
-
-```powershell
-# 웹 서버 (IIS 접속 로그 수집)
-.\install.ps1 -Iis
-
-# DB 서버 (SQL Server ERRORLOG 수집)
-.\install.ps1 -MssqlErrorlog
-
-# 둘 다 활성화하는 경우
-.\install.ps1 -Iis -MssqlErrorlog
-```
-
-- **경로 자동 탐색:**
-  - **IIS:** `C:\inetpub\logs\LogFiles\W3SVC*` 경로의 모든 사이트 `*.log`를 자동으로 탐색하여 tail 합니다.
-  - **MSSQL:** `C:\Program Files\Microsoft SQL Server` 아래의 모든 인스턴스 `ERRORLOG`를 자동 탐색합니다 (UTF-16LE 인코딩 처리).
-
-### 2. 커스텀 로그 경로 지정 (D: 드라이브 등 다른 경로)
-
-기본 위치가 아닌 별도 드라이브나 폴더에 로그가 있다면 경로를 직접 지정할 수 있습니다:
+관리자 권한의 PowerShell 에서 묶음 폴더로 가서 실행합니다(서버 주소와 키는 `settings.json` 에서 읽음). Windows 기본 설정은 내려받은 스크립트를 막으므로 앞부분까지 모두 적습니다.
 
 ```powershell
-# IIS 커스텀 경로 (쉼표로 여러 경로 지정 가능)
-.\install.ps1 -Iis -IisLogPath "D:\logs\W3SVC1\*.log,D:\logs\W3SVC2\*.log"
+# 웹 서버
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Iis
 
-# MSSQL ERRORLOG 커스텀 경로
-.\install.ps1 -MssqlErrorlog -MssqlErrorlogPath "D:\MSSQL\Log\ERRORLOG"
+# DB 서버
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -MssqlErrorlog
+
+# 로그 위치를 직접 지정 (여러 곳은 , 나 ; 로 구분)
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -IisLogPath "D:\logs\LogFiles; E:\web2\logs" -MssqlErrorlogPath "D:\MSSQL16.MSSQLSERVER\MSSQL\Log"
 ```
 
-### 3. 수동으로 설정 파일에서 직접 켜는 방법
+위치를 적지 않으면 PC 에서 찾습니다.
 
-`C:\ProgramData\wlm-agent\fluent-bit.yaml` 파일을 직접 수정하여 켤 수도 있습니다:
+| 로그 | 찾는 곳 |
+|---|---|
+| IIS | IIS 설정(`applicationHost.config`)에 적힌 사이트마다의 로그 폴더, 기본 폴더, 모든 사이트를 한 파일에 쓰는 W3C 로그 폴더. 공유 구성을 쓰거나 설정을 읽지 못하면 `C:\inetpub\logs\LogFiles` 만 |
+| HTTPERR | IIS 가 설치된 PC 에서 IIS 로그를 모을 때 함께. 레지스트리의 `ErrorLoggingDir`, 없으면 `C:\Windows\System32\LogFiles\HTTPERR` |
+| SQL Server | 레지스트리에 등록된 모든 인스턴스(64·32비트)의 시작 매개 변수 `-e`. 없으면 `C:\Program Files\Microsoft SQL Server` 아래 |
+
+- **찾지 못해도 설치는 계속합니다.** IIS·SQL Server 가 설치되어 있는데 로그를 못 찾으면 경고로 알리고 설치가 끝난 뒤 한 번 더 보여 줍니다. 위치를 적어 다시 설치합니다.
+- IIS·SQL Server 가 없는 PC 는 경고 없이 넘어갑니다. 제거한 뒤 남은 옛 로그도 모으지 않습니다(위치를 적으면 모음).
+- **에이전트를 먼저 설치하고 나중에 IIS·SQL Server 를 추가했으면 묶음을 다시 실행합니다.** 있는지는 설치할 때만 봅니다.
+- W3C 형식이 아니거나 로깅이 꺼진 IIS 사이트는 로그를 읽을 수 없어 이름을 알려 줍니다.
+- 고르지 않았는데 IIS·SQL Server 로그가 있는 PC 는 설치 화면에 한 줄로 알리고, 서버의 수집 PC 화면에도 표시됩니다.
+- `-RenderOnly` 미리 보기를 관리자가 아닌 계정으로 실행하면 IIS 설정과 로그 폴더를 읽지 못해 실제 설치와 결과가 다를 수 있습니다.
+
+### 2. 로그 위치 적는 방법
+
+| 적은 것 | 모으는 것 |
+|---|---|
+| IIS 의 로그 폴더 (`D:\logs\LogFiles` — `W3SVC1` 같은 폴더가 들어 있는 곳) | 그 안의 모든 사이트. 나중에 추가한 사이트도 |
+| 사이트 하나의 폴더 (`D:\logs\LogFiles\W3SVC1`), `.log` 파일이 바로 들어 있는 폴더 | 그 폴더의 `*.log` |
+| 비어 있거나 아직 없는 폴더 | 위의 두 가지 모두 |
+| SQL Server 의 `Log` 폴더, 인스턴스 폴더, 인스턴스들이 들어 있는 폴더 | 그 안의 `ERRORLOG` |
+| 파일이나 `*` 를 쓴 패턴 (`D:\logs\*\u_ex*.log`) | 적은 그대로 |
+
+- 앞뒤의 공백과 큰따옴표는 없어도 되고 있어도 됩니다. `%SystemDrive%` 같은 환경 변수도 됩니다. 와일드카드는 `*` 만 씁니다(`?` 는 `*` 로 바꿔 읽음).
+- 지금 없는 위치도 설정에 넣습니다. 나중에 로그가 생기면 모읍니다. IIS·SQL Server 가 설치된 PC 면 오타일 수도 있으므로 경고로 알립니다.
+- **네트워크 드라이브(`Z:`)는 쓸 수 없습니다.** 사용자가 연결한 드라이브는 SYSTEM 으로 도는 서비스에 보이지 않습니다. `\\서버\공유\폴더` 로 적습니다.
+- **공유 폴더는 되도록 쓰지 않습니다.** 로그가 있는 서버에 에이전트를 설치하는 것이 낫습니다. 공유한 서버가 꺼져 있는 동안 이 PC 의 수집과 전송(Windows 이벤트까지)이 1분에 20초쯤 멈춥니다.
+  - 이 PC 의 컴퓨터 계정(`도메인\PC이름$`)으로 읽습니다. 공유 권한과 폴더 권한에 그 계정의 읽기를 추가합니다.
+  - 공유 폴더를 적은 묶음은 그 로그를 모을 PC 한 대에만 설치합니다. 여러 대에 설치하면 읽을 수 있는 PC 마다 같은 로그를 보내 중복됩니다.
+- 한글이 든 폴더도 됩니다. Fluent Bit 은 한글 경로를 열지 못하고 오류도 내지 않으므로 설치가 한글 자리에 `*` 를 넣습니다(`D:\웹로그 1\…` → `D:\* 1\…`). 같은 모양의 다른 폴더까지 걸리면 경고로 알립니다. 서버 이름이나 공유 이름이 한글이면 모을 수 없습니다.
+- 제어 문자, `" < > |`, `${` 가 든 위치는 설정 파일을 깨뜨리므로 아무것도 바꾸기 전에 멈춥니다.
+
+### 3. 처음 설치할 때 읽는 범위
+
+- 최근 7일 안에 바뀐 IIS 로그 파일과 지금의 ERRORLOG 는 **처음부터** 읽습니다. 설치하자마자 화면에서 확인할 수 있습니다. 7일보다 오래된 IIS 파일은 읽지 않습니다.
+- 그 양이 IIS 200MB, ERRORLOG 50MB 를 넘으면 이미 있는 줄은 건너뛰고 새 줄부터 모읍니다. 설치 화면에 크기와 함께 알립니다. 에이전트의 디스크 버퍼(1GB)가 차면 오래된 것부터 버려 Windows 이벤트까지 잃기 때문입니다. 공유 폴더의 크기를 알 수 없을 때도 같습니다.
+  - 이렇게 설치한 PC 는 에이전트가 멈춘 사이 새로 생긴 파일도 끝부터 읽습니다. 그 사이의 줄(재부팅 직후 SQL Server 가 쓴 줄 등)은 모으지 못합니다. 옛 로그를 정리한 뒤 다시 설치하면 처음부터 읽습니다.
+- **설치 직후 지난 오류로 알림이 한 번 올 수 있습니다.** 알림 규칙은 서버가 받은 시각으로 셉니다. ERRORLOG 는 SQL Server 를 켠 뒤의 것이라 몇 달 전 오류가 들어 있기도 합니다. 그런 알림에는 '지연 수신된 로그 포함'과 발생 시각이 표시됩니다.
+- 다시 설치할 때는 이미 읽던 파일을 읽던 곳부터 이어 갑니다.
+- IIS 는 로그를 모았다가 씁니다. 요청 뒤 파일에 나타나기까지 1분쯤 걸립니다.
+
+### 4. 설정 파일을 직접 고칠 때
+
+`C:\ProgramData\wlm-agent\fluent-bit.yaml` 을 직접 고칠 수도 있지만 다시 설치하면 덮입니다. 로그 위치는 위의 방법으로 바꾸는 것이 안전합니다.
+
 1. 메모장(관리자 권한)으로 `C:\ProgramData\wlm-agent\fluent-bit.yaml` 열기
-2. `# @@IIS_BEGIN` ~ `# @@IIS_END` 또는 `# @@MSSQL_BEGIN` ~ `# @@MSSQL_END` 블록의 주석(`# `)을 풀고 실제 경로 입력
+2. 켜져 있는 블록(`# @@IIS_BEGIN` ~ `# @@IIS_END`, `# @@MSSQL_BEGIN` ~ `# @@MSSQL_END`)의 `path` 를 고칩니다. 작은따옴표 안에 적고, 경로 안의 `'` 는 `''` 로 씁니다
 3. 관리자 PowerShell에서 서비스 재시작: `Restart-Service knuh-agent`
 
-### 4. 특징 및 모니터링 화면
+### 5. 특징 및 모니터링 화면
 
 - **IIS W3C 로그:**
   - IIS 관리자 > 로깅의 로그 형식이 **W3C** 여야 합니다 (기본값).
   - 서버가 파일의 `#Fields:` 머리줄을 읽어 사용자 정의 열 순서도 자동으로 맞춥니다. 열 순서는 서버 DB 에 저장되어 서버·에이전트를 다시 시작해도 이어집니다.
-  - 에이전트가 멈춘 사이 날짜가 바뀐 새 파일은 머리줄을 못 받습니다(끝부터 읽음). 서버는 같은 사이트 폴더의 열 순서로 읽고, 맞지 않으면 원문으로 저장합니다(ADR-037).
+  - 설정 버전 0.5.0 부터 에이전트가 멈춘 사이 생긴 새 파일도 머리줄부터 읽습니다(그 전 버전과 [로그 양이 많아 새 줄부터 읽는 PC](#3-처음-설치할-때-읽는-범위)는 끝부터 읽어 그 줄들을 놓침). 머리줄을 못 받은 파일은 서버가 같은 사이트 폴더의 열 순서로 읽고, 맞지 않으면 원문으로 저장합니다(ADR-037).
+  - HTTPERR 에는 잘못된 요청(400), 응용 프로그램 풀이 멈춘 동안의 요청(503), 시간 초과처럼 IIS 에 닿지 않은 요청이 남습니다. 사이트의 접속 로그에는 나오지 않습니다.
   - HTTP 상태 코드(5xx 오류, 401/403/429 경고 등), URI, 클라이언트 IP, 응답 시간이 파싱되어 대시보드의 **[웹 서버 (IIS)]** 화면에 실시간 표시됩니다.
 - **SQL Server ERRORLOG:**
   - **참고:** SQL Server는 중요한 로그인 실패(18456) 및 심각한 시스템 오류를 Windows **응용 프로그램(Application)** 이벤트 로그에도 기본 기록합니다. 따라서 `-MssqlErrorlog`를 켜지 않아도 기본 설치만으로 대시보드의 **[DB (MSSQL)]** 화면에 로그인 실패가 집계됩니다.
@@ -150,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -Ap
 | 장애 대비 | 서버에 연결할 수 없으면 `buffer\` 에 디스크로 쌓아 두었다가 복구되면 전송 (최대 1GB). 하트비트는 쌓지 않고 2번 재시도 후 버림 |
 | 메모리 | 로그 조각 최대 8개(약 16MB)만 메모리에, 나머지는 디스크 — 설정 0.4.1 부터 서버 장애 중에도 늘지 않음 (ADR-039) |
 | 전송 | 평문 HTTP(6976), 또는 묶음에 `ca.crt` 가 있으면 HTTPS(6977, CA·이름 검증, TLS 1.2 이상) |
-| 시작 시점 | 설치 이후 발생한 이벤트부터 수집 (`read_existing_events: false`) |
+| 시작 시점 | Windows 이벤트는 설치 이후 발생한 것부터 (`read_existing_events: false`). IIS·SQL Server 로그 파일은 최근 것을 처음부터 (양이 많으면 새 줄부터 — [읽는 범위](#3-처음-설치할-때-읽는-범위)) |
 | 설정 > 앱 | `knuh 윈도우 모니터링` (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\knuh-agent`) — 제거는 `C:\Program Files\knuh-agent\uninstall.cmd` (설치할 때 복사, 관리자만 고칠 수 있음) |
 | Fluent Bit | 없으면 묶음의 zip 을 `C:\Program Files\fluent-bit` 에 풀고(설치가 잠가 만든 폴더에만 — 전에 묶음이 만든 폴더는 권한을 다시 걸고) 표시 파일 `installed-by-log-monitor-agent.txt` 를 둠 — 에이전트를 지울 때 함께 지움. 묶음에 설치 프로그램(.exe)만 있으면 그것으로 깔고 잠금 — 표시 파일이 없어 지우기는 남김(설정 > 앱의 Fluent Bit 항목으로 지움) |
 
@@ -196,6 +226,12 @@ Stop-Service knuh-agent
 
 - 서버 쪽 로그 `[401]`: API 키가 틀렸습니다.
 - 연결 실패: 방화벽에서 서버 수집 포트(**6976**, TLS 는 **6977**) 아웃바운드를 허용합니다. `Test-NetConnection <서버> -Port 6976`(TLS 면 6977)으로 확인합니다.
+- IIS·SQL Server 로그가 안 들어옴: 설치 끝의 `Please check (IIS / SQL Server logs)` 아래를 봅니다. 지난 설치라면 묶음 폴더에서 `powershell -ExecutionPolicy Bypass -File .\install.ps1 -RenderOnly .\preview.yaml` 을 관리자 PowerShell 로 실행하면 같은 내용을 다시 보여 줍니다(아무것도 바꾸지 않음).
+  - `IIS is on this PC, but its logs were not found` (SQL Server 도 같음): 설치되어 있지만 로그 위치를 찾지 못했습니다. 설치 화면에 위치를 적어 새 묶음으로 다시 설치합니다.
+  - `no log file there now`: 적은 위치에 지금 로그 파일이 없습니다. 위치가 맞는지, 사이트의 로깅이 켜져 있는지 봅니다.
+  - `IIS is not installed on this PC` (SQL Server 도 같음): 설치할 때 이 PC 에 그 프로그램이 없었습니다. 나중에 추가했으면 묶음을 다시 실행합니다. 다른 곳에서 복사해 온 로그를 모으려면 위치를 적습니다.
+  - `is a network drive of a user`: 메시지에 나온 `\\서버\공유` 경로로 바꿔 적습니다.
+  - `Invalid location`: 위치에 쓸 수 없는 글자가 있습니다. 아무것도 설치하지 않은 상태이므로 고쳐서 다시 실행합니다.
 - 예전 설치(8080 으로 보내던 PC)도 계속 수집됩니다. 화면 포트와 방화벽을 나누려면 새 묶음으로 다시 설치합니다.
 - 설치가 `Not using C:\ProgramData\wlm-agent: …` 로 멈춤: 설치가 만들지 않은 같은 이름의 폴더가 있습니다. 다른 폴더로 가는 링크이거나, 다른 계정이 바꿀 수 있거나, 다른 계정 소유인 폴더입니다.
   일반 사용자도 `C:\ProgramData` 에 폴더를 만들 수 있고, 에이전트 서비스(SYSTEM)가 그 폴더의 설정을 읽으므로 넘겨받지 않습니다.
@@ -295,7 +331,7 @@ powershell -ExecutionPolicy Bypass -File .\check-memory.ps1 -Minutes 60
 - 링크(junction)는 링크만 지우고 가리키는 곳은 건드리지 않습니다. 다른 계정이 바꿀 수 있는 폴더(설치가 만들지 않은 것)는 지우지 않고 경고합니다.
 - 지운 PC 는 Log Monitor **수집 PC** 화면에서도 삭제합니다. 그대로 두면 끊긴 PC 로 남습니다.
 
-관리자 PowerShell 에서 직접: `.\uninstall.ps1` 은 서비스와 설정 > 앱 항목만, `-RemoveData` 는 설정·버퍼까지, `-RemoveFluentBit` 은 묶음이 푼 Fluent Bit 까지 지웁니다.
+관리자 PowerShell 에서 직접: `powershell -ExecutionPolicy Bypass -File .\uninstall.ps1` 은 서비스와 설정 > 앱 항목만, `-RemoveData` 는 설정·버퍼까지, `-RemoveFluentBit` 은 묶음이 푼 Fluent Bit 까지 지웁니다.
 
 ## 대량 배포
 

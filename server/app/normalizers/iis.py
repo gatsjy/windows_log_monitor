@@ -11,6 +11,11 @@
 
 공통 필드: event_id = HTTP 상태 코드, username = cs-username, src_ip = c-ip
 수준: 5xx → 오류, 401·403·429 → 경고, 그 외 → 정보
+
+HTTP.sys 오류 로그 (C:\\Windows\\System32\\LogFiles\\HTTPERR\\httperr*.log):
+  사이트에 넘기지 않고 HTTP.sys 가 스스로 끝낸 요청(잘못된 요청 400, 응용 프로그램 풀 중지 503, 대기열 가득 참, 시간 초과)은
+  접속 로그에는 없고 여기에만 있다. 같은 log_source(iis)로 오고 파일로 가린다(is_httperr). 채널은 IIS/HTTPERR.
+  열 구성이 접속 로그와 전혀 달라 열 순서 후보를 서로 섞지 않는다(site_dir). '-'(값 없음)가 흔하고, 사유(s-reason)만 늘 있다.
 """
 
 from __future__ import annotations
@@ -23,9 +28,10 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from urllib.parse import unquote_plus
 
-from .base import ERROR, INFO, WARNING, Event, clean_ip, clean_text, clean_user, pick_host, to_int
+from .base import ERROR, INFO, VERBOSE, WARNING, Event, clean_ip, clean_text, clean_user, pick_host, to_int
 
 SOURCE = "iis"
+HTTPERR_CHANNEL = "IIS/HTTPERR"
 
 DEFAULT_FIELDS = (
     "date", "time", "s-ip", "cs-method", "cs-uri-stem", "cs-uri-query", "s-port", "cs-username", "c-ip",
@@ -54,9 +60,24 @@ class IisContext:
     learned: dict[tuple[str, str], tuple[str, Layout]] = field(default_factory=dict)  # 이 요청의 머리줄 (host, file) → (dir, 열)
 
 
+_HTTPERR_NAME = re.compile(r"httperr.*\.log", re.IGNORECASE).fullmatch
+
+
+def is_httperr(file: str) -> bool:
+    """HTTP.sys 오류 로그인가. HTTP.sys 는 저장 위치를 바꿔도(ErrorLoggingDir) 그 아래 HTTPERR 폴더에 httperr<n>.log 로 쓴다.
+    폴더만 옮겨 둔 사본도 알아보게 폴더 이름과 파일 이름 중 하나만 맞으면 된다."""
+    folder, _, name = file.replace("\\", "/").rpartition("/")
+    return folder.rpartition("/")[2].upper() == "HTTPERR" or _HTTPERR_NAME(name) is not None
+
+
 def site_dir(file: str) -> str:
-    """파일의 폴더 (…\\W3SVC1). IIS 파일 이름(u_exYYMMDD.log)은 사이트마다 같아서 폴더로 사이트를 가린다."""
-    return file.replace("\\", "/").rpartition("/")[0]
+    """파일의 폴더 (…\\W3SVC1). IIS 파일 이름(u_exYYMMDD.log)은 사이트마다 같아서 폴더로 사이트를 가린다.
+    접속 로그와 한 폴더에 둔 httperr*.log 는 그 아래 HTTPERR 폴더에 있는 것으로 친다 — 폴더의 '최신 열 순서'(메모리·DB)를
+    두 로그가 나눠 쓰면 서로의 줄을 남의 순서로 추정한다."""
+    folder = file.replace("\\", "/").rpartition("/")[0]
+    if is_httperr(file) and folder.rpartition("/")[2].upper() != "HTTPERR":
+        return f"{folder}/HTTPERR"
+    return folder
 
 
 def is_header(line: str) -> bool:
@@ -171,27 +192,64 @@ def plausible_guess(parsed: dict[str, str], fields: Layout) -> bool:
             and not ("cs-host" in parsed and (_BARE_NUMBER(parsed["cs-host"]) or _VERSION(parsed["cs-host"]))))
 
 
-def _parse(line: str, host: str, file: str, ctx: IisContext) -> tuple[dict[str, str], str | None] | None:
+# ------------------------------------------------- HTTP.sys 오류 로그 (HTTPERR)
+# 머리줄을 받지 못했을 때의 기본 열 순서 — Windows 판마다 다르고 칸 수로 갈린다 (13·14: Microsoft 문서, 18: Windows 11/2025 실측)
+_HTTPERR_HEAD = ("date", "time", "c-ip", "c-port", "s-ip", "s-port", "cs-version", "cs-method", "cs-uri")
+_HTTPERR_TAIL = ("sc-status", "s-siteid", "s-reason", "s-queuename")
+HTTPERR_LAYOUTS: tuple[Layout, ...] = (
+    (*_HTTPERR_HEAD, *_HTTPERR_TAIL),
+    (*_HTTPERR_HEAD, "streamid", *_HTTPERR_TAIL),
+    (*_HTTPERR_HEAD, "streamid", "streamid_ex", *_HTTPERR_TAIL, "transport", "fault-code", "extended-fault-code"),
+)
+# 값 모양 ① 모든 후보: HTTP.sys 가 만드는 칸만 (접속 로그의 ①과 같은 이유). 요청자가 정하는 칸은 cs-method·cs-uri 둘뿐이고
+# 그 안의 빈칸은 HTTP.sys 가 '+' 로 바꿔 적는다. 주소 칸은 요청자 칸보다 앞이라 요청으로 밀 수 없다
+_HTTPERR_SHAPES = {
+    "date": _SHAPES["date"], "time": _SHAPES["time"], "c-ip": _is_ip, "s-ip": _is_ip, "c-port": _INT, "s-port": _INT,
+    "sc-status": _SHAPES["sc-status"], "s-siteid": _INT,
+    "s-reason": re.compile(r"[A-Za-z][A-Za-z0-9_/.+-]{0,99}").fullmatch,
+}
+# 값 모양 ② 추정한 순서에만 더한다. 열 구성이 다르면 상태 코드가 streamid 로, 사유가 숫자 칸으로 가서 ①·②에 걸린다
+_HTTPERR_GUESS_SHAPES = {
+    "cs-version": re.compile(r"HTTP/[\d?](\.[\d?])?").fullmatch,   # 두 자리 버전은 'HTTP/?.?' 로 적는다
+    "streamid": _INT,
+    "transport": re.compile(r"[A-Za-z][A-Za-z0-9_/.-]{0,31}").fullmatch,
+}
+
+
+def httperr_plausible(parsed: dict[str, str]) -> bool:
+    """HTTPERR 의 값 모양 (①). 사유는 비는 일이 없다 — 사유 칸이 없는 순서(접속 로그의 머리줄)로는 읽지 않는다."""
+    return "s-reason" in parsed and all(ok(parsed[name]) for name, ok in _HTTPERR_SHAPES.items() if name in parsed)
+
+
+def httperr_plausible_guess(parsed: dict[str, str]) -> bool:
+    """추정한 순서로 읽어도 되는가 (① + ②). 접속 로그와 달리 주소·포트·상태가 '-' 인 줄이 정상이다 — 날짜·시각만 늘 있다."""
+    return (httperr_plausible(parsed) and "date" in parsed and "time" in parsed
+            and all(ok(parsed[name]) for name, ok in _HTTPERR_GUESS_SHAPES.items() if name in parsed))
+
+
+def _parse(line: str, host: str, file: str, ctx: IisContext, httperr: bool = False) -> tuple[dict[str, str], str | None] | None:
     """(해석값, 추정 표시) — 추정 표시는 같은 폴더(site)·기본(default) 순서로 읽었을 때만."""
+    fits = httperr_plausible if httperr else plausible
     learned = ctx.learned.get((host, file))
     own = learned[1] if learned else ctx.stored.get((host, file))
     if own is not None:  # 흔한 경우를 먼저 — 그 파일의 순서 (수집 처리량)
         parsed = parse_line(line, own)
-        if parsed is not None and plausible(parsed):
+        if parsed is not None and fits(parsed):
             return parsed, None
     tried = {own}
     stored = ctx.stored.get((host, file)) if learned else None
     if stored is not None and stored not in tried:  # 같은 요청의 머리줄이 저장된 것과 다를 때
         tried.add(stored)
         parsed = parse_line(line, stored)
-        if parsed is not None and plausible(parsed):
+        if parsed is not None and fits(parsed):
             return parsed, None
-    for fields, mark in ((ctx.site.get((host, site_dir(file))), "site"), (DEFAULT_FIELDS, "default")):
+    defaults = HTTPERR_LAYOUTS if httperr else (DEFAULT_FIELDS,)
+    for fields, mark in ((ctx.site.get((host, site_dir(file))), "site"), *((d, "default") for d in defaults)):
         if fields is None or fields in tried:
             continue
         tried.add(fields)
         parsed = parse_line(line, fields)
-        if parsed is not None and plausible_guess(parsed, fields):
+        if parsed is not None and (httperr_plausible_guess(parsed) if httperr else plausible_guess(parsed, fields)):
             return parsed, mark
     return None
 
@@ -206,12 +264,112 @@ FIELD_NAMES = {
     "cs-bytes": "bytes_received", "time-taken": "time_taken",
 }
 
-
+# HTTPERR 의 필드 → raw.iis 이름. 접속 로그와 뜻이 같은 것은 같은 이름으로 (cs-uri 는 uri_stem·uri_query 로 나눈다).
+# 표를 따로 두는 것은 접속 로그의 사용자 지정 필드 이름(예: Reason)이 표준 이름이 되어 x_ 가 붙지 않게
+HTTPERR_NAMES = {
+    "date": "date", "time": "time", "c-ip": "client_ip", "c-port": "client_port", "s-ip": "server_ip", "s-port": "port",
+    "cs-version": "http_version", "cs-method": "method", "streamid": "stream_id", "streamid_ex": "stream_id_ex",
+    "sc-status": "status", "s-siteid": "site_id", "s-reason": "reason", "s-queuename": "app_pool", "transport": "transport",
+    "fault-code": "fault_code", "extended-fault-code": "extended_fault_code",
+}
 _STANDARD_KEYS = frozenset(FIELD_NAMES.values())
+_HTTPERR_KEYS = frozenset(HTTPERR_NAMES.values()) | {"uri_stem", "uri_query"}
 
 
-def _key(name: str) -> str:
-    return FIELD_NAMES.get(name) or "".join(c if c.isalnum() else "_" for c in name).strip("_").lower()
+def _named(parsed: dict[str, str], names: dict[str, str], standard: frozenset[str]) -> dict[str, str]:
+    """W3C 이름 → raw.iis 이름. 표준 필드가 먼저 이름을 갖는다 — 사용자 지정 필드 이름이 겹치면('Client-IP' → client_ip) x_ 를
+    붙여, 요청 헤더 값이 실제 c-ip·상태 코드를 덮지 않게 (2차 검토)"""
+    out = {names[k]: v for k, v in parsed.items() if k in names}
+    for name, value in parsed.items():
+        if name not in names:
+            key = "".join(c if c.isalnum() else "_" for c in name).strip("_").lower()
+            out["x_" + key if key in out or key in standard else key] = value
+    return out
+
+
+def _time(iis: dict[str, str], now: datetime) -> datetime:
+    try:  # W3C 로그 시각은 UTC
+        return datetime.strptime(f"{iis['date']} {iis['time']}", "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
+    except (KeyError, ValueError):
+        return now
+
+
+# s-reason → 짧은 설명 (상세 패널의 web/js/logviews.js 와 같은 말로). 없는 사유는 원문만 보인다
+# https://learn.microsoft.com/windows/win32/http/types-of-errors-logged-by-the-http-server-api , KB 820729
+HTTPERR_REASONS = {
+    # 웹 응용 프로그램이 멈췄거나 넘침
+    "AppOffline": "응용 프로그램 풀이 중지됨", "AppPoolTimer": "작업자 프로세스가 응답하지 못함",
+    "AppShutdown": "응용 프로그램이 종료됨", "Disabled": "응용 프로그램이 중지됨",
+    "QueueFull": "요청 대기열이 가득 참", "ConnLimit": "사이트의 연결 수 제한 초과",
+    "Connection_Abandoned_By_AppPool": "처리 중에 작업자 프로세스가 끝남",
+    "Connection_Abandoned_By_ReqQueue": "처리 중에 작업자 프로세스가 끝남",
+    "Connections_Refused": "서버 메모리 부족으로 연결을 거부함", "Internal": "서버 내부 오류", "N/A": "서버 내부 오류",
+    "Timer_AppPool": "대기열에서 시간 초과", "Timer_ReqQueue": "대기열에서 시간 초과",
+    "Connection_Dropped_List_Full": "끊긴 연결 목록이 가득 참",
+    # 요청이 잘못됨 (4xx, 501·505)
+    "BadRequest": "잘못된 요청", "Hostname": "Host 헤더가 잘못됨", "Header": "요청 헤더가 잘못됨", "URL": "주소가 잘못됨",
+    "URL_Length": "주소가 너무 긺", "FieldLength": "헤더가 너무 긺", "RequestLength": "요청이 너무 긺",
+    "EntityTooLarge": "본문이 너무 큼", "LengthRequired": "본문 길이가 없음", "Verb": "메서드가 잘못됨", "Forbidden": "금지된 요청",
+    "Number": "숫자 값이 잘못됨", "Precondition": "필수 조건이 없음", "Invalid_CR/LF": "줄바꿈 문자가 잘못됨",
+    "N/I": "지원하지 않는 전송 방식", "Version_N/S": "지원하지 않는 HTTP 버전",
+    # 연결이 끝남
+    "Timer_ConnectionIdle": "유휴 연결 시간 초과", "Timer_Connection": "연결 시간 초과",
+    "Timer_HeaderWait": "요청 헤더 대기 시간 초과", "Timer_EntityBody": "요청 본문 대기 시간 초과",
+    "Timer_MinBytesPerSecond": "클라이언트의 수신 속도가 너무 느림", "Timer_SslRenegotiation": "TLS 재협상 시간 초과",
+    "Client_Reset": "클라이언트가 연결을 끊음", "Connection_Dropped": "응답 전에 연결이 끊김",
+}
+# 상태 코드가 없어도 서버 쪽 장애인 사유 — 사용자의 요청이 처리되지 못했다. 접속 로그에는 남지 않는다
+_SERVER_FAULTS = frozenset({
+    "AppOffline", "AppPoolTimer", "AppShutdown", "Disabled", "QueueFull", "ConnLimit", "Connections_Refused", "Internal", "N/A",
+    "Timer_AppPool", "Timer_ReqQueue",
+})
+# 5xx 여도 보낸 쪽의 잘못(모르는 HTTP 버전 505, 모르는 전송 방식 501) — 오류로 두면 누구나 요청 몇 줄로 '웹 서버 오류 급증'을 울린다
+_SENDER_FAULTS = frozenset({"Version_N/S", "N/I"})
+# 눈여겨볼 것은 맞지만 장애라고 할 수 없는 것. 처리 중에 끝난 요청은 정상 재활용·중지에도 남는다(HTTP.sys 로 실측).
+# 정말 비정상 종료면 WAS 이벤트(System 로그)가 따로 온다
+_NOTABLE = frozenset({"Connection_Abandoned_By_AppPool", "Connection_Abandoned_By_ReqQueue", "Connection_Dropped_List_Full"})
+# 연결의 평범한 끝 — 바쁜 서버는 하루 수만 줄을 쓴다. '상세'로 두어 정보 이상을 볼 때 묻히지 않게
+_NORMAL_ENDS = frozenset({"Timer_ConnectionIdle", "Timer_Connection", "Client_Reset", "Connection_Dropped"})
+
+
+def httperr_level(status: int | None, reason: str) -> int:
+    """5xx·서버 쪽 사유 → 오류, 4xx·보낸 쪽 잘못(스캐너·잘못된 Host)과 처리 중에 끝난 요청 → 경고, 연결의 평범한 끝 → 상세, 그 밖(느린 클라이언트·모르는 사유) → 정보."""
+    if ((status is not None and status >= 500) or reason in _SERVER_FAULTS) and reason not in _SENDER_FAULTS:
+        return ERROR
+    if (status is not None and status >= 400) or reason in _NOTABLE:
+        return WARNING
+    return VERBOSE if reason in _NORMAL_ENDS else INFO
+
+
+def _httperr_event(record: dict, now: datetime, host: str, parsed: dict[str, str], mark: str | None) -> Event:
+    stem, _, query = parsed.pop("cs-uri", "").partition("?")
+    iis = _named(parsed, HTTPERR_NAMES, _HTTPERR_KEYS)
+    if stem:
+        iis["uri_stem"] = stem
+    if query:
+        iis["uri_query"] = query
+    if mark:
+        iis["_layout"] = mark
+    status, reason = to_int(iis.get("status")), iis["reason"]
+    # 요청을 읽기 전에 끝난 연결은 메서드·주소가 없고, 응답을 보내지 못한 것은 상태가 없다 — 있는 것만 적는다
+    request = " ".join(x for x in (iis.get("method"), stem + (f"?{query}" if query else "")) if x)
+    known = HTTPERR_REASONS.get(reason)
+    result = " ".join(x for x in (iis.get("status"), f"{known} ({reason})" if known else reason) if x)
+    message = f"{request} → {result}" if request else result
+    if iis.get("app_pool"):
+        message += f" · 응용 프로그램 풀 {iis['app_pool']}"
+    return Event(
+        ts=_time(iis, now),
+        host=host,
+        source=SOURCE,
+        channel=HTTPERR_CHANNEL,
+        provider="HTTP.sys",
+        event_id=status,
+        level=httperr_level(status, reason),
+        message=clean_text(message),
+        raw={**record, "iis": iis},
+        src_ip=clean_ip(iis.get("client_ip")),
+    )
 
 
 def level_for(status: int | None) -> int:
@@ -234,27 +392,20 @@ def normalize(record: dict, now: datetime, ctx: IisContext | None = None) -> Eve
         _learn(ctx, host, file, line)
         return None  # 머리줄은 이벤트로 저장하지 않는다
 
-    found = _parse(line, host, file, ctx)
+    httperr = is_httperr(file)
+    found = _parse(line, host, file, ctx, httperr)
     if found is None:
         # 맞는 열 순서가 없으면 버리지 않고 원문 그대로 저장한다 (틀린 자리의 값으로 사용자·IP 를 채우지 않는다)
         return Event(ts=now, host=host, source=SOURCE, level=INFO, message=clean_text(line), raw=record,
-                     channel="IIS", provider=file or None, flags=frozenset({"unparsed"}))   # 수집 품질 (B-56)
+                     channel=HTTPERR_CHANNEL if httperr else "IIS", provider=file or None, flags=frozenset({"unparsed"}))   # 수집 품질 (B-56)
 
     parsed, mark = found
-    # 표준 필드가 먼저 이름을 갖는다 — 사용자 지정 필드 이름이 겹치면('Client-IP' → client_ip) x_ 를 붙여, 요청 헤더 값이
-    # 실제 c-ip·상태 코드를 덮지 않게 (2차 검토)
-    iis: dict[str, str] = {_key(k): v for k, v in parsed.items() if k in FIELD_NAMES}
-    for k, v in parsed.items():
-        if k not in FIELD_NAMES:
-            key = _key(k)
-            iis["x_" + key if key in iis or key in _STANDARD_KEYS else key] = v
+    if httperr:
+        return _httperr_event(record, now, host, parsed, mark)
+    iis = _named(parsed, FIELD_NAMES, _STANDARD_KEYS)
     if mark:
         iis["_layout"] = mark
     status = to_int(iis.get("status"))
-    try:  # W3C 로그 시각은 UTC
-        ts = datetime.strptime(f"{iis['date']} {iis['time']}", "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
-    except (KeyError, ValueError):
-        ts = now
     url = iis.get("uri_stem", "")
     if iis.get("uri_query"):
         url += "?" + iis["uri_query"]
@@ -266,7 +417,7 @@ def normalize(record: dict, now: datetime, ctx: IisContext | None = None) -> Eve
         message += f" · {agent[:200]}"
     site = file.replace("\\", "/").split("/")[-2] if "/" in file.replace("\\", "/") else "IIS"
     return Event(
-        ts=ts,
+        ts=_time(iis, now),
         host=host,
         source=SOURCE,
         channel=f"IIS/{site}" if site.upper().startswith("W3SVC") else "IIS",

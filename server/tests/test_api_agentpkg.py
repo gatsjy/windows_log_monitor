@@ -72,6 +72,79 @@ def test_windows_package(client):
         assert data.isascii() and b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b""), name
 
 
+def _package(client, **params):
+    return client.get("/api/agents/package", params={"server": "logmon.corp.local", **params}, headers=CSRF)
+
+
+def test_log_locations_reach_settings_guide_and_audit(client):
+    prefix = "log-monitor-agent-windows/"
+    # 붙여 넣은 그대로: 빈칸·따옴표(탐색기 '경로로 복사')·보이지 않는 U+202A(파일 속성 창)·'/'·쌍반점·같은 곳 두 번·끝의 쉼표
+    z = unzip(_package(client, iis="true", mssql="true",
+                       iis_path='"D:\\웹 로그\\IIS Logs" ; \u202aE:/logs/W3SVC*/*.log, d:\\웹 로그\\iis logs,',
+                       mssql_path="%SystemDrive%\\MSSQL\\Log,\\\\db-02\\D$\\로그"))
+    conf = json.loads(z.read(f"{prefix}settings.json").decode("utf-8"))
+    assert conf["Iis"] is True and conf["IisLogPath"] == "D:\\웹 로그\\IIS Logs,E:\\logs\\W3SVC*\\*.log"
+    assert conf["MssqlErrorlog"] is True and conf["MssqlErrorlogPath"] == "%SystemDrive%\\MSSQL\\Log,\\\\db-02\\D$\\로그"
+    guide = z.read(f"{prefix}설치방법.txt").decode("utf-8-sig")
+    assert "IIS 로그: D:\\웹 로그\\IIS Logs," in guide and "SQL Server 로그: %SystemDrive%" in guide
+    audit = client.get("/api/audit", params={"since": "1h", "action": "agents.package.download"}, headers=CSRF).json()["items"][0]["detail"]
+    assert (audit["iis_path"], audit["mssql_path"]) == (conf["IisLogPath"], conf["MssqlErrorlogPath"])
+
+
+@pytest.mark.parametrize("blank", [None, "", "  ", " , ; "])
+def test_blank_log_location_means_automatic(client, blank):
+    """빈 칸이면 키 자체가 없다 — 빈 글이나 쉼표만 든 값을 PC 가 위치로 읽지 않게."""
+    z = unzip(_package(client, iis="true", **({} if blank is None else {"iis_path": blank, "mssql_path": blank})))
+    conf = json.loads(z.read("log-monitor-agent-windows/settings.json"))
+    assert conf["Iis"] is True and "IisLogPath" not in conf and "MssqlErrorlogPath" not in conf
+    guide = z.read("log-monitor-agent-windows/설치방법.txt").decode("utf-8-sig")
+    assert "IIS 로그: 위치를 자동으로 찾습니다" in guide and "SQL Server 로그:" not in guide
+    assert "'로그 위치'에 입력" in guide and "제거하지 않고 새 묶음의 install.cmd 만" in guide
+    audit = client.get("/api/audit", params={"since": "1h", "action": "agents.package.download"}, headers=CSRF).json()["items"][0]["detail"]
+    assert "iis_path" not in audit and "mssql_path" not in audit
+
+
+def test_package_without_extra_logs_says_so(client):
+    guide = unzip(_package(client)).read("log-monitor-agent-windows/설치방법.txt").decode("utf-8-sig")
+    assert "이 묶음은 수집하지 않습니다" in guide and "자동으로 찾습니다" not in guide
+
+
+@pytest.mark.parametrize(("path", "why"), [
+    ("logs\\iis", "Windows 경로가 아닙니다"), ("\\logs", "Windows 경로가 아닙니다"), ("D:", "Windows 경로가 아닙니다"),
+    ("D:logs", "Windows 경로가 아닙니다"), ("/var/log/nginx", "Windows 경로가 아닙니다"), ("\\\\server", "Windows 경로가 아닙니다"),
+    ("\\\\?\\D:\\logs", "문자"), ("D:\\log?\\*.log", "와일드카드는 *만"), ("\\\\.\\pipe\\x", "Windows 경로가 아닙니다"), ("\\\\srv\\log*\\x", "Windows 경로가 아닙니다"),
+    ("D:\\a D:\\b", "Windows 경로가 아닙니다"), ("%SystemDrive%", "Windows 경로가 아닙니다"), ("%a b%\\x", "Windows 경로가 아닙니다"),
+    ("D:\\logs\\file.log:stream", "Windows 경로가 아닙니다"),
+    ('D:\\lo"gs', "문자"), ("D:\\a<b", "문자"), ("D:\\a>b", "문자"), ("D:\\a|b", "문자"), ("D:\\${API_KEY}\\x", "문자"),
+    ("D:\\a\nb: c", "[U+000A]"), ("D:\\a\x00b", "[U+0000]"), ("D:\\a\u202eb", "[U+202E]"), ("D:\\a\u2028b", "[U+2028]"), ("D:\\a\x85b", "[U+0085]"),
+])
+@pytest.mark.parametrize(("box", "label"), [("iis", "IIS 로그 위치"), ("mssql", "SQL Server 로그 위치")])
+def test_bad_log_locations_are_refused_by_name(client, box, label, path, why):
+    """회귀 방지: 이 값은 관리자 권한 서비스의 설정(YAML)에 들어간다. 여러 곳 중 하나만 틀려도 묶음을 만들지 않고 그 하나를 짚는다."""
+    r = _package(client, **{box: "true", f"{box}_path": f"C:\\good,{path}"})
+    detail = r.json()["detail"]
+    assert r.status_code == 422 and detail.startswith(label) and why in detail and "C:\\good" not in detail
+    if not why.startswith("["):
+        assert path.replace("/", "\\") in detail
+
+
+def test_log_location_limits(client):
+    ok = ",".join(f"D:\\logs\\{i}" for i in range(20))
+    assert _package(client, iis="true", iis_path=ok).status_code == 200
+    r = _package(client, iis="true", iis_path=f"{ok},D:\\logs\\20")
+    assert r.status_code == 422 and "20곳까지" in r.json()["detail"]
+    r = _package(client, iis="true", iis_path="D:\\" + "가" * 998)
+    assert r.status_code == 422 and r.json()["detail"] == "IIS 로그 위치는 1,000자까지 입력할 수 있습니다."
+    assert _package(client, iis="true", iis_path="D:\\" + "가" * 997).status_code == 200
+
+
+def test_location_without_the_box_is_refused_not_dropped(client):
+    r = _package(client, iis_path="D:\\IISLogs")
+    assert r.status_code == 422 and "선택하지 않았습니다" in r.json()["detail"]
+    assert _package(client, os="linux", mssql="true", mssql_path="D:\\MSSQL").status_code == 422
+    assert _package(client, os="linux", iis="true", iis_path=" ").status_code == 200
+
+
 def test_linux_package_quotes_values(client):
     get = lambda: client.get("/api/agents/package", params={"os": "linux", "server": "10.0.0.10", "port": 7000}, headers=CSRF)
     z = unzip(get())

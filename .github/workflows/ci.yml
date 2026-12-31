@@ -149,10 +149,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: 설정 틀 채우기 (IIS·MSSQL 묶음을 켠 것과 기본, TLS 판) + TLS 정적 검사
         run: python tools/ci/render_agent_configs.py agent-render
+      # winevtlog 입력은 윈도 빌드에만 있다. 폐쇄망 묶음과 같은 zip 을 받아 저장소의 SHA-256 으로 확인한다
+      - name: Fluent Bit 받기 (해시 확인)
+        shell: pwsh
+        run: |
+          $zip = "fluent-bit-$env:FLUENTBIT_VERSION-win64.zip"
+          Invoke-WebRequest "https://packages.fluentbit.io/windows/$zip" -OutFile $zip
+          $pin = "deploy/airgap/agent-installers/$zip.sha256"
+          if (-not (Test-Path $pin)) { throw "$pin is missing: commit the SHA-256 of the new Fluent Bit version (FLUENTBIT_VERSION)" }
+          $want = (Get-Content $pin).Split(" ")[0].ToLower()
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($want -ne $got) { throw "SHA-256 mismatch: $got (expected $want)" }
+          Expand-Archive $zip -DestinationPath fb
       # install.cmd 가 부르는 Windows PowerShell 5.1 로 install.ps1 을 돈다 (-RenderOnly: 설치·ACL·서비스 없음).
       # 서버 묶음과 같은 경로(settings.json 의 상대 CaFile + 서버가 계산한 CaSha256)·옛 평문 묶음 + -CaFile(포트 6977)·
       # UTF-16 CA·렌더 스크립트와 바이트 비교·실패해야 하는 경우를 tools/ci/test_install_ps1.ps1 이 본다.
       # CaSha256 은 렌더 스크립트가 따로 계산한 값 (install.ps1 과 같은 코드로 재면 둘이 같이 틀려도 통과한다)
+      # IIS·SQL Server 로그 위치(적는 꼴·IIS 설정과 레지스트리에서 찾기·없을 때)는 러너의 IIS 가 아니라 시험이 만든 폴더와
+      # 레지스트리 키로 본다. 채운 설정으로 실제 Fluent Bit 을 띄워 따옴표·한글 폴더·나중에 생긴 폴더를 읽는지까지
       - name: install.ps1 시험 (Windows PowerShell 5.1)
         shell: powershell
         run: |
@@ -160,7 +174,8 @@ jobs:
           $sha = python tools/ci/render_agent_configs.py --ca-sha256 tools/ci/fixtures/ci-ca.crt
           if ($LASTEXITCODE -ne 0) { throw "ca-sha256 failed" }
           $work = Join-Path $env:RUNNER_TEMP "wlm-ps1"
-          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci\test_install_ps1.ps1 -RenderDir agent-render -CaSha256 $sha -Work $work
+          $exe = (Get-ChildItem fb -Recurse -Filter fluent-bit.exe | Select-Object -First 1).FullName
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci\test_install_ps1.ps1 -RenderDir agent-render -CaSha256 $sha -Work $work -FluentBitExe $exe
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 tests failed" }
           # Package render: also check name, port and CA location against expected values (and dry-run it below)
           Copy-Item (Join-Path $work "pkg.yaml") agent-render\windows-ps-tls.yaml
@@ -174,18 +189,6 @@ jobs:
         run: |
           & powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci\dump_templates.ps1 -Fixture server\tests\fixtures\winevtlog\manifest-templates.json
           if ($LASTEXITCODE -ne 0) { throw "template dump failed" }
-      # winevtlog 입력은 윈도 빌드에만 있다. 폐쇄망 묶음과 같은 zip 을 받아 저장소의 SHA-256 으로 확인한다
-      - name: Fluent Bit 받기 (해시 확인)
-        shell: pwsh
-        run: |
-          $zip = "fluent-bit-$env:FLUENTBIT_VERSION-win64.zip"
-          Invoke-WebRequest "https://packages.fluentbit.io/windows/$zip" -OutFile $zip
-          $pin = "deploy/airgap/agent-installers/$zip.sha256"
-          if (-not (Test-Path $pin)) { throw "$pin is missing: commit the SHA-256 of the new Fluent Bit version (FLUENTBIT_VERSION)" }
-          $want = (Get-Content $pin).Split(" ")[0].ToLower()
-          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          if ($want -ne $got) { throw "SHA-256 mismatch: $got (expected $want)" }
-          Expand-Archive $zip -DestinationPath fb
       - name: dry-run
         shell: pwsh
         run: |
@@ -234,6 +237,7 @@ jobs:
       # 다음 단계 test_agent_lifecycle.ps1 의 H1·H4·H5). 여기서는 설치가 처음부터 잠가 만든 폴더의 소유자·권한을 본다.
       # CA 는 UTF-16 으로 저장한 것 (PS 5.1 '>' 의 기본) — 설치된 ca.crt 는 OpenSSL 이 읽는 ASCII PEM 이어야 한다.
       # MSSQL ERRORLOG 묶음도 켠다: multiline 파서 이름·정의가 틀리면 dry-run 은 통과하고 서비스가 뜨지 않는다 (B-08).
+      # IIS 는 빈 폴더로: 설치가 멈추지 않고, 그 경고가 설치 끝('Done.' 뒤)에 한 번 더 나오는지.
       - name: 실제 설치·권한·서비스 (Windows PowerShell 5.1)
         shell: powershell
         run: |
@@ -245,9 +249,13 @@ jobs:
           $errlog = Join-Path $env:RUNNER_TEMP "mssql\ERRORLOG"
           New-Item -ItemType Directory -Force -Path (Split-Path $errlog) | Out-Null
           Copy-Item server\tests\fixtures\mssql\ERRORLOG.utf16 $errlog
-          & powershell -NoProfile -ExecutionPolicy Bypass -File agent\windows\install.ps1 -ServerHost 127.0.0.1 -ApiKey ci -CaFile $ca16 -TlsServerName logmon.ci.internal -FluentBitExe $exe -Settings none.json -MssqlErrorlog -MssqlErrorlogPath $errlog
+          New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP "no iis yet") | Out-Null
+          & powershell -NoProfile -ExecutionPolicy Bypass -File agent\windows\install.ps1 -ServerHost 127.0.0.1 -ApiKey ci -CaFile $ca16 -TlsServerName logmon.ci.internal -FluentBitExe $exe -Settings none.json -MssqlErrorlogPath (Split-Path $errlog) -IisLogPath (Join-Path $env:RUNNER_TEMP "no iis yet") | Tee-Object -Variable said
           if ($LASTEXITCODE -ne 0) { throw "install failed: $LASTEXITCODE" }
           try {
+            $said = ($said | Out-String) -replace "\s", ""
+            $done = $said.IndexOf("Done.")
+            if ($done -lt 0 -or $said.IndexOf("nologfiletherenow") -lt 0 -or $said.LastIndexOf("nologfiletherenow") -lt $done) { throw "the warning about the IIS location must be said again after 'Done.'" }
             $acl = Get-Acl $data
             "owner: $($acl.Owner)"
             $acl.Access | Format-Table IdentityReference, FileSystemRights, IsInherited -AutoSize | Out-String
@@ -269,7 +277,10 @@ jobs:
             $svc = Get-Service knuh-agent
             "service: $($svc.Status)"
             if ($svc.Status -ne "Running") { Get-Content "$data\fluent-bit.log" -ErrorAction SilentlyContinue | Select-Object -Last 30; throw "agent service is not running" }
-            if (-not (Select-String -Path "$data\fluent-bit.yaml" -SimpleMatch "multiline.parser: mssql_errorlog" -Quiet)) { throw "MSSQL block not enabled" }
+            foreach ($want in "      multiline.parser: mssql_errorlog", "      tag: file.iis", '"iis":"on","mssql":"on"') {
+              if (-not (Select-String -Path "$data\fluent-bit.yaml" -SimpleMatch $want -Quiet)) { throw "not in the installed config: $want" }
+            }
+            foreach ($db in "tail-iis.sqlite", "tail-mssql.sqlite") { if (-not (Test-Path "$data\$db")) { throw "Fluent Bit did not start the input of $db" } }
             $bad = Select-String -Path "$data\fluent-bit.log" -Pattern "not registered|initialization failed" -ErrorAction SilentlyContinue
             if ($bad) { $bad; throw "Fluent Bit reported an input/parser error" }
             $entry = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\knuh-agent"

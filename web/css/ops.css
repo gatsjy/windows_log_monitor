@@ -163,6 +163,17 @@
 .check-list.full { max-height: none; }
 .temp-password { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--page); font: var(--fs-lg)/1.4 var(--mono); user-select: all; overflow-wrap: anywhere; }
 
+/* ---------------------------------------------------------------- 수집 PC: IIS·SQL Server 로그 */
+/* 설치 묶음의 로그 위치 칸: 체크 상자의 글자에 맞춰 들여 쓴다. 끄면 흐리게만 (자리는 그대로) */
+.pkg-log { display: grid; flex: 1 1 100%; gap: 5px; min-width: 0; }
+.pkg-log > .check-row { justify-self: start; }
+.pkg-log > .field { flex-direction: row; align-items: center; gap: 10px; padding-left: 24px; }
+.pkg-log > .field > span { flex: none; }
+.pkg-log .input::placeholder { font-family: var(--font); }
+.pkg-log .input:disabled { opacity: 0.45; cursor: not-allowed; }
+.log-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.table .status.pc.down { font-weight: 500; }
+
 /* ---------------------------------------------------------------- 환경설정 */
 .tns-editor { min-height: 170px; }
 .sql-editor { min-height: 150px; }
@@ -269,6 +280,7 @@ body.auth-open .app { visibility: hidden; }
   .check-form .select { grid-column: 1 / -1; }
   .sign-form { flex-wrap: wrap; }
   .sign-form .input { flex-basis: 100%; }
+  .pkg-log > .field { flex-direction: column; align-items: stretch; gap: 5px; }
 }
 @media (pointer: coarse) {
   .auth-screen { --ctl: 44px; }

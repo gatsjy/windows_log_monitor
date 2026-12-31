@@ -38,10 +38,17 @@ multiline 도 정적으로 본다 (B-08, ADR-037) — 채운 모든 설정에서
 하트비트 출력 분리도 정적으로 본다 (ADR-039, 에이전트 메모리) — 채운 모든 설정에서:
 - retry_limit 이 no_limits 가 아닌 http 출력은 match: heartbeat 만. 로그 tag 가 그 출력으로 가면 몇 번 실패 후 버려진다.
 - 로그 출력(retry_limit: no_limits)이 있고, 하트비트를 받지 않음 — 받으면 서버 장애 동안 256KB 조각이 메모리에 쌓인다.
+
+윈도 설정의 IIS·SQL Server 로그도 정적으로 본다 — 채운 윈도 설정에서:
+- 하트비트가 JSON 이고 iis·mssql 상태가 정해진 넷(on·off·available·missing) 중 하나이며, 켜진 입력과 맞음(on 이면 입력이 있고, available 이면 없음).
+  어긋나면 '수집 PC' 화면이 모으지 않는 로그를 모은다고(또는 거꾸로) 보여 준다.
+- 켜진 IIS·MSSQL 입력에 read_from_head 가 true/false 로 채워져 있고, IIS 에는 ignore_older 가 있음 — read_from_head 만 있으면
+  몇 년 치 IIS 파일을 처음부터 읽어 디스크 버퍼(1GB)에서 윈도 이벤트까지 밀어낸다.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -49,10 +56,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 VALUES = {"@SERVER_HOST@": "logmon.ci.local", "@SERVER_PORT@": "6976", "@API_KEY@": "ci-test-key",
           "@AGENT_HOST@": "ci-agent", "@CHANNELS@": "System,Application,Security",
-          "@IIS_PATH@": r"C:\inetpub\logs\LogFiles\W3SVC1\*.log",
+          # 사이트 로그 + HTTP.sys 가 스스로 거절한 요청(install.ps1 이 늘 함께 넣는다)
+          "@IIS_PATH@": r"C:\inetpub\logs\LogFiles\W3SVC1\*.log,C:\Windows\System32\LogFiles\HTTPERR\httperr*.log",
+          "@IIS_FROM_HEAD@": "true", "@MSSQL_FROM_HEAD@": "true",
           "@MSSQL_PATH@": r"C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Log\ERRORLOG",
           "@TLS_SERVER_NAME@": "logmon.ci.internal"}
 _UNCOMMENT = re.compile(r"^(\s*)# (- |  )")
+LOG_STATES = ("on", "off", "available", "missing")
 
 LINUX = "agent/linux/fluent-bit.yaml"
 WINDOWS = "agent/windows/fluent-bit.yaml"
@@ -77,8 +87,12 @@ _VERIFY_OFF = re.compile(r"^\s*(#\s*)?['\"]?tls\.verify(_hostname)?['\"]?\s*:\s*
 def fill(text: str, tls: bool = False) -> str:
     # 스크립트와 같게: TLS 면 포트 기본값이 6977(WLM_INGEST_TLS_PORT), 아니면 인증서 이름을 빈 값으로 바꾼다
     values = {**VALUES, "@SERVER_PORT@": "6977"} if tls else {**VALUES, "@TLS_SERVER_NAME@": ""}
+    # 하트비트의 상태: 묶음을 켠 판은 on, 아니면 off (그 PC 에 로그가 없는 경우)
+    for name in ("iis", "mssql"):
+        values[f"@{name.upper()}_STATE@"] = "on" if re.search(rf"^\s*tag: file\.{name}\s*$", text, re.MULTILINE) else "off"
     for key, value in values.items():
-        text = text.replace(key, value)
+        # 틀에서 작은따옴표 안에 있는 값 — ' 는 두 번 (install.ps1 과 같게)
+        text = text.replace(key, value.replace("'", "''") if key.endswith("_PATH@") else value)
     return text
 
 
@@ -302,6 +316,30 @@ def check_heartbeat_route(text: str) -> list[str]:
     return errors
 
 
+def check_log_inputs(text: str) -> list[str]:
+    """윈도 설정: 하트비트의 iis·mssql 상태가 켜진 입력과 맞고, 처음부터 읽을지가 채워져 있는지."""
+    _names, inputs = config_parts(text)
+    tails = {i.get("tag", "").removeprefix("file."): i for i in inputs if i.get("tag") in ("file.iis", "file.mssql")}
+    dummies = [i.get("dummy", "") for i in inputs if i.get("tag") == "heartbeat"]
+    try:
+        [beat] = [json.loads(d) for d in dummies]
+    except ValueError as exc:
+        return [f"하트비트가 하나가 아니거나 JSON 이 아닙니다: {dummies} ({exc})"]
+    errors = []
+    for name in ("iis", "mssql"):
+        state, tail = beat.get(name), tails.get(name)
+        if state not in LOG_STATES:
+            errors.append(f"하트비트의 {name} 상태가 {LOG_STATES} 중 하나가 아닙니다: {state!r}")
+        # 위치를 적었는데 지금 없으면 입력은 켜 두고(나중에 생기면 모은다) off·missing 으로 알린다 — 그 반대와 '고르지 않음'은 어긋난 것
+        elif (state == "on" and tail is None) or (state == "available" and tail is not None):
+            errors.append(f"하트비트는 {name}={state} 인데 {name} 입력은 {'켜져' if tail else '꺼져'} 있습니다")
+        if tail is not None and tail.get("read_from_head", "").lower() not in ("on", "off", "true", "false"):
+            errors.append(f"입력 file.{name}: read_from_head 가 참/거짓이 아닙니다 ({tail.get('read_from_head')!r})")
+    if "iis" in tails and not tails["iis"].get("ignore_older"):
+        errors.append("입력 file.iis: ignore_older 가 없습니다 — 옛 파일을 모두 처음부터 읽습니다")
+    return errors
+
+
 def check_plain(text: str) -> list[str]:
     outs = http_outputs(text)
     if not outs:
@@ -348,6 +386,8 @@ def check_files(paths: list[str], expect: dict[str, str]) -> int:
         left = leftover(text, active_only=True)
         problems = check_tls(text, expect.get("ca-file"), expect.get("vhost"), expect.get("port")) \
             + ([f"채우지 않은 자리 {left}"] if left else [])
+        # 윈도 설정이면 (리눅스 에이전트의 하트비트에는 로그 상태가 없다)
+        problems += check_log_inputs(text) if "name: winevtlog" in text else []
         for problem in problems:
             print(f"{name}: {problem}", file=sys.stderr)
         failed |= bool(problems)
@@ -390,6 +430,8 @@ def main(out_dir: str) -> int:
     for name, text in rendered.items():
         fail(name, check_multiline(text))
         fail(name, check_heartbeat_route(text))
+        if VARIANTS[name][0] == WINDOWS:
+            fail(name, check_log_inputs(text))
     for name, (template, _blocks, tls) in VARIANTS.items():
         if tls:
             fail(name, check_tls(rendered[name], CA_TARGET[template], VALUES["@TLS_SERVER_NAME@"]))
@@ -399,7 +441,7 @@ def main(out_dir: str) -> int:
     fail("agent/·collector/", scan_verify_off())
 
     print("에이전트 설정 채움:", ", ".join(str(out / n) for n in rendered))
-    print("검사 (남은 자리·TLS·검증 끄기·multiline·하트비트 출력):", "실패" if failed else "통과")
+    print("검사 (남은 자리·TLS·검증 끄기·multiline·하트비트 출력·로그 상태):", "실패" if failed else "통과")
     return 1 if failed else 0
 
 

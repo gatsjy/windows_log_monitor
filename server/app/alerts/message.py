@@ -353,7 +353,7 @@ class AlertMessage:
         if self.fired_at - self.first_event_at <= max(2 * window, window + timedelta(hours=1)):
             return ""
         return (f"지연 수신된 로그 포함: 발생 시각 {local(self.first_event_at)} ~ {local(self.last_event_at)}"
-                ". 에이전트 연결 상태와 PC 시계를 확인하세요.")
+                ". 에이전트를 새로 설치했거나 전송이 밀린 PC의 지난 로그일 수 있습니다. 아니면 PC 시계를 확인하세요.")
 
     def resolved_line(self) -> str:
         """해소 통지: 어느 알림이 언제부터 언제까지였나."""

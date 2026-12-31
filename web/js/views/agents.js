@@ -4,6 +4,7 @@ import { can, isAdmin } from '../auth.js';
 import { openDrawer } from '../drawer.js';
 import { icon } from '../icons.js';
 import { sourceLabel, statusBadge } from '../levels.js';
+import { EXTRA_LOGS, EXTRA_LOG_DEFAULTS, extraLogParams, logSourcesHtml, wrongLogKey } from '../logsources.js';
 import { setPage } from '../pagebar.js';
 import { confirmModal, errorBox, fmtCompact, fmtDuration, fmtNum, fmtRelative, fmtTime, html, navigate, replaceParams, toast, ts } from '../util.js';
 
@@ -42,7 +43,7 @@ async function mountInstall(root) {
     el.innerHTML = errorBox(err);
     return;
   }
-  const opt = { os: 'windows', server: info.server && info.server !== 'localhost' ? info.server : '', port: info.port, iis: false, mssql: false };
+  const opt = { os: 'windows', server: info.server && info.server !== 'localhost' ? info.server : '', port: info.port, ...EXTRA_LOG_DEFAULTS };
   const tls = info.tls?.enabled ? info.tls : null;
   // 에이전트가 서버 인증서를 확인할 DNS 이름: 서버 주소가 인증서 이름이면 그것, 아니면(IP 등) 첫 이름 — 서버도 같은 규칙
   // 와일드카드(*.corp.local)뿐이면 그 아래 이름을 직접 적는다 — 서버 주소가 맞으면 그것으로 채운다
@@ -80,8 +81,11 @@ async function mountInstall(root) {
       </div>
       ${tlsHtml()}
       ${win ? html`<div class="field"><span>추가 수집</span><div class="pkg-extra">
-        <label class="check-row"><input type="checkbox" data-iis ${opt.iis ? 'checked' : ''}>IIS 접속 로그 (웹 서버)</label>
-        <label class="check-row"><input type="checkbox" data-mssql ${opt.mssql ? 'checked' : ''}>SQL Server ERRORLOG (DB 서버)</label></div></div>` : ''}
+        ${EXTRA_LOGS.map(({ key, label, where, example }) => html`<div class="pkg-log">
+          <label class="check-row"><input type="checkbox" data-log="${key}" ${opt[key] ? 'checked' : ''}>${label} (${where})</label>
+          <label class="field"><span>로그 위치</span><input class="input mono" data-log-path="${key}" value="${opt[`${key}Path`]}" ${opt[key] ? '' : 'disabled'}
+            aria-label="${label} 위치" placeholder="비우면 자동으로 찾습니다. 예: ${example}" spellcheck="false" autocomplete="off"></label></div>`)}</div>
+        <p class="muted small">IIS나 SQL Server가 없는 PC에서는 건너뛰고 설치합니다. 나중에 추가하면 이 묶음을 다시 설치하세요. 위치가 여러 곳이면 쉼표로 구분하세요.</p></div>` : ''}
       <div class="pkg-get"><button type="button" class="btn primary" data-download>${icon('download', 18)}에이전트 zip 다운로드</button>
         <span class="mono muted" data-file>${fileName()}</span></div>
       <div data-msg></div>
@@ -94,6 +98,7 @@ async function mountInstall(root) {
         <li><code>install.cmd</code>를 더블클릭하고 관리자 권한 창에서 '예'를 누릅니다. 여러 대는 GPO·SCCM으로 <code>install.cmd /quiet</code>를 배포하세요.</li>` : html`
         <li>zip을 서버에 복사해 풉니다.</li>
         <li>폴더에서 <code>sudo bash ./install-configured.sh</code>를 실행합니다.</li>`}
+        ${win ? html`<li>이미 설치한 PC는 제거하지 않고 새 묶음의 <code>install.cmd</code>만 다시 실행합니다. 설정이 새 묶음의 것으로 바뀝니다.</li>` : ''}
         <li>30초 안에 <a href="#/agents">수집 PC</a> 목록에 표시되는지 확인합니다. 방화벽에서 PC → 서버 TCP <b class="mono" data-port-text>${opt.port}</b> 포트를 허용해야 합니다.</li>
         <li>배포가 끝나면 zip과 폴더를 삭제합니다. 수집 API 키가 들어 있습니다.</li>
       </ol></section>
@@ -102,7 +107,7 @@ async function mountInstall(root) {
       <dl class="card-body pkg-files">${win ? html`
         <dt>install.cmd</dt><dd>설치 (관리자 권한 필요)</dd>
         <dt>uninstall.cmd</dt><dd>제거. 설치한 PC의 설정 &gt; 앱에서도 가능</dd>
-        <dt>settings.json</dt><dd>서버 주소, 수집 포트, <b>수집 API 키</b></dd>` : html`
+        <dt>settings.json</dt><dd>서버 주소, 수집 포트, 로그 위치, <b>수집 API 키</b></dd>` : html`
         <dt>install-configured.sh</dt><dd>설치. 서버 주소, 수집 포트, <b>수집 API 키</b> 포함</dd>
         <dt>uninstall.sh</dt><dd>제거. 설치한 서버에서는 <code>sudo /etc/wlm-agent/uninstall.sh</code></dd>`}
         ${tls ? html`<dt>ca.crt</dt><dd>서버 인증서 확인용 CA</dd>` : ''}
@@ -147,8 +152,15 @@ async function mountInstall(root) {
     $('[data-name]')?.addEventListener('change', (e) => { opt.name = e.target.value.trim(); drawInfo(); });
     $('[data-port]').addEventListener('input', (e) => { opt.port = Number(e.target.value) || info.port; $('[data-port-text]').textContent = opt.port; });
     $('[data-port]').addEventListener('change', drawInfo);
-    $('[data-iis]')?.addEventListener('change', (e) => { opt.iis = e.target.checked; });
-    $('[data-mssql]')?.addEventListener('change', (e) => { opt.mssql = e.target.checked; });
+    // 끄면 위치 칸을 없애지 않고 못 쓰게만 한다 — 줄이 없어지면 아래 단추가 움직이고, 다시 켰을 때 적은 것이 남아 있어야 한다
+    el.querySelectorAll('[data-log]').forEach((box) => box.addEventListener('change', () => {
+      opt[box.dataset.log] = box.checked;
+      $(`[data-log-path="${box.dataset.log}"]`).disabled = !box.checked;
+    }));
+    el.querySelectorAll('[data-log-path]').forEach((input) => input.addEventListener('input', () => {
+      opt[`${input.dataset.logPath}Path`] = input.value;
+      input.removeAttribute('aria-invalid');
+    }));
     $('[data-download]').addEventListener('click', async (e) => {
       const msg = $('[data-msg]');
       if (!opt.server) {
@@ -156,7 +168,7 @@ async function mountInstall(root) {
         $('[data-server]').focus();
         return;
       }
-      const q = new URLSearchParams({ os: opt.os, server: opt.server, port: String(opt.port), iis: String(opt.iis), mssql: String(opt.mssql) });
+      const q = new URLSearchParams({ os: opt.os, server: opt.server, port: String(opt.port), ...extraLogParams(opt) });
       if (tls && opt.name) q.set('name', opt.name);
       // 주소로 이동하지 않고 받아서 저장한다 — 서버가 묶음을 거절하면(인증서 만료·없는 이름 등) 화면을 떠나지 않고 이유를 보인다
       const button = e.currentTarget;
@@ -170,6 +182,10 @@ async function mountInstall(root) {
             detail = Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join(', ') : body.detail || detail;
           } catch { /* 본문이 JSON 이 아님 */ }
           msg.innerHTML = html`<div class="error-box" role="alert">${detail}</div>`;
+          const wrong = wrongLogKey(detail);   // 로그 위치가 틀렸으면 그 칸으로
+          const field = wrong ? $(`[data-log-path="${wrong}"]`) : null;   // 받는 동안 Linux 로 바꿨으면 그 칸이 없다
+          field?.setAttribute('aria-invalid', 'true');
+          field?.focus();
           return;
         }
         const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'log-monitor-agent.zip';
@@ -193,6 +209,8 @@ async function mountList(root, params) {
   // 15초마다 표를 다시 그리므로 선택은 표 밖에 기억한다 (새로고침 때 체크가 풀리지 않게)
   const selected = new Set();
   let silentOpen = false;   // 끊긴 채널 목록을 펼쳤는지 — 같은 이유로 표 밖에
+  let logRows = [];         // IIS·SQL Server 로그 상태 (마지막으로 받은 것)
+  let logAll = false;       // 정상인 것까지 펼쳤는지
 
   root.innerHTML = html`
     <div class="page-head">
@@ -204,6 +222,7 @@ async function mountList(root, params) {
       </div>
     </div>
     <section class="card"><div class="card-body flush" data-table><div class="skeleton"></div></div></section>
+    <section class="card" data-log-sources hidden></section>
     <section class="card" data-problems hidden></section>
     <section class="card" data-assets hidden></section>`;
 
@@ -215,6 +234,32 @@ async function mountList(root, params) {
   }));
 
   loadAssets();
+
+  // IIS·SQL Server 로그가 들어오는지 (없으면 칸을 숨긴다). 표와 같은 규칙: 누르던 것은 바꾸지 않고, 초점과 옆으로 민 자리는 그대로
+  const logBox = root.querySelector('[data-log-sources]');
+  function drawLogSources() {
+    if (logBox.matches(':active')) return;   // 15초 뒤에 다시
+    const next = logRows.length ? String(logSourcesHtml(logRows, { all: logAll, canDeploy: can('agents.deploy') })) : '';
+    if (next === logBox._drawn) return;      // 그대로면 두어 고른 글(조치 문구 복사 등)이 풀리지 않게
+    logBox._drawn = next;
+    logBox.hidden = !next;
+    const scrolled = logBox.querySelector('.table-wrap')?.scrollLeft ?? 0;
+    const focused = logBox.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+    logBox.innerHTML = next;
+    const wrap = logBox.querySelector('.table-wrap');
+    if (wrap) wrap.scrollLeft = scrolled;
+    if (focused !== undefined) [...logBox.querySelectorAll('[data-key]')].find((x) => x.dataset.key === focused)?.focus({ preventScroll: true });
+  }
+  logBox.addEventListener('click', (e) => {
+    if (e.target.closest('[data-log-all]')) {
+      logAll = !logAll;
+      drawLogSources();
+      return;
+    }
+    const row = e.target.closest('[data-log-href]');
+    if (!row || e.target.closest('a') || String(getSelection())) return;   // 글을 끌어 고른 것은 누른 것이 아니다
+    location.hash = row.dataset.logHref;
+  });
 
   // 수집 거절·격리 (관리자, B-40): 없으면 칸을 숨긴다. 서버는 30초마다 장부를 쓰므로 조금 늦게 보일 수 있다
   async function loadProblems() {
@@ -346,7 +391,7 @@ async function mountList(root, params) {
   async function load() {
     loadProblems();
     try {
-      const { items, thresholds, transport, silent_streams: silentStreams = [], clock } = await api.get('/api/agents', { since });
+      const { items, thresholds, transport, silent_streams: silentStreams = [], log_sources: logSources = [], clock } = await api.get('/api/agents', { since });
       if (!root.isConnected) return;   // 화면을 떠난 뒤 끝난 요청이 다음 화면의 헤더를 바꾸지 않게
       const count = (s) => items.filter((a) => a.status === s).length;
       const sent = (...kinds) => items.filter((a) => kinds.includes(a.last_transport)).length;
@@ -355,6 +400,9 @@ async function mountList(root, params) {
         <span class="${count(k) ? '' : 'none'}">${statusBadge(k)} <b>${fmtNum(count(k))}</b></span>`)}
         <span class="sep"><span class="tag tls">TLS 1.2+</span> <b>${fmtNum(sent('tls'))}</b></span>
         <span><span class="tag plain">평문</span> <b>${fmtNum(sent('plain', 'web'))}</b></span>`;
+
+      logRows = logSources;
+      drawLogSources();
 
       const table = root.querySelector('[data-table]');
       if (table._drawn && table.matches(':active')) return;   // 누르던 단추·체크 상자를 바꾸지 않게 — 15초 뒤에 다시

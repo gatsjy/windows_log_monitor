@@ -39,5 +39,5 @@ def attention(q: dict[str, Any] | None) -> list[dict[str, str]]:
     late, n = total.get("late_n", 0), total.get("n", 0)
     if late >= LATE_MIN and n and late / n > LATE_SHARE:
         out.append({"level": "warn", "text": f"1시간 이상 늦게 수신한 로그 {late:,}건({round(late / n * 100)}%): {_where(rows, 'late_n')}. "
-                                             "에이전트 연결 상태와 PC 시계를 확인하세요"})
+                                             "에이전트를 새로 설치한 PC면 지난 로그를 읽은 것입니다. 아니면 에이전트 연결 상태와 PC 시계를 확인하세요"})
     return out

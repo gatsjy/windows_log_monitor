@@ -27,7 +27,8 @@ const isAudit = (ev) => ev.channel === 'Security' && ev.provider === 'Microsoft-
 // 줄 왼쪽 끝의 가는 막대: 심각·오류·경고와 감사 실패만 (정보까지 칠하면 눈에 띄는 줄이 없다). 배지가 같은 뜻을 글자로 알린다
 const severity = (ev) => (ev.level > 3 || !ev.level ? '' : ev.level === 3 && isAudit(ev) ? ' sev-audit' : ` sev-${ev.level}`);
 
-/** extra = [{label, value}] — 더 볼 열 (B-65). 모바일 카드에 그 열 이름이 보이게 칸마다 data-label */
+/** extra = [{label, value, note?}] — 더 볼 열 (B-65). 모바일 카드에 그 열 이름이 보이게 칸마다 data-label.
+ * note = 코드로만 적힌 값의 뜻(HTTPERR 사유): 칸에는 뜻을 보이고 코드는 마우스를 올리면 — 메시지와 상세에도 코드가 있다 */
 export function eventRow(ev, key, { flash = false, extra = [], focusable = false } = {}) {
   const doc = eventDoc(ev.event_id, ev.source);
   // Windows 이벤트는 서버가 만든 한 줄 요약(B-68)을 먼저 — 없으면 이벤트 ID 의 뜻 + 메시지 첫 줄
@@ -41,7 +42,7 @@ export function eventRow(ev, key, { flash = false, extra = [], focusable = false
     <td class="ev-ch" title="${channel}">${shortName(channel)}</td>
     <td class="nowrap mono ev-id">${ev.event_id ?? html`<span class="muted">–</span>`}</td>
     <td class="ev-src" title="${ev.provider ?? ''}">${ev.provider ? shortName(ev.provider) : html`<span class="muted">–</span>`}</td>
-    ${extra.map((c) => html`<td class="nowrap mono ev-extra" data-label="${c.label}" title="${c.value ?? ''}">${c.value ?? html`<span class="muted">–</span>`}</td>`)}
+    ${extra.map((c) => html`<td class="nowrap ${c.note ? '' : 'mono '}ev-extra" data-label="${c.label}" title="${visible(c.note ? `${c.note} (${c.value})` : c.value)}">${c.value == null ? html`<span class="muted">–</span>` : c.note || visible(c.value)}</td>`)}
     <td class="msg" title="${firstLine}">${ev.summary ? visible(ev.summary) : html`${doc ? html`<b class="${firstLine ? 'ev-doc' : ''}">${doc}</b> ` : ''}${firstLine}`}</td>
   </tr>`;
 }

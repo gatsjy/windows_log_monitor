@@ -4,6 +4,8 @@
   어긋나면 묶인 레코드의 첫 줄을 서버가 못 읽거나(받은 시각·번호 없음), 한 레코드여야 할 줄이 둘로 갈린다.
 - 고정 자료 fixtures/mssql/fb-*.jsonl 은 tools/ci/test_fluentbit_mssql.sh 가 Fluent Bit 4.0 으로 만든 실제 출력
   (같은 합성 ERRORLOG.utf16 을 multiline 으로 읽은 것·줄마다 읽은 것). CI 가 그 스크립트로 Fluent Bit 동작이 그대로인지 본다.
+- IIS·SQL Server 로그를 모으는지 하트비트가 알리는 상태(서버 '수집 PC' 화면이 보여 준다)와 처음부터 읽기 설정.
+  install.ps1 이 실제로 채운 결과는 윈도 CI 의 tools/ci/test_install_ps1.ps1 이 본다.
 """
 
 from __future__ import annotations
@@ -43,6 +45,12 @@ def _render_tool():
     pytest.skip("tools/ci/render_agent_configs.py 가 없습니다")
 
 
+def _enable(tool, text: str, *blocks: str) -> str:
+    for block in blocks:
+        text = tool.enable_block(text, block)
+    return text
+
+
 def _rules() -> dict[str, re.Pattern]:
     # @자리@ 는 YAML 에서 쓸 수 없는 글자로 시작하므로 채운 뒤 읽는다
     doc = yaml.safe_load(re.sub(r"@[A-Z_]+@", "x", _template()))
@@ -76,7 +84,7 @@ def test_multiline_start_matches_server_line_parser(line, starts):
 
 def test_mssql_tail_uses_the_parser_with_filesystem_storage():
     tool = _render_tool()
-    text = tool.fill(tool.enable_block(tool.enable_block(_template(), "IIS"), "MSSQL"))
+    text = tool.fill(_enable(tool, _template(), "IIS", "MSSQL"))
     assert tool.check_multiline(text) == []
     _names, inputs = tool.config_parts(text)
     [tail] = [i for i in inputs if i.get("tag") == "file.mssql"]
@@ -85,6 +93,66 @@ def test_mssql_tail_uses_the_parser_with_filesystem_storage():
     assert tool.check_multiline(text.replace("multiline.parser: mssql_errorlog", "multiline.parser: mssql_errlog"))
     broken = text.replace("tail-mssql.sqlite\n      storage.type: filesystem", "tail-mssql.sqlite\n      storage.type: memory")
     assert broken != text and tool.check_multiline(broken)
+
+
+def _heartbeat(tool, text: str) -> dict:
+    _names, inputs = tool.config_parts(text)
+    [beat] = [json.loads(i["dummy"]) for i in inputs if i.get("tag") == "heartbeat"]
+    return beat
+
+
+def test_heartbeat_says_which_logs_are_collected():
+    tool = _render_tool()
+    template = _template()
+    # 상태를 알리는 것은 0.5.0 부터 — 화면의 설정 버전으로 옛 설정을 쓰는 PC 를 가린다
+    version = _heartbeat(tool, tool.fill(template))["config_version"]
+    assert tuple(int(n) for n in version.split(".")) >= (0, 5, 0)
+    states = lambda *blocks: {k: v for k, v in _heartbeat(tool, tool.fill(_enable(tool, template, *blocks))).items() if k in ("iis", "mssql")}
+    assert states() == {"iis": "off", "mssql": "off"}
+    assert states("IIS") == {"iis": "on", "mssql": "off"}
+    assert states("IIS", "MSSQL") == {"iis": "on", "mssql": "on"}
+    # 설치 스크립트가 쓰는 상태 이름 = 서버·화면과 정한 넷
+    script = (Path(settings.agent_dir) / "windows" / "install.ps1").read_text(encoding="ascii")
+    assert set(re.findall(r'\bState = "(\w+)"', script)) == set(tool.LOG_STATES) == {"on", "off", "available", "missing"}
+
+
+def test_first_install_reads_recent_log_files_from_the_start():
+    # read_from_head 가 없으면 설치 직후 조용한 서버가 '연결 안 됨'처럼 보이고 IIS 머리줄(#Fields:)도 못 받는다.
+    # ignore_older 가 없으면 몇 년 치 IIS 파일을 모두 읽어 디스크 버퍼(1GB)에서 윈도 이벤트까지 밀려난다
+    tool = _render_tool()
+    text = tool.fill(_enable(tool, _template(), "IIS", "MSSQL"))
+    _names, inputs = tool.config_parts(text)
+    tails = {i["tag"]: i for i in inputs if i.get("name") == "tail"}
+    assert (tails["file.iis"]["read_from_head"], tails["file.iis"]["ignore_older"]) == ("on", "7d")
+    assert tails["file.mssql"]["read_from_head"] == "on" and "ignore_older" not in tails["file.mssql"]
+    assert tool.check_log_inputs(text) == []
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ('"iis":"on"', '"iis":"available"'),    # 모으는데 '고르지 않음'이라고 알림
+    ('"mssql":"on"', '"mssql":"available"'),
+    ('"mssql":"on"', '"mssql":"yes"'),       # 정하지 않은 상태
+    (',"mssql":"on"', ''),
+    ('"mssql":"on"}', '"mssql":"on"'),        # JSON 이 아님
+    ('      ignore_older: 7d\n', ''),
+    ('      ignore_older: 7d\n      refresh_interval', '      ignore_older: ""\n      refresh_interval'),
+    ('mssql_errorlog\n      read_from_head: true', 'mssql_errorlog\n      read_from_head: maybe'),
+    ("tag: file.iis\n", "tag: file.web\n"),      # 알리는데 모으지 않음
+])
+def test_static_check_finds_a_broken_log_block(old, new):
+    tool = _render_tool()
+    text = tool.fill(_enable(tool, _template(), "IIS", "MSSQL"))
+    broken = text.replace(old, new, 1)
+    assert broken != text and tool.check_log_inputs(broken)
+
+
+def test_log_paths_are_quoted(monkeypatch):
+    # 작은따옴표 안에 넣고 ' 는 두 번 — 따옴표가 없으면 ' #' 뒤가 주석이 되어 다른 폴더를 읽는다
+    tool = _render_tool()
+    path = r"D:\it's #1: logs\W3SVC*\*.log"
+    monkeypatch.setitem(tool.VALUES, "@IIS_PATH@", path)
+    _names, inputs = tool.config_parts(tool.fill(_enable(tool, _template(), "IIS")))
+    assert [i["path"] for i in inputs if i.get("tag") == "file.iis"] == [path]
 
 
 def _records(name: str) -> list[dict]:

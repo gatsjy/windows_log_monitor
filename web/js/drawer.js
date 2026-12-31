@@ -7,6 +7,7 @@ import { eventXml } from './eventxml.js';
 import { icon } from './icons.js';
 import { jsonView } from './jsonview.js';
 import { LEVELS, categoryLabel, eventBadge, levelBadge, sourceLabel } from './levels.js';
+import { parsedValues } from './logviews.js';
 import { closePopover, openPopover } from './popover.js';
 import { accountKey, addTerm, aliasPath, formatTerm, parseTerms } from './querylang.js';
 import { runTest } from './ruletest.js';
@@ -299,9 +300,9 @@ export async function openEvent(evOrId, { nav = null } = {}) {
   const code = ev.source === 'iis' ? 'HTTP' : 'ID';
   const task = taskCategory(ev);
   // 한 줄: 이름 | 값(누르면 메뉴) | 개체 페이지 · 포함 · 제외. filter 가 없는 줄(시각 등)은 값만
-  const row = (label, value, { filter = null, text = '', entity = null, mono = true } = {}) => {
+  const row = (label, value, { filter = null, text = '', entity = null, mono = true, wrap = false } = {}) => {
     const none = value == null || value === '';
-    return html`<div class="ins-row"><dt>${label}</dt>
+    return html`<div class="ins-row${wrap ? ' wrap' : ''}"><dt>${label}</dt>
       <dd>${none ? html`<span class="muted">–</span>` : filter
         ? html`<button type="button" class="ins-val${mono ? ' mono' : ''}" data-val='${JSON.stringify(filter)}' data-text="${text || value}" aria-haspopup="dialog" aria-expanded="false">${value}</button>`
         : html`<span class="ins-val${mono ? ' mono' : ''}">${value}</span>`}</dd>
@@ -310,6 +311,9 @@ export async function openEvent(evOrId, { nav = null } = {}) {
   };
   const ms = new Date(ev.ts).getMilliseconds();
   const account = ev.username ? accountKey(ev.username) : null;
+  // IIS·ERRORLOG 는 한 줄 원문보다 해석한 값이 먼저다. 같은 값을 아래 공통 줄에서 되풀이하지 않는다
+  const parsed = parsedValues(ev);
+  const common = (key, ...args) => (parsed?.hide.includes(key) ? '' : row(...args));
   const lines = (ev.message || '').split(/\r?\n/).length;
   const long = lines > MESSAGE_LINES || (ev.message || '').length > 1200;
 
@@ -318,19 +322,22 @@ export async function openEvent(evOrId, { nav = null } = {}) {
     <h2>${doc || ev.summary || ev.provider || ev.channel || sourceLabel(ev.source)}</h2>`;
 
   body.classList.add('ins');
+  body.classList.toggle('ins-log', Boolean(parsed));
   body.innerHTML = html`
     ${doc && ev.summary ? html`<p class="ins-summary">${ev.summary}</p>` : ''}
+    ${parsed ? html`<dl class="ins-sum" aria-label="해석한 값">${parsed.rows.map((r) => row(r.label, html`${visible(r.value)}${r.note ? html` <span class="muted">${r.note}</span>` : ''}`,
+      { filter: r.filter, text: visible(r.text ?? r.value), entity: r.entity, wrap: r.wrap }))}</dl>` : ''}
     <dl class="ins-sum">
       ${row('수준', levelBadge(ev.level), { filter: { level: ev.level }, text: LEVELS[ev.level]?.label ?? String(ev.level), mono: false })}
       ${row('시각', html`${fmtTime(ev.ts)}${ms ? html`<span class="muted">.${String(ms).padStart(3, '0')}</span>` : ''} <span class="muted ins-rel">${fmtRelative(ev.ts)}</span>`)}
       ${row('PC', ev.host, { filter: { host: ev.host }, entity: ['host', ev.host] })}
-      ${row('채널', ev.channel, { filter: { channel: ev.channel }, mono: false })}
-      ${row(ev.source === 'iis' ? 'HTTP 상태' : '이벤트 ID', ev.event_id, { filter: { event_id: ev.event_id } })}
+      ${common('channel', '채널', ev.channel, { filter: { channel: ev.channel }, mono: false })}
+      ${common('event_id', ev.source === 'iis' ? 'HTTP 상태' : '이벤트 ID', ev.event_id, { filter: { event_id: ev.event_id } })}
       ${row('분류', ev.category && categoryLabel(ev.category), { filter: { category: ev.category }, mono: false })}
-      ${row('사용자', ev.username, { filter: { user: ev.username } })}
+      ${common('user', '사용자', ev.username, { filter: { user: ev.username } })}
       ${account ? row('계정', account, { filter: { account }, entity: ['user', account] }) : ''}
-      ${row('IP', ev.src_ip, { filter: { ip: ev.src_ip }, entity: ['ip', ev.src_ip] })}
-      ${row('공급자', ev.provider, { filter: { provider: ev.provider }, mono: false })}
+      ${common('ip', 'IP', ev.src_ip, { filter: { ip: ev.src_ip }, entity: ['ip', ev.src_ip] })}
+      ${common('provider', '공급자', ev.provider, { filter: { provider: ev.provider }, mono: false })}
       ${task ? row('작업 범주', task, { mono: false }) : ''}
       ${row('소스', sourceLabel(ev.source), { filter: { source: ev.source }, mono: false })}
       ${row('수집 시각', fmtTime(ev.received_at))}

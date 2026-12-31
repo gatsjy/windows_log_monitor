@@ -179,9 +179,10 @@ if [ "$UPGRADE" = 0 ]; then
 fi
 echo "  Docker $(docker version --format '{{.Server.Version}}'), $(docker compose version --short 2>/dev/null || docker compose version)"
 # DB 데이터 폴더(--pgdata, §7.6) — 판단만 먼저 한다: 안 되는 경우면 파일을 쓰기 전에 멈춘다(중간에 멈추면 .env 만 남아 다시 설치가 막힌다).
-# 볼륨 이름은 compose 가 정한 그대로 (compose 파일의 name: log-monitor → log-monitor_pgdata)
+# 볼륨 이름은 compose 가 정한 그대로 (compose 파일의 name: log-monitor → log-monitor_pgdata). 묶음 폴더에는 .env 가 없어 이미지 이름을 직접 준다
+# (묶음의 compose 파일은 그 값이 없으면 멈춘다 — make-bundle.sh)
 . "$BUNDLE/deploy/airgap/pgdata.sh"
-PGDATA_VOLUME=$( (cd "$BUNDLE" && docker compose -f docker-compose.yml config 2>/dev/null) | pgdata_name_from_config || true)
+PGDATA_VOLUME=$( (cd "$BUNDLE" && WLM_API_IMAGE="$API_IMAGE" docker compose -f docker-compose.yml config 2>/dev/null) | pgdata_name_from_config || true)
 PGDATA_VOLUME=${PGDATA_VOLUME:-log-monitor_pgdata}
 PGDATA_REC=""
 [ "$UPGRADE" = 0 ] || PGDATA_REC=$(env_get WLM_PGDATA_DIR)
@@ -366,8 +367,9 @@ fi
 RESUME=$UPGRADE
 compose stop api backup || echo "  [확인 필요] api·backup 을 멈추지 못했습니다 — 계속합니다"
 stop_on_config_links " (api 는 멈춰 있습니다)"
-# 새 기본 설정: 없는 파일은 복사, 이미 있는데 내용이 다르면 *.new 로 옆에 둔다 (운영에서 고친 내용 보호)
-NEWS=()
+# 새 기본 설정: 없는 파일은 복사, 이미 있는데 내용이 다르면 *.new 로 옆에 둔다 (운영에서 고친 내용 보호).
+# 고친 적 없는 대시보드(지난 버전의 기본 그대로)는 새것으로 바꾼다
+NEWS=(); RENEWED=()
 while IFS= read -r -d '' src; do
   rel=${src#"$BUNDLE/config/"}
   dst="$TARGET/config/$rel"
@@ -376,10 +378,16 @@ while IFS= read -r -d '' src; do
     cp "$src" "$dst"
   elif ! same_content "$src" "$dst"; then
     rm -rf -- "$dst.new"
-    cp "$src" "$dst.new"
-    NEWS+=("config/$rel.new")
+    if is_old_default "$dst" "$rel" "$BUNDLE/deploy/airgap/dashboard-defaults.sha256"; then
+      cp "$src" "$dst"
+      RENEWED+=("config/$rel")
+    else
+      cp "$src" "$dst.new"
+      NEWS+=("config/$rel.new")
+    fi
   fi
 done < <(find "$BUNDLE/config" -type f ! -path '*/oracle/*' -print0)
+[ ${#RENEWED[@]} -eq 0 ] || printf '  새 버전으로 바꾼 대시보드 (고친 적이 없는 것):\n%s\n' "$(printf '    %s\n' "${RENEWED[@]}")"
 [ ${#NEWS[@]} -eq 0 ] || printf '  새 기본값과 다른 설정 (직접 비교·반영 후 *.new 삭제):\n%s\n' "$(printf '    %s\n' "${NEWS[@]}")"
 if [ "$(id -u)" = 0 ]; then
   # 컨테이너 사용자(uid 10001)가 화면 저장·보관 파일 기록. 끝의 / : 폴더 자체가 다른 디스크로 가는 링크여도 그 안을 맞춘다.

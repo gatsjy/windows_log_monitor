@@ -15,8 +15,10 @@
   Manual:
     powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -ApiKey <key>   (plain HTTP, port 6976)
     HTTPS (TLS, port 6977):             add  -CaFile .\ca.crt [-TlsServerName logmon.corp.local]
-    Web server (IIS access logs):       add  -Iis
-    SQL Server (ERRORLOG, optional):    add  -MssqlErrorlog
+    Web server (IIS access logs):       add  -Iis            [-IisLogPath "D:\logs\LogFiles"]
+    SQL Server (ERRORLOG, optional):    add  -MssqlErrorlog  [-MssqlErrorlogPath "D:\MSSQL16.MSSQLSERVER\MSSQL\Log"]
+      Without a location this PC is asked where its logs are (IIS configuration, registry). None found: a warning, and the
+      rest is installed. With a location -Iis / -MssqlErrorlog can be left out. Several: separated by , or ;
     Check the rendered config only:     add  -RenderOnly .\out.yaml   (installs nothing, no admin needed)
 
   Command line parameters override settings.json. Re-running the script updates the config and restarts the service.
@@ -28,11 +30,13 @@ param(
     [int] $ServerPort = 0,
     [string] $ApiKey = "",
     [string] $Channels = "",
+    # IIS access logs, and the log of the requests that Windows refused itself (HTTPERR)
     [switch] $Iis,
-    # Comma separated file patterns. Default: every site folder found under C:\inetpub\logs\LogFiles
+    # Turns -Iis on. Folders (the one with the W3SVC1, W3SVC2 ... folders, or one of these), files or patterns with *,
+    # separated by , or ;. Default: the folders set in IIS
     [string] $IisLogPath = "",
     [switch] $MssqlErrorlog,
-    # Comma separated paths. Default: every ERRORLOG found under C:\Program Files\Microsoft SQL Server
+    # Turns -MssqlErrorlog on. ERRORLOG files or their folders, separated by , or ;. Default: every instance of this PC
     [string] $MssqlErrorlogPath = "",
     [string] $FluentBitExe = "C:\Program Files\fluent-bit\bin\fluent-bit.exe",
     # Settings file written by the server when the package is downloaded. Default: settings.json next to this script
@@ -101,6 +105,8 @@ function Format-Arguments($bound) {
             continue
         }
         $value = [string]$p.Value
+        # Quotes around a location mean nothing (a path has none in it)
+        if (@("IisLogPath", "MssqlErrorlogPath") -contains $p.Key) { $value = @($value -split '[,;]' | ForEach-Object { $_.Trim().Trim('"') }) -join ',' }
         if ($value.Contains('"')) { throw "-$($p.Key) must not contain a double quote." }
         # A trailing backslash would escape the closing quote
         if ($value.EndsWith('\')) { $value += '\' }
@@ -211,6 +217,473 @@ $FluentBitMarker = "installed-by-log-monitor-agent.txt"
 
 $DefaultChannels = "System,Application,Security,Microsoft-Windows-PowerShell/Operational,Microsoft-Windows-Windows Defender/Operational,Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"
 
+# ---- IIS and SQL Server log files: where they are. A location (-IisLogPath / -MssqlErrorlogPath, or the same names in
+# settings.json) is a folder, a file or a pattern; without one this PC is asked (the IIS configuration, the registry).
+# Nothing here changes this PC, and nothing found is no reason to stop: the Windows event log is collected all the same.
+# What there is to do about these logs, said where it comes up and once more at the end (people see the end)
+$LogWarnings = New-Object System.Collections.ArrayList
+function Add-LogWarning([string] $text) {
+    Write-Warning $text
+    [void]$LogWarnings.Add($text)
+}
+# What this PC is asked, in one place: tools/ci/test_install_ps1.ps1 puts its own folders and registry key here
+function Get-ThisPc {
+    $windows = $env:SystemRoot
+    if (-not $windows) { $windows = "C:\Windows" }
+    # The IIS configuration is only in the 64-bit System32, which a 32-bit PowerShell sees as Sysnative
+    $system = "$windows\System32"
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) { $system = "$windows\Sysnative" }
+    $drive = $env:SystemDrive
+    if (-not $drive) { $drive = "C:" }
+    $out = @{
+        Windows = $windows
+        IisConfig = "$system\inetsrv\config"
+        IisLogs = "$drive\inetpub\logs\LogFiles"
+        ProgramFiles = @("$drive\Program Files", "$drive\Program Files (x86)")
+        Machine = @()
+        Users = $null
+    }
+    try {
+        foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
+            $out.Machine += [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+        }
+        $out.Users = [Microsoft.Win32.Registry]::Users
+    } catch { }   # pwsh on Linux / macOS (-RenderOnly) has no registry
+    return $out
+}
+# As written by people and by Windows: quotes and spaces around it, %SystemDrive%, /, \\?\ or \??\ in front, a \ at the end
+# (a drive root becomes "D:"). A name with ? but no * gets * for it: Fluent Bit takes only * for a pattern (measured).
+function Format-Place([string] $text) {
+    $place = [Environment]::ExpandEnvironmentVariables($text.Trim().Trim('"').Trim()).Replace('/', '\')
+    $place = $place -replace '^\\(\\[?.]|\?\?)\\UNC\\', '\\' -replace '^\\(\\[?.]|\?\?)\\', '' -replace '(?<!^)\\{2,}', '\'
+    $parts = foreach ($part in $place.Split('\')) {
+        if ($part.Contains('?') -and -not $part.Contains('*')) { $part -replace '\?+', '*' } else { $part }
+    }
+    return (@($parts) -join '\').TrimEnd('\')
+}
+function Test-FullPath([string] $place) { return $place -match '^([A-Za-z]:(\\|$)|\\\\[^\\*]+\\[^\\*]+)' }
+# The locations in one -IisLogPath / -MssqlErrorlogPath, separated by , or ;
+function Split-Places([string] $text, [string] $name) {
+    $out = @()
+    foreach ($part in ($text -split '[,;]')) {
+        $place = Format-Place $part
+        if (-not $place) { continue }
+        # These would break the config file, or make Fluent Bit put something else in their place
+        if ($place -match '[\x00-\x1f\x7f"<>|]' -or $place.Contains('${')) {
+            throw ("Invalid location '$($place -replace '[\x00-\x1f\x7f]', '?')' in -$name (or $name in settings.json): " +
+                "a Windows path has no control characters, no `" < > | and no `${ in it.")
+        }
+        if (-not (Test-FullPath $place)) {
+            Add-LogWarning ("Location '$place' in -$name (or $name in settings.json) is not used: it must be a full path, " +
+                "D:\folder or \\server\share\folder.")
+            continue
+        }
+        if ($out -notcontains $place) { $out += $place }
+    }
+    return , $out
+}
+# Files a pattern stands for now (-Folders: folders), as Fluent Bit reads patterns: * in any part of the path. What this
+# account cannot read is left out. (Get-ChildItem would read [ ] in a name as a pattern too.)
+function Get-PatternFiles([string] $pattern, [switch] $Folders, [switch] $First) {
+    $found = New-Object System.Collections.ArrayList
+    if ($pattern -notmatch '^([A-Za-z]:|\\\\[^\\]+\\[^\\]+)\\(.+)$') {
+        # A drive or share itself
+        if ($Folders) { try { if ([System.IO.Directory]::Exists("$pattern\")) { [void]$found.Add($pattern) } } catch { } }
+        return , $found
+    }
+    $dirs = @($Matches[1])
+    $parts = $Matches[2].Split('\')
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        $files = ($i -eq $parts.Count - 1) -and -not $Folders
+        $found = New-Object System.Collections.ArrayList
+        foreach ($dir in $dirs) {
+            $hits = @()
+            try {
+                if ($parts[$i].Contains('*')) {
+                    if ($files) { $hits = [System.IO.Directory]::GetFiles("$dir\", $parts[$i]) }
+                    else { $hits = [System.IO.Directory]::GetDirectories("$dir\", $parts[$i]) }
+                } else {
+                    $path = "$dir\$($parts[$i])"
+                    if (($files -and [System.IO.File]::Exists($path)) -or (-not $files -and [System.IO.Directory]::Exists($path))) { $hits = @($path) }
+                }
+            } catch { continue }
+            foreach ($hit in $hits) { [void]$found.Add($hit) }
+            if ($First -and $found.Count -and $i -eq $parts.Count - 1) { break }
+        }
+        $dirs = $found
+    }
+    return , $found
+}
+# A location as patterns for the IIS access logs: IIS makes a folder W3SVC<site number> per site (W3SVC with one log for
+# all sites) in the folder that is set in it. A folder that does not show which one it is gets both patterns.
+function Resolve-IisPlace([string] $place) {
+    $leaf = $place.Substring($place.LastIndexOf('\') + 1)
+    if ($leaf.Contains('*')) {
+        # W3SVC* names folders: Fluent Bit would find no file
+        if ($leaf -like 'W3SVC*' -and -not $leaf.Contains('.')) { return , @("$place\*.log") }
+        return , @($place)
+    }
+    if (-not (Get-PatternFiles $place -Folders -First).Count -and ($leaf -like '*.log' -or (Get-PatternFiles $place -First).Count)) { return , @($place) }
+    if ((Get-PatternFiles "$place\W3SVC*" -Folders -First).Count) { return , @("$place\W3SVC*\*.log") }
+    if ($leaf -match '^W3SVC\d*$' -or (Get-PatternFiles "$place\*.log" -First).Count) { return , @("$place\*.log") }
+    # C:\inetpub or C:\inetpub\logs given
+    foreach ($below in @("LogFiles", "logs\LogFiles")) {
+        if ((Get-PatternFiles "$place\$below\W3SVC*" -Folders -First).Count) { return , @("$place\$below\W3SVC*\*.log") }
+    }
+    return , @("$place\W3SVC*\*.log", "$place\*.log")
+}
+# A location as patterns for ERRORLOG: the file itself, its folder, or the folder of an instance or of all of them
+function Resolve-SqlPlace([string] $place) {
+    $leaf = $place.Substring($place.LastIndexOf('\') + 1)
+    if ($leaf.Contains('*')) { return , @($place) }
+    if (-not (Get-PatternFiles $place -Folders -First).Count) {
+        if ($leaf -match '^ERRORLOG|\.(log|txt|out)$' -or (Get-PatternFiles $place -First).Count) { return , @($place) }
+        return , @("$place\ERRORLOG")
+    }
+    foreach ($below in @("", "\Log", "\MSSQL\Log", "\*\MSSQL\Log")) {
+        if ((Get-PatternFiles "$place$below\ERRORLOG" -First).Count) { return , @("$place$below\ERRORLOG") }
+    }
+    # No ERRORLOG yet (SQL Server not started): by the folders
+    foreach ($below in @("\Log", "\MSSQL\Log")) {
+        if ((Get-PatternFiles "$place$below" -Folders -First).Count) { return , @("$place$below\ERRORLOG") }
+    }
+    return , @("$place\ERRORLOG")
+}
+# The \\server\share behind a drive letter that a user mapped; "" for a drive of this PC. The administrator window does not
+# have the drives of the user who opened it: they are read from the registry of the users signed in now.
+function Get-NetworkDrive([string] $place, $pc) {
+    if ($place -notmatch '^([A-Za-z]):') { return "" }
+    $letter = $Matches[1]
+    $type = ""
+    try { $type = [string](New-Object System.IO.DriveInfo($letter)).DriveType } catch { }
+    if (@("Fixed", "Removable", "CDRom", "Ram") -contains $type) { return "" }
+    try {
+        foreach ($user in $pc.Users.GetSubKeyNames()) {
+            try { $key = $pc.Users.OpenSubKey("$user\Network\$letter") } catch { continue }
+            if (-not $key) { continue }
+            try { $share = [string]$key.GetValue("RemotePath", "") } finally { $key.Close() }
+            if ($share) { return $share.TrimEnd('\') }
+        }
+    } catch { }
+    if ($type -ne "Network") { return "" }
+    # Mapped until sign-out only: not in the registry
+    $drive = Get-PSDrive -Name $letter -PSProvider FileSystem -ErrorAction SilentlyContinue
+    if ($drive -and $drive.DisplayRoot -like '\\*') { return $drive.DisplayRoot.TrimEnd('\') }
+    return "\\server\share"
+}
+# Is the program itself on this PC? The package has both kinds of logs ticked by default, so most PCs are asked for logs they
+# cannot have, and that is nothing to report. (Logs left behind by a removed IIS or SQL Server do not count either.) A
+# registry that cannot be read counts as "yes": better to look and say so.
+function Test-Installed([bool] $web, $pc) {
+    $name = "SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL"
+    if ($web) { $name = "SYSTEM\CurrentControlSet\Services\W3SVC" }
+    foreach ($machine in $pc.Machine) {
+        try {
+            $key = $machine.OpenSubKey($name)
+            if (-not $key) { continue }
+            # (the last instance leaves an empty key behind)
+            try { if ($web -or $key.ValueCount) { return $true } } finally { $key.Close() }
+        } catch { return $true }
+    }
+    return $false
+}
+# A location given by hand: says what to know about it and returns the state it makes (as in the heartbeat, see
+# fluent-bit.yaml). It is collected in any case: it may appear later.
+function Get-PlaceState([string] $what, [string] $place, [string[]] $patterns, [bool] $installed, $pc) {
+    $share = Get-NetworkDrive $place $pc
+    $remote = $place.StartsWith('\\')
+    $seen = $false
+    foreach ($pattern in $patterns) { if ((Get-PatternFiles $pattern -First).Count) { $seen = $true; break } }
+    $there = $seen -or (Get-PatternFiles $place -Folders -First).Count
+    if (-not $installed -and -not $there) {
+        # One package for all PCs, with the location of the web or database server in it. (The same letter can be a department
+        # share here, and a share of the server is no matter of this PC.)
+        Write-Host "      ${what}: no log file in $place for this PC, and no program that writes such logs. Collected if it appears."
+        return "off"
+    }
+    if ($share) {
+        Add-LogWarning ("$what in ${place}: $($place.Substring(0, 2)) is a network drive of a user. The agent service runs as " +
+            "SYSTEM and does not have it, so nothing is collected from there: give the location as $share$($place.Substring(2)) instead.")
+        return "missing"
+    }
+    if ($remote) {
+        Add-LogWarning ("$what in ${place}: on another computer. The agent service reads it with the account of this computer " +
+            "($env:COMPUTERNAME`$ in the domain): give that account read access to the share and to the folder.")
+    }
+    if ($seen) { return "on" }
+    Add-LogWarning ("$what in ${place}: no log file there now. It is collected once there is one. Check that the location is right.")
+    # (what this account does not see on another computer may be there for the account of this computer)
+    if ($there -or $remote) { return "on" }
+    return "missing"
+}
+# The pattern as Fluent Bit can open it. It takes the config as UTF-8 but opens files with the ANSI functions of Windows, so
+# it finds nothing at all under a name with Korean letters, and says nothing; the 8.3 short name keeps the letters
+# (measured). With * in their place Windows gives it the name itself, and that works. The same for a comma, which
+# separates patterns for Fluent Bit, and for ${ in a folder set in IIS or SQL Server, which it would replace.
+function ConvertTo-AgentPath([string] $pattern, [string] $what) {
+    if ($pattern -notmatch '[^\x20-\x7e]|,|\$\{') { return $pattern }
+    if ($pattern -match '^\\\\([^\\]+\\[^\\]+)' -and $Matches[1] -match '[^\x20-\x7e]|,') {
+        Add-LogWarning ("$what in ${pattern}: Fluent Bit cannot open a server or share name with such letters, so nothing is " +
+            "collected from there. Use the IP address of the server and a share name in English letters.")
+        return $pattern -replace '[^\x20-\x7e]|,', '*'
+    }
+    # (UTF-8 here on PCs with that option on: every letter passes)
+    $ansi = [System.Text.Encoding]::Default
+    if ($ansi.GetString($ansi.GetBytes($pattern)) -cne $pattern) {
+        Add-LogWarning ("$what in ${pattern}: Fluent Bit cannot open a name with letters that are not in the language of this " +
+            "Windows (code page $($ansi.CodePage)), so nothing is collected from there. Rename the folder or the file.")
+    }
+    $out = @(foreach ($part in $pattern.Split('\')) { $part -replace '(\*|,|\$\{|[^\x20-\x7e])+', '*' }) -join '\'
+    # * also takes other names next to it
+    $own = @{}
+    foreach ($file in (Get-PatternFiles $pattern)) { $own[$file] = $true }
+    $all = Get-PatternFiles $out
+    $others = @($all | Where-Object { -not $own.ContainsKey($_) } | ForEach-Object { Split-Path -Parent $_ } | Sort-Object -Unique)
+    if ($others.Count) {
+        Add-LogWarning ("$what in ${pattern}: Fluent Bit cannot take such letters, so the agent looks for $out instead, and that " +
+            "also collects the logs in $(@($others | Select-Object -First 3) -join ', ')$(if ($others.Count -gt 3) { ' and others' }). " +
+            "Give the folder a name in English letters if those are not wanted.")
+    }
+    return $out
+}
+# An XML file that is data, not trusted: no document type, so no entities, and nothing loaded from elsewhere
+function Read-XmlFile([string] $path) {
+    $options = New-Object System.Xml.XmlReaderSettings
+    $options.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $options.XmlResolver = $null
+    $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]"ReadWrite, Delete")
+    try {
+        $doc = New-Object System.Xml.XmlDocument
+        $doc.XmlResolver = $null
+        $doc.Load([System.Xml.XmlReader]::Create($stream, $options))
+    } finally { $stream.Dispose() }
+    return $doc
+}
+# Attribute at an XPath below $node, or $default when it is not set
+function Get-XmlValue($node, [string] $xpath, [string] $default = "") {
+    $attribute = $node.SelectSingleNode($xpath)
+    if ($attribute -and $attribute.Value) { return $attribute.Value }
+    return $default
+}
+# A server can have hundreds of sites
+function Format-Names([string[]] $names) {
+    $text = @($names | Select-Object -First 10) -join ', '
+    if ($names.Count -gt 10) { $text += " and $($names.Count - 10) more" }
+    return $text
+}
+# The IIS access logs, from the IIS configuration: Patterns, Notes (what cannot be read and why) and Why (what to say when
+# there are none). Never throws.
+function Find-IisLogs($pc) {
+    $dirs = @()
+    $notes = @()
+    $why = ""
+    $installed = $false
+    try {
+        $redirect = "$($pc.IisConfig)\redirection.config"
+        $file = "$($pc.IisConfig)\applicationHost.config"
+        $installed = [System.IO.File]::Exists($file)
+        $shared = $false
+        if ([System.IO.File]::Exists($redirect)) {
+            $shared = (Get-XmlValue (Read-XmlFile $redirect) "//configurationRedirection/@enabled") -eq "true"
+        }
+        if ($shared) {
+            # On a share that this account need not have access to, and applicationHost.config here is not in use
+            $why = "IIS uses a shared configuration, which this script does not read"
+        } elseif ($installed) {
+            $root = (Read-XmlFile $file).SelectSingleNode("/configuration/system.applicationHost")
+            if (-not $root) { throw "no system.applicationHost section" }
+            $common = "sites/siteDefaults/logFile"
+            $commonDir = Get-XmlValue $root "$common/@directory" $pc.IisLogs
+            # Also where new sites log
+            $dirs += $commonDir
+            $mode = Get-XmlValue $root "log/@centralLogFileMode" "Site"
+            if ($mode -eq "CentralW3C") {
+                $dirs += Get-XmlValue $root "log/centralW3CLogFile/@directory" $pc.IisLogs
+            } elseif ($mode -eq "CentralBinary") {
+                $notes += ("IIS writes one binary log for all sites, which cannot be read. IIS Manager > the server > Logging: " +
+                    "choose one log file per site and the W3C format.")
+            } else {
+                $off = @()
+                $other = @()
+                $etw = @()
+                foreach ($site in $root.SelectNodes("sites/site")) {
+                    $name = $site.GetAttribute("name")
+                    $format = Get-XmlValue $site "logFile/@logFormat" (Get-XmlValue $root "$common/@logFormat" "W3C")
+                    if ((Get-XmlValue $site "logFile/@enabled" (Get-XmlValue $root "$common/@enabled" "true")) -eq "false") { $off += $name }
+                    elseif ($format -ne "W3C") { $other += "$name ($format)" }
+                    elseif ((Get-XmlValue $site "logFile/@logTargetW3C" (Get-XmlValue $root "$common/@logTargetW3C" "File")) -notmatch "File") { $etw += $name }
+                    else { $dirs += Get-XmlValue $site "logFile/@directory" $commonDir }
+                }
+                if ($off.Count) { $notes += "IIS sites with logging turned off, so there is no log to collect: $(Format-Names $off). Turn it on in IIS Manager > the site > Logging." }
+                if ($other.Count) { $notes += "IIS sites whose log cannot be read because it is not in the W3C format: $(Format-Names $other). Choose W3C in IIS Manager > the site > Logging." }
+                if ($etw.Count) { $notes += "IIS sites that log to ETW only, so there is no file to collect: $(Format-Names $etw). Choose 'Log file' in IIS Manager > the site > Logging." }
+            }
+        }
+    } catch {
+        $dirs = @()
+        $notes = @()
+        $why = "the IIS configuration could not be read: $($_.Exception.Message)"
+    }
+    if (-not $dirs.Count) {
+        # The default folder. (C:\inetpub alone says nothing: a Windows update makes it on every PC.)
+        $default = $pc.IisLogs
+        if ((Get-PatternFiles "$default\W3SVC*" -Folders -First).Count -or (($installed -or $shared) -and (Get-PatternFiles $default -Folders -First).Count)) {
+            $dirs = @($default)
+            if ($why) { $notes += "Only the default IIS log folder $default is collected ($why). Sites that log elsewhere: give their locations with -IisLogPath." }
+        }
+    }
+    $patterns = @()
+    foreach ($dir in $dirs) {
+        $dir = Format-Place $dir
+        if (-not (Test-FullPath $dir)) { $notes += "The log folder '$dir' set in IIS is not a full path: the logs in it are not collected. Give its location with -IisLogPath." }
+        elseif ($patterns -notcontains "$dir\W3SVC*\*.log") { $patterns += "$dir\W3SVC*\*.log" }
+    }
+    return @{ Patterns = $patterns; Notes = $notes; Why = $why }
+}
+# HTTP.sys (the part of Windows below IIS) refuses some requests itself - bad requests, application pool stopped, queue full,
+# timeouts - and writes those only here, never to the log of the site
+function Get-HttpErrPattern($pc) {
+    $dir = "$($pc.Windows)\System32\LogFiles"
+    try {
+        $key = $pc.Machine[0].OpenSubKey("SYSTEM\CurrentControlSet\Services\HTTP\Parameters")
+        if ($key) {
+            try { $set = Format-Place ([string]$key.GetValue("ErrorLoggingDir", "")) } finally { $key.Close() }
+            if (Test-FullPath $set) { $dir = $set }
+        }
+    } catch { }
+    return "$dir\HTTPERR\httperr*.log"
+}
+# The ERRORLOG of every SQL Server instance, from the registry (startup parameter -e), else where its setup puts it. Same
+# result as Find-IisLogs. Never throws.
+function Find-SqlLogs($pc) {
+    $patterns = @()
+    $why = ""
+    $complete = $true
+    $base = "SOFTWARE\Microsoft\Microsoft SQL Server"
+    # 64-bit and 32-bit instances
+    foreach ($machine in $pc.Machine) {
+        try {
+            $instances = $machine.OpenSubKey("$base\Instance Names\SQL")
+            if (-not $instances) { continue }
+            foreach ($instance in $instances.GetValueNames()) {
+                $path = ""
+                $key = $machine.OpenSubKey("$base\$($instances.GetValue($instance))\MSSQLServer\Parameters")
+                if ($key) {
+                    foreach ($name in $key.GetValueNames()) {
+                        if ($name -like "SQLArg*" -and ([string]$key.GetValue($name)).Trim() -match '^-e(.+)$') { $path = Format-Place $Matches[1] }
+                    }
+                }
+                if (-not (Test-FullPath $path)) { $complete = $false }
+                elseif ($patterns -notcontains $path) { $patterns += $path }
+            }
+        } catch {
+            $complete = $false
+            $why = "the registry could not be read: $($_.Exception.Message)"
+        }
+    }
+    if (-not $patterns.Count -or -not $complete) {
+        foreach ($dir in $pc.ProgramFiles) {
+            foreach ($below in @("*\MSSQL\Log\ERRORLOG", "MSSQL\Log\ERRORLOG")) {
+                foreach ($path in (Get-PatternFiles "$dir\Microsoft SQL Server\$below")) { if ($patterns -notcontains $path) { $patterns += $path } }
+            }
+        }
+    }
+    return @{ Patterns = $patterns; Notes = @(); Why = $why }
+}
+# What to collect of one kind of log ("IIS" or "SQL Server"): State (as in the heartbeat, see fluent-bit.yaml), Path (the
+# patterns for Fluent Bit) and FromHead (read_from_head)
+function Get-LogPlan([string] $kind, [bool] $asked, [string[]] $places, $pc) {
+    $web = $kind -eq "IIS"
+    if ($web) {
+        $what = "IIS logs"; $flag = "-Iis"; $option = "-IisLogPath"; $example = "D:\logs\LogFiles"
+        # Older files are left out by ignore_older
+        $limit = 200; $days = 7; $big = "The IIS logs of the last 7 days"
+    } else {
+        $what = "SQL Server error logs"; $flag = "-MssqlErrorlog"; $option = "-MssqlErrorlogPath"; $example = "D:\MSSQL16.MSSQLSERVER\MSSQL\Log"
+        $limit = 50; $days = 0; $big = "The SQL Server error logs"
+    }
+    # (as typed: Windows refuses .\install.ps1 by itself)
+    $run = "powershell -ExecutionPolicy Bypass -File install.ps1"
+    $plan = @{ State = "off"; Path = ""; FromHead = "true" }
+    $patterns = @()
+    $installed = Test-Installed $web $pc
+    if ($places.Count) {
+        foreach ($place in $places) {
+            if ($web) { $its = Resolve-IisPlace $place } else { $its = Resolve-SqlPlace $place }
+            $state = Get-PlaceState $what $place $its $installed $pc
+            # One location that is there is enough: the same package may name those of several servers
+            if ($plan.State -eq "off" -or $state -eq "on") { $plan.State = $state }
+            $patterns += $its
+        }
+    } elseif (-not $installed) {
+        if ($asked) { Write-Host "      $kind is not installed on this PC: no $what to collect. Run this again after installing $kind." }
+        return $plan
+    } else {
+        if ($web) { $found = Find-IisLogs $pc } else { $found = Find-SqlLogs $pc }
+        $patterns = @($found.Patterns)
+        if (-not $asked) {
+            foreach ($pattern in $patterns) {
+                $hits = Get-PatternFiles $pattern -First
+                if ($hits.Count) {
+                    $plan.State = "available"
+                    Write-Host "      This PC has $what that are not collected ($($hits[0])): choose $kind in the package download screen, or run $run $flag"
+                    break
+                }
+            }
+            return $plan
+        }
+        foreach ($note in $found.Notes) { Add-LogWarning $note }
+        if (-not $patterns.Count) {
+            $plan.State = "missing"
+            $because = ""
+            if ($found.Why) { $because = " ($($found.Why))" }
+            Add-LogWarning ("$kind is on this PC, but its logs were not found$because, so they are not collected; everything else is. Enter " +
+                "their location in the package download screen of the server and install again, or run $run $option $example")
+            return $plan
+        }
+        $plan.State = "on"
+    }
+    $none = $true
+    foreach ($pattern in $patterns) { if ((Get-PatternFiles $pattern -First).Count) { $none = $false; break } }
+    # (without IIS these are the requests of other programs)
+    if ($web -and $installed) { $patterns += Get-HttpErrPattern $pc }
+    $paths = @()
+    foreach ($pattern in $patterns) {
+        Write-Host "      ${what}: $pattern"
+        $path = ConvertTo-AgentPath $pattern $what
+        if ($paths -notcontains $path) { $paths += $path }
+    }
+    $plan.Path = $paths -join ","
+    $bytes = [long]0
+    $seen = @{}
+    $since = [DateTime]::UtcNow.AddDays(-$days)
+    $unseen = $false
+    foreach ($pattern in $patterns) {
+        $files = Get-PatternFiles $pattern
+        # The account running this may not see what the account of this computer sees there
+        if (-not $files.Count -and $pattern.StartsWith('\\')) { $unseen = $true }
+        foreach ($file in $files) {
+            if ($seen.ContainsKey($file)) { continue }
+            $seen[$file] = $true
+            try {
+                $info = New-Object System.IO.FileInfo($file)
+                if (-not $days -or $info.LastWriteTimeUtc -ge $since) { $bytes += $info.Length }
+            } catch { }
+        }
+    }
+    if ($bytes -gt $limit * 1MB) {
+        $plan.FromHead = "false"
+        Write-Host ("      $big are $([Math]::Ceiling($bytes / 1MB)) MB together (more than $limit MB): the lines in them now are " +
+            "skipped, new lines are collected (of a file made while the agent is stopped, the lines after its start). " +
+            "A log the agent has read before goes on where it stopped.")
+    } elseif ($unseen) {
+        $plan.FromHead = "false"
+        Write-Host "      How large the $what on the other computer are is not known: the lines in them now are skipped, new lines are collected (of a file made while the agent is stopped, the lines after its start)."
+    }
+    if ($none -and -not $places.Count) { Write-Host "      No $what there yet: collected once there are any." }
+    return $plan
+}
+
 # ---- settings.json (from the server's package download). Command line values win.
 $CaSha256 = ""
 $cfgPort = 0
@@ -225,7 +698,9 @@ if (Test-Path -LiteralPath $Settings) {
     if (-not $ApiKey -and $cfg.ApiKey) { $ApiKey = [string]$cfg.ApiKey }
     if (-not $Channels -and $cfg.Channels) { $Channels = [string]$cfg.Channels }
     if (-not $Iis -and $cfg.Iis) { $Iis = $true }
+    if (-not $IisLogPath -and $cfg.IisLogPath) { $IisLogPath = [string]$cfg.IisLogPath }
     if (-not $MssqlErrorlog -and $cfg.MssqlErrorlog) { $MssqlErrorlog = $true }
+    if (-not $MssqlErrorlogPath -and $cfg.MssqlErrorlogPath) { $MssqlErrorlogPath = [string]$cfg.MssqlErrorlogPath }
     if (-not $CaFile -and $cfg.CaFile) {
         # The package says "ca.crt": relative to the package folder, not to the current directory (GPO / SCCM run elsewhere)
         $CaFile = [string]$cfg.CaFile
@@ -247,6 +722,11 @@ if (-not $Channels) { $Channels = $DefaultChannels }
 if (-not $ServerHost -or -not $ApiKey) {
     throw "Server address and API key are required: use the package from the server (settings.json) or pass -ServerHost and -ApiKey."
 }
+# A location says that these logs are wanted. Checked before this PC is changed.
+if ($IisLogPath -match '[^\s,;"]') { $Iis = $true }
+if ($MssqlErrorlogPath -match '[^\s,;"]') { $MssqlErrorlog = $true }
+$IisPlaces = Split-Places $IisLogPath "IisLogPath"
+$SqlPlaces = Split-Places $MssqlErrorlogPath "MssqlErrorlogPath"
 
 # ---- TLS: check the name and the CA before touching this PC.
 # A wrong name or CA would only show up later as a service that restarts forever (Fluent Bit exits on a bad ca_file).
@@ -1075,24 +1555,30 @@ $config = $template.Replace("@SERVER_HOST@", $ServerHost).Replace("@SERVER_PORT@
 # Empty without TLS: the placeholder then stays only in the commented-out TLS block
 if ($Tls) { $config = (Enable-Block $config "TLS").Replace("@TLS_SERVER_NAME@", $TlsServerName) } else { $config = $config.Replace("@TLS_SERVER_NAME@", "") }
 
-if ($Iis) {
-    if (-not $IisLogPath) {
-        $sites = Get-ChildItem "C:\inetpub\logs\LogFiles" -Directory -Filter "W3SVC*" -ErrorAction SilentlyContinue
-        if (-not $sites) { throw "No IIS log folder found under C:\inetpub\logs\LogFiles. Pass -IisLogPath." }
-        $IisLogPath = ($sites | ForEach-Object { Join-Path $_.FullName "*.log" }) -join ","
+$ThisPc = Get-ThisPc
+foreach ($kind in @("IIS", "SQL Server")) {
+    if ($kind -eq "IIS") { $block = "IIS"; $asked = [bool]$Iis; $places = $IisPlaces }
+    else { $block = "MSSQL"; $asked = [bool]$MssqlErrorlog; $places = $SqlPlaces }
+    try {
+        $plan = Get-LogPlan $kind $asked $places $ThisPc
+    } catch {
+        # Looking for logs is no reason to leave this PC without an agent
+        $plan = @{ State = "off" }
+        if ($asked) {
+            $plan.State = "missing"
+            Add-LogWarning "The $kind logs are not collected, looking for them failed: $($_.Exception.Message)"
+        }
     }
-    Write-Host "      IIS logs: $IisLogPath"
-    $config = (Enable-Block $config "IIS").Replace("@IIS_PATH@", $IisLogPath)
+    $config = $config.Replace("@${block}_STATE@", $plan.State)
+    # In single quotes in the config: a ' in a path is written twice
+    if ($plan.Path) { $config = (Enable-Block $config $block).Replace("@${block}_PATH@", $plan.Path.Replace("'", "''")).Replace("@${block}_FROM_HEAD@", $plan.FromHead) }
 }
-if ($MssqlErrorlog) {
-    if (-not $MssqlErrorlogPath) {
-        $logs = Get-ChildItem "C:\Program Files\Microsoft SQL Server" -Recurse -Filter "ERRORLOG" -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.DirectoryName -like "*\MSSQL\Log" }
-        if (-not $logs) { throw "No SQL Server ERRORLOG found. Pass -MssqlErrorlogPath." }
-        $MssqlErrorlogPath = ($logs | ForEach-Object { $_.FullName }) -join ","
-    }
-    Write-Host "      SQL Server ERRORLOG: $MssqlErrorlogPath"
-    $config = (Enable-Block $config "MSSQL").Replace("@MSSQL_PATH@", $MssqlErrorlogPath)
+# Said again at the end, after everything else: what went before has scrolled away by then
+function Show-LogWarnings {
+    if (-not $LogWarnings.Count) { return }
+    Write-Host ""
+    Write-Host "Please check (IIS / SQL Server logs):"
+    foreach ($text in $LogWarnings) { Write-Warning $text }
 }
 if ($RenderOnly) {
     # Resolve against the PowerShell location (.NET would use the process directory)
@@ -1102,6 +1588,7 @@ if ($RenderOnly) {
     # The CA exactly as it would be installed (CI checks it with OpenSSL)
     if ($Tls) { [System.IO.File]::WriteAllText("$out.ca.crt", $CaPem, (New-Object System.Text.ASCIIEncoding)) }
     Write-Host "Rendered config only (nothing installed): $out"
+    Show-LogWarnings
     exit 0
 }
 # Each file is deleted and written anew, so it is ours and has only the folder's access (SYSTEM and Administrators):
@@ -1290,4 +1777,5 @@ if ($registered) {
     Write-Host "  Many PCs (GPO / SCCM): uninstall.cmd /quiet from a share with uninstall.cmd and uninstall.ps1 of this package"
 }
 Write-Host "Troubleshooting: run in foreground ->  & `"$FluentBitExe`" -c `"$ConfigPath`""
+Show-LogWarnings
 Wait-Close

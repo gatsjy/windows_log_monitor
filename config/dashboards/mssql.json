@@ -106,6 +106,16 @@
       "limit": 12
     },
     {
+      "type": "events",
+      "title": "최근 ERRORLOG 기록",
+      "w": 12,
+      "query": {
+        "source": "mssql",
+        "level": "1,2,3,4"
+      },
+      "limit": 10
+    },
+    {
       "type": "text",
       "title": "참고",
       "w": 12,
