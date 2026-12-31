@@ -13,8 +13,9 @@ RUN apt-get update --error-on=any \
 WORKDIR /app
 # root 가 아닌 전용 계정으로 실행 (ISMS: 최소 권한)
 RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin wlm
-COPY server/requirements.txt ./requirements.txt
-RUN pip install -r requirements.txt
+# 정확한 버전과 파일 해시로만 설치한다 — 빌드한 날에 따라 버전이 달라지지 않고, PyPI 의 파일이 바뀌면 멈춘다 (만들기: tools/lock_requirements.py)
+COPY server/requirements.txt server/requirements.lock ./
+RUN pip install --require-hashes --only-binary :all: -r requirements.lock && pip check
 COPY server/app ./app
 COPY server/migrations ./migrations
 COPY web ./web
@@ -30,14 +31,17 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 
 # 개발용: 테스트 도구 + 코드 변경 시 자동 재시작
 FROM base AS dev
-COPY server/requirements-dev.txt ./requirements-dev.txt
-RUN pip install -r requirements-dev.txt
+COPY server/requirements-dev.txt server/requirements-dev.lock ./
+RUN pip install --require-hashes --only-binary :all: -r requirements-dev.lock && pip check
 COPY server/tests ./tests
 COPY server/pyproject.toml ./pyproject.toml
 USER wlm
 CMD ["watchfiles", "--filter", "python", "python -m app.serve", "/app/app"]
 
-# 운영용
+# 운영용. pip 은 뺀다: 실행 중에 쓰지 않고, 안에 든 라이브러리(urllib3·msgpack 등)의 취약점까지 이 이미지의 것으로 잡힌다.
+# ensurepip 도 — pip 을 다시 풀어 놓는 모듈이다
 FROM base AS runtime
+RUN pip uninstall -y --root-user-action=ignore pip \
+  && python -c "import ensurepip, os, shutil; shutil.rmtree(os.path.dirname(ensurepip.__file__))"
 USER wlm
 CMD ["python", "-m", "app.serve"]

@@ -131,6 +131,15 @@ tar "${TAR_OPTS[@]}" -cf - \
   docker-compose.yml .env.example .dockerignore README.md AGENTS.md \
   agent collector config docs server web deploy tools/simulate.py \
   | tar -xf - -C "$STAGE"
+# 묶음의 compose 파일은 이미지 이름(.env 의 WLM_API_IMAGE)이 없으면 시작 전에 멈추게 한다. 묶음을 푼 폴더에서 docker compose up 을 하면 프로젝트 이름이 같아 돌고 있는 서버의
+# DB 컨테이너를 공개된 기본값으로 다시 만들고, 없는 이미지(latest)에서 멈춰 화면과 수집이 끊겼다(0.9.4 설치에서 겪음).
+# 저장소의 파일은 그대로 둔다 — 개발과 CI 는 .env 없이 기본값으로 뜬다. 값은 파일마다 합치기 전에 풀려 override 로 되돌릴 수도 없다
+GUARD='여기는 설치 폴더가 아닙니다. 설치 폴더(install.sh 의 --target, 예 /appl/log-monitor)로 이동해 다시 실행하세요'
+sed "s#{WLM_API_IMAGE:-[^}]*}#{WLM_API_IMAGE:?${GUARD}}#" docker-compose.yml > "$STAGE/docker-compose.yml"
+grep -qF "image: \${WLM_API_IMAGE:?${GUARD}}" "$STAGE/docker-compose.yml" \
+  || { echo "docker-compose.yml 의 WLM_API_IMAGE 줄을 바꾸지 못했습니다 — 이 스크립트의 sed 를 그 줄에 맞추세요" >&2; exit 1; }
+# 예시 파일의 값도 비운다 — 이 폴더에서 .env.example 을 .env 로 복사하고 띄우면 공개된 예시 값으로 같은 일이 난다. 설치한 폴더의 값은 install.sh 가 채운다
+sed 's/^WLM_API_IMAGE=.*/WLM_API_IMAGE=/' .env.example > "$STAGE/.env.example"
 if [ -d deploy/airgap/agent-installers ] && [ -n "$(ls -A deploy/airgap/agent-installers | grep -v README.md || true)" ]; then
   mkdir -p "$STAGE/agent-installers"
   find deploy/airgap/agent-installers -type f ! -name README.md -exec cp {} "$STAGE/agent-installers/" \;
@@ -167,8 +176,11 @@ docker save --platform "$PLATFORM" "$API_IMAGE" $EXT_IMAGES | gzip -6 > "$STAGE/
     docker image inspect --format "{{range .RepoDigests}}{{println \"digest $image\" .}}{{end}}" "$image" | grep . || true
   done
 } > "$STAGE/images/IMAGES.txt"
-# 이미지에 들어간 파이썬·Debian 패키지 버전 (requirements.txt 는 범위만, Debian 은 빌드한 날의 보안 수정까지 → 빌드마다 다를 수 있다, 반입 기록용)
-docker run --rm --platform "$PLATFORM" --entrypoint pip "$API_IMAGE" freeze --all > "$STAGE/images/PACKAGES.txt"
+# 이미지에 들어간 파이썬·Debian 패키지 버전 (파이썬은 requirements.lock 그대로, Debian 은 빌드한 날의 보안 수정까지라 빌드마다 다를 수 있다, 반입 기록용).
+# 운영 이미지에는 pip 이 없어 표준 라이브러리로 적는다 (모양은 pip freeze 와 같게)
+docker run --rm --platform "$PLATFORM" --entrypoint python "$API_IMAGE" -c \
+  'from importlib.metadata import distributions as d; print(*sorted({f"{p.name}=={p.version}" for p in d()}, key=str.lower), sep="\n")' \
+  > "$STAGE/images/PACKAGES.txt"
 echo "  파이썬 패키지 $(wc -l < "$STAGE/images/PACKAGES.txt" | tr -d ' ')개 → images/PACKAGES.txt"
 docker run --rm --platform "$PLATFORM" --entrypoint dpkg-query "$API_IMAGE" -W > "$STAGE/images/OS-PACKAGES.txt"
 echo "  Debian 패키지 $(wc -l < "$STAGE/images/OS-PACKAGES.txt" | tr -d ' ')개 → images/OS-PACKAGES.txt"

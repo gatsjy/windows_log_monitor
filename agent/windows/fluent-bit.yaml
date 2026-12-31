@@ -1,7 +1,7 @@
 # Log Monitor - Windows agent (Fluent Bit)
-# install.ps1 fills @SERVER_HOST@ / @SERVER_PORT@ / @API_KEY@ / @CHANNELS@ / @IIS_PATH@ / @MSSQL_PATH@ / @TLS_SERVER_NAME@,
-# uncomments the optional IIS / MSSQL / TLS blocks when requested, and writes the result to
-# C:\ProgramData\wlm-agent\fluent-bit.yaml
+# install.ps1 fills @SERVER_HOST@ / @SERVER_PORT@ / @API_KEY@ / @CHANNELS@ / @IIS_PATH@ / @IIS_FROM_HEAD@ / @IIS_STATE@ /
+# @MSSQL_PATH@ / @MSSQL_FROM_HEAD@ / @MSSQL_STATE@ / @TLS_SERVER_NAME@, uncomments the optional IIS / MSSQL / TLS blocks
+# when requested, and writes the result to C:\ProgramData\wlm-agent\fluent-bit.yaml
 # config_version (in the heartbeat below): bump when this file changes (shown on the "수집 PC" page).
 
 service:
@@ -55,20 +55,36 @@ pipeline:
     # Memory storage: each heartbeat is a new chunk that reserves 256KB. It has its own output below with a small
     # retry_limit, so heartbeats cannot pile up while the server is unreachable (was ~720MB per day of outage).
     # mem_buf_limit is only a safety net (it counts content bytes, ~100B per heartbeat).
+    # iis / mssql: on = collected, off = this PC has no IIS / SQL Server, available = not asked for but this PC has such logs,
+    # missing = asked for, but the logs of the IIS / SQL Server on this PC were not found (shown on the server's agents page).
     - name: dummy
       tag: heartbeat
-      dummy: '{"type":"heartbeat","config_version":"0.4.1"}'
+      dummy: '{"type":"heartbeat","config_version":"0.5.0","iis":"@IIS_STATE@","mssql":"@MSSQL_STATE@"}'
       interval_sec: 30
       storage.type: memory
       mem_buf_limit: 64K
 
-    # @@IIS_BEGIN  IIS access logs (W3C). Enabled by: install.ps1 -Iis
+    # Log files (the two blocks below): which lines are sent on the first install.
+    #   read_from_head: files not seen before are read from their first line. Without it a quiet server sends nothing for
+    #     hours after the install, and the '#Fields:' header at the top of today's IIS file is never seen. It also reads
+    #     files made while the agent was stopped as a whole. Files known from before go on where the agent stopped (db).
+    #   Set to false by install.ps1 when that is too much at once (IIS: over 200 MB in 7 days, ERRORLOG: over 50 MB): all
+    #     of it goes through the disk buffer (1G, see storage.total_limit_size below), which drops its oldest chunks first,
+    #     Windows events included.
+    #   ignore_older: IIS keeps a file per day, often for years. Files without a new line for 7 days stay out; when one
+    #     gets a line again, only that line is sent.
+    #   path: patterns separated by commas, in single quotes (a path may contain '#'; ' is written twice). Fluent Bit opens
+    #     no path with letters other than ASCII (Korean): install.ps1 writes * for them.
+
+    # @@IIS_BEGIN  IIS access logs (W3C) and HTTPERR (requests that Windows refused itself). Enabled by: install.ps1 -Iis
     # The server parses the lines (including the '#Fields:' header, so custom field sets work).
     # - name: tail
     #   tag: file.iis
-    #   path: @IIS_PATH@
+    #   path: '@IIS_PATH@'
     #   path_key: file
     #   exclude_path: '*.zip,*.gz'
+    #   read_from_head: @IIS_FROM_HEAD@
+    #   ignore_older: 7d
     #   refresh_interval: 30
     #   db: C:\ProgramData\wlm-agent\tail-iis.sqlite
     #   storage.type: filesystem
@@ -81,10 +97,11 @@ pipeline:
     # the record being built survives an agent stop (with memory storage it is lost).
     # - name: tail
     #   tag: file.mssql
-    #   path: @MSSQL_PATH@
+    #   path: '@MSSQL_PATH@'
     #   path_key: file
     #   unicode.encoding: UTF-16LE
     #   multiline.parser: mssql_errorlog
+    #   read_from_head: @MSSQL_FROM_HEAD@
     #   refresh_interval: 30
     #   db: C:\ProgramData\wlm-agent\tail-mssql.sqlite
     #   storage.type: filesystem

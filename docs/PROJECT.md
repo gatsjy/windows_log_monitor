@@ -1,6 +1,6 @@
 # Log Monitor 프로젝트 명세
 
-> 최종 갱신: 2026-12-29 · 버전 0.9.4 (… + 검색 문장, HTTPS·에이전트 TLS, 알림 처리·무음·상관 알림, 관리자 2단계 인증, 보관 등급·위·변조 증명)
+> 최종 갱신: 2026-12-31 · 버전 0.9.5 (… + 검색 문장, HTTPS·에이전트 TLS, 알림 처리·무음·상관 알림, 관리자 2단계 인증, 보관 등급·위·변조 증명)
 > 앞으로 개발할 내용은 [BACKLOG.md](BACKLOG.md), 다른 모니터링 시스템과의 비교·벤치마킹은 [COMPARISON.md](COMPARISON.md) 에 있습니다.
 > 이 문서는 사람과 AI 에이전트가 함께 보는 **단일 기준 문서**입니다. 구현이 바뀌면 같은 변경에서 이 문서도 고칩니다.
 
@@ -47,6 +47,7 @@
 
 - `docker-compose.override.yml` 은 개발용입니다. 코드 마운트, 코드 변경 시 재시작(`watchfiles`), DB 포트 노출을 담당합니다.
 - 운영에서는 `-f docker-compose.yml` 만 씁니다.
+- **망:** `db` 망(밖과 끊긴 `internal`)에 db·api·backup, 기본 망에 api·collector. 수신기에서 DB 에 닿지 않고 DB·backup 은 밖으로 나가지 못합니다(ADR-083). 새 서비스가 DB 를 쓰면 `networks: [db]` 를 적습니다.
 - 설치 스크립트는 기동 순서를 DB → 권한 나누기(`deploy/db/harden.sh`) → api·backup → syslog 수신기로 합니다. 수신기를 마지막에 바꾸는 것은 api 가 멈춘 동안 모은 syslog 를 버리지 않기 위해서입니다.
 - **DB 역할 (ADR-075):** 앱·백업은 `POSTGRES_USER`(기본 `wlm`, 일반 역할 — DB 와 테이블의 소유자, CREATEDB), 관리 작업은 `<이름>_dba`(슈퍼유저, 비밀번호 없음 — db 컨테이너 안의 소켓으로만). postgres 이미지는 처음 계정을 슈퍼유저로 만들므로 `deploy/db/harden.sh` 가 기동 뒤에 나눕니다. install.sh 를 쓰지 않고 띄운 서버는 손으로 한 번 돌립니다(AIRGAP §12 'DB 계정 권한'). 개발 서버는 그대로 두어도 됩니다.
 - **컨테이너 권한:** 네 서비스 모두 `cap_drop: ALL`·`no-new-privileges`·읽기 전용 루트·`pids_limit`. 새로 쓰는 경로가 필요하면 `volumes` 나 `tmpfs` 에 더합니다. 개발용 override 는 api 의 읽기 전용만 풉니다.
@@ -68,6 +69,7 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
 조용한 기준은 max(6시간, 평소 간격 × 10, 3일 한도). 하루 몇 건인 채널이 밤새 조용한 것은 끊김이 아닙니다. PC 자체가 끊긴 것은 '서버 응답 없음' 규칙이 따로 알립니다.
 조용한 시간은 PC 가 켜져 있던 동안만 셉니다(`agents.up_since` — 수신이 15분 넘게 끊겼다 다시 오면 그때부터). 주말에 꺼졌다 켜진 PC 는 바로 '끊김'이 아닙니다.
 수집 PC 화면 위쪽 상자와 점검 보고서 '점검 필요'에 나옵니다. GPO 변경으로 DC 의 Security 수집만 멈춰도 하트비트는 계속 와서 예전에는 조용했습니다. 집계는 35일 뒤 지웁니다.
+HTTPERR(`IIS/HTTPERR`)는 판단하지 않습니다 — 거절된 요청이 없는 것이 정상입니다.
 알림으로 받으려면 규칙 종류 `stream_silent`(기본 팩 '늘 오던 로그 끊김' — 서버만, B-37 2단계).
 
 **수집 대상 대조 (B-55).** 수집 PC 화면은 한 번이라도 보낸 PC 만 보여, 에이전트를 설치하지 않은 서버는 어디에도 나타나지 않습니다. 관리자가 로그를 받아야 할
@@ -118,6 +120,7 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
 | journald | `date` | agent_host → `_HOSTNAME` | `_SYSTEMD_UNIT` → facility | `SYSLOG_IDENTIFIER` | – | `PRIORITY` 매핑 |
 | file/기타 | `time`/`timestamp` → `date` | agent_host → `host` | `log_channel` → 파일명 | 파일 경로 | – | level 필드 → 본문 키워드 추정 |
 | iis | W3C `date`+`time` (UTC) | agent_host | `IIS/W3SVC<n>` (파일 경로) | `IIS` | HTTP 상태 (`sc-status`) | 5xx → 2, 401·403·429 → 3, 그 외 4 |
+| iis (HTTPERR) | 같음 | agent_host | `IIS/HTTPERR` | `HTTP.sys` | HTTP 상태 (응답을 보내지 못했으면 없음) | 5xx·서버 쪽 사유(풀 중지·대기열 가득 참 등) → 2, 4xx·보낸 쪽 잘못(501·505)·처리 중에 끝난 요청 → 3, 연결의 평범한 끝(유휴 시간 초과 등) → 5, 그 외 4 |
 | mssql | ERRORLOG 시각 (`WLM_DISPLAY_TZ` 로 해석) | agent_host | `MSSQL/ERRORLOG` | 프로세스 (`Logon`, `spid51` …) | 오류 번호 (로그인 실패 18456) | Severity ≥20 → 1, ≥17 → 2, ≥11 → 3 |
 
 - **level:** 1 심각(Critical), 2 오류(Error), 3 경고(Warning), 4 정보(Information), 5 상세(Verbose)
@@ -136,11 +139,14 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
   - 열 순서는 DB 에 있어 서버·에이전트를 다시 시작해도 이어집니다. 프로세스 안 캐시는 커밋한 뒤에만 채웁니다.
   - 메시지는 `GET /경로 → 500 (1234ms) · User-Agent` 형태로 만듭니다.
   - 열 이름 매핑: `c-ip`→`client_ip`, `sc-status`→`status`, `time-taken`→`time_taken`, `cs(User-Agent)`→`user_agent` …
+  - **HTTPERR (ADR-084):** 응용 프로그램 풀이 멈춰 503 이 난 요청처럼 HTTP.sys 가 사이트에 넘기지 않고 끝낸 것은 접속 로그에 없고 여기에만 있습니다. 폴더 이름 `HTTPERR` 이나 파일 이름 `httperr*.log` 로 가려 접속 로그와 다른 열 순서로 읽습니다(머리줄이 없을 때의 기본 순서는 칸 수 13·14·18 셋).
+    `raw.iis.reason`(사유, `s-reason`)·`app_pool`·`site_id`·`client_port`·`http_version`·`stream_id`·`transport`·`fault_code` … 메시지는 `GET /경로 → 503 응용 프로그램 풀이 중지됨 (AppOffline) · 응용 프로그램 풀 ERP` 형태입니다. 사유의 우리말은 `iis.HTTPERR_REASONS` 와 `web/js/logviews.js` 두 곳에 같은 글로 있습니다(시험이 견줌).
 - **MSSQL ERRORLOG (`normalizers/mssql.py`):** 오류는 `Error: 번호, Severity, State` 머리줄 + 본문 줄 두 줄입니다.
   - 머리줄은 '상세'(5)·번호 없음으로 저장하고, 번호·심각도는 같은 파일·시각·프로세스의 다음 본문 줄에 붙입니다(이중 집계 방지).
   - 로그인 줄은 Application 로그로 온 같은 로그인과 같은 번호입니다 — 실패는 짝지은 머리줄 번호(잠긴 계정 18486 등, 머리줄이 없으면 18456), 성공은 인증 방식마다 18453(Windows 인증)·18454(SQL Server 인증)·18455(표기 없음). 바꾸기 전(0.6.0 까지) 저장된 로그는 성공 18453·실패 18456 그대로입니다.
   - 여러 줄 레코드(시작 배너·시작 인자·여러 줄 메시지, 에이전트 multiline)는 첫 줄로 시각·프로세스·번호를 읽고 나머지 줄은 메시지에 붙입니다(`raw.mssql.lines` = 줄 수). 줄마다 온 레코드와 같은 방식으로 셉니다(ADR-037).
   - SQL Server 는 중요한 오류·로그인 실패를 Windows 응용 프로그램 로그(공급자 `MSSQLSERVER`)에도 남깁니다. 에이전트만 설치해도 `mssql` 분류로 들어옵니다.
+  - **한국어 SQL Server (ADR-084):** `오류: 18456, 심각도: 14, 상태: 8.` 머리줄과 `사용자 'sa'이(가) 로그인하지 못했습니다. … [클라이언트: 10.0.0.5]` 를 영어와 같게 읽습니다. 로그인 줄의 해석은 `mssql.parse_login` 하나를 ERRORLOG 와 Windows 응용 프로그램 로그가 함께 씁니다. 문구는 Microsoft 한국어 문서의 것이고 실제 한국어 ERRORLOG 로는 확인하지 않았습니다.
 
 #### 분류 (`category`, `normalizers/categories.py`)
 
@@ -164,7 +170,7 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
 |---|---|---|
 | Windows | EventData(에이전트가 보낸 것, 없으면 서버가 붙인 이름) `TargetUserName` → `SubjectUserName` → … (그룹 구성원 변경은 `SubjectUserName`, 이름도 없으면 StringInserts 위치표) | EventData `IpAddress` → `SourceAddress` → … |
 | IIS | `cs-username` | `c-ip` |
-| MSSQL | `Login failed for user '...'` | `[CLIENT: ...]` |
+| MSSQL | `Login failed for user '...'`, `사용자 '...'이(가) 로그인하지 못했습니다` | `[CLIENT: ...]`, `[클라이언트: ...]` |
 | SSH (syslog/journald) | `Failed password for (invalid user) X` | `from X` |
 
 - 의미 없는 값은 버립니다: `-`, `N/A`, `S-1-0-0`, `$` 로 끝나는 컴퓨터 계정, `::1`·`127.0.0.1`·`0.0.0.0`.
@@ -236,7 +242,7 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
 | `GET /api/stats/group?by=&distinct=&limit=` | 통계 표 (B-62): `by`(최대 3, 쉼표) 조합마다 건수·처음/마지막 발생 시각·`distinct`(최대 2) 서로 다른 값 수. 건수 많은 순 최대 1,000행(`truncated`). 사용자·IP·`f.` 가 들면 접속기록 `events.stats`. `format=csv&reason=` 는 사유 필수·`events.export` |
 | `GET /api/stats/sessions?<필터>&max_hours=&limit=` | 로그온 세션 (B-63): 지금 조건 + `event_id:4624 source:winevtlog` 의 로그온(최근 것부터 `limit`, 최대 500)마다 같은 PC 의 4634·4647 을 `EventData.TargetLogonId`(별칭)로 짝지음 — `max_hours`(1~720, 기본 24) 안, 그 사이 같은 PC·같은 ID 의 새 로그온이 있으면 그 앞까지(재부팅 뒤 ID 재사용). `logon_type`·`end_ts`·`end_event`·`duration_sec`(없으면 null = 로그오프 기록 없음). 조회 범위 적용, 접속기록 `events.sessions`(10분 묶음) |
 | `GET /api/stats/summary` | PC 상태 수, 분당 수집량, 최근 24시간 알림 수(`alerts_24h`), 확인하지 않은 알림 수(`alerts_open`, 조회 범위 반영) |
-| `GET /api/agents?since=` | PC 목록 + 기간 내 이벤트/오류/경고 수 + 상태 + `last_transport`(마지막 하트비트의 전송 방식: `tls`·`plain`·`web`=화면 포트로 보낸 옛 묶음). `transport{tls, ingest_plain}`. `silent_streams` = 늘 오던 로그가 끊긴 (PC, 소스, 채널) (B-37, 조회 범위 반영). 행마다 `clock_offset_ms`(서버 − PC 시계, 하트비트 15~30분 최솟값, 30분 넘게 하트비트가 없으면 null)·`clock_level`, `clock{known, off, bad, warn, server_suspect}`(서버 시계 의심은 조회 범위가 없는 사용자만, B-57) |
+| `GET /api/agents?since=` | PC 목록 + 기간 내 이벤트/오류/경고 수 + 상태 + `last_transport`(마지막 하트비트의 전송 방식: `tls`·`plain`·`web`=화면 포트로 보낸 옛 묶음). `transport{tls, ingest_plain}`. `silent_streams` = 늘 오던 로그가 끊긴 (PC, 소스, 채널) (B-37, 조회 범위 반영). `log_sources` = PC 마다 IIS·SQL Server 로그의 상태 `receiving`·`quiet`(수집하는데 24시간 없음)·`missing`(위치를 못 찾음)·`available`(있는데 수집 안 함)·`absent`(설치할 때 그 PC 에 없었음)·`offline` — 에이전트가 하트비트로 알린 값과 마지막으로 받은 때로 판단, 고칠 것 먼저. HTTPERR 만 온 것은 받은 것으로 보지 않음(`app/logsources.py`, ADR-084). 행마다 `clock_offset_ms`(서버 − PC 시계, 하트비트 15~30분 최솟값, 30분 넘게 하트비트가 없으면 null)·`clock_level`, `clock{known, off, bad, warn, server_suspect}`(서버 시계 의심은 조회 범위가 없는 사용자만, B-57) |
 | `GET /api/agents/problems?since=` | 수집 거절 장부·격리 레코드 목록 (관리자, B-40) |
 | `GET /api/agents/quarantine/{id}` | 격리 레코드 원본 (관리자, 접속기록 `events.quarantine.view`) |
 | `GET /api/agents/assets` | 수집 대상 대조 (관리자, B-55): `total`·`collecting`·`percent`·`missing`(중요·한 번도 없음 먼저)·`critical_missing`·`unexpected`(목록에 없는데 보내는 PC 수) |
@@ -279,7 +285,7 @@ Body:    JSON 배열 | JSON 객체 | NDJSON
 | `POST /api/alerts/rules/preview` | 최근 N시간 데이터로 규칙 미리보기 (맞는 로그·예상 알림·대상별) — `alerts.manage` |
 | `POST /api/alerts/rules/test` | 규칙 시험기 (B-52): `{name \| rule, event_id \| sample}` — 로그 하나가 규칙 조건(저장한 검색·걸린 예외 포함)에 맞는지 조건마다 `{key, op, expected, actual, ok, exception}`. `sample` 은 에이전트가 보낸 원본 한 건(64KB 까지, 수집과 같은 정규화, 저장하지 않음), `event_id` 는 조회 범위·접속기록 `events.view`(`rule_test`). 건수 규칙만 — `alerts.manage` |
 | `POST /api/alerts/rules/mode` | `{names, mode: active\|observe}` 관찰 모드로 돌리기·관찰 끝내기(승격). 관찰로 돌리는 것은 탐지 약화(판본·관리자 알림). 감사로그 `alerts.rule.mode` — `alerts.manage` |
-| `GET /api/agents/package?os=&server=&port=&iis=&mssql=&name=` | 에이전트 설치 묶음 zip (설정·API 키·Fluent Bit 포함, TLS 면 `ca.crt`·인증서 이름 `name`·CA 지문, 포트 6977 — 확인할 수 없는 CA·만료·없는 이름은 409/422) — `agents.deploy`, 감사로그 |
+| `GET /api/agents/package?os=&server=&port=&iis=&mssql=&iis_path=&mssql_path=&name=` | 에이전트 설치 묶음 zip (`iis_path`·`mssql_path` = Windows 의 로그 위치, 쉼표로 여러 곳, 1000자·20곳까지 — 네트워크 드라이브가 아닌 절대 경로만, 틀리면 422. 설정·API 키·Fluent Bit 포함, TLS 면 `ca.crt`·인증서 이름 `name`·CA 지문, 포트 6977 — 확인할 수 없는 CA·만료·없는 이름은 409/422) — `agents.deploy`, 감사로그 |
 | `GET /api/agents/package/info` | 내려받기 창 정보 (기본 서버 주소·포트, 들어갈 설치 파일, `tls`: 인증서 이름·만료 D-n·CA 지문·문제) |
 | `GET/POST /api/user-groups`, `PUT/DELETE /api/user-groups/{id}` | 사용자 그룹 (관리자) |
 | `GET /api/meta`, `GET /healthz` | 메타 정보(버전·소스·분류 목록 등, 로그인 필요), 상태 확인(로그인 없음, `status` 만 — 버전은 알리지 않음) |
@@ -332,7 +338,7 @@ event_id:4625 ip:10.0.0.5 -user:svc_backup level:오류,심각 "잘못된 암호
 - **라우팅:** `#/dashboard/<이름>`, `#/live`, `#/events?<필터>`, `#/alerts`, `#/agents`, `#/fields?source=&path=`, `#/reports/<번호>`
   - 필터는 URL에 남기 때문에 주소를 공유하면 같은 화면이 열립니다. 첫 화면(주소 없음)은 이벤트 검색입니다.
 - **헤더 (`web/js/pagebar.js`, 44px, 모든 화면 공통):** 화면 이름과 건수, 실시간 연결 상태(받는 중이면 초록 점)와 [일시정지]·[재개], 빠른 검색(`Ctrl K`), 미확인 알림 수(누르면 '처리 안 됨' 목록), 테마 전환. 실시간 연결이 없는 화면에서는 수집 상태와 1분 수집 건수를 보입니다.
-- **사이드바 (`web/js/sidebar.js`, 210px):** PC 고르기(여러 대, 온라인/전체 수), 메뉴(관제 · 탐지 · 수집 · 감사·운영 — 권한이 없는 항목은 숨김), Windows 로그 채널(Application·System·Security·Setup·Forwarded Events), 저장한 필터(기본 넷 + 저장한 검색 여섯까지). 아래 두 묶음은 접을 수 있고 이 브라우저에 기억합니다.
+- **사이드바 (`web/js/sidebar.js`, 210px):** PC 고르기(여러 대, 온라인/전체 수), 메뉴(관제 · 탐지 · 수집 · 감사·운영 — 권한이 없는 항목은 숨김), 서버 로그(IIS·SQL Server), Windows 로그 채널(Application·System·Security·Setup·Forwarded Events), 저장한 필터(기본 넷 + 저장한 검색 여섯까지). 아래 세 묶음은 접을 수 있고 이 브라우저에 기억합니다.
   고르면 **검색 문장이 바뀝니다** — 지금 화면이 검색·실시간이 아니면 이벤트 검색을 엽니다. 저장한 필터를 바꿔도 고른 PC 는 남습니다.
   - 채널 옆 숫자는 최근 24시간, 그 채널을 이 브라우저에서 마지막으로 연 뒤의 심각·오류 수입니다(Security 는 감사 실패 포함). 1분마다 갱신.
   - 1000px 보다 좁으면 헤더의 메뉴 단추로 엽니다.
@@ -343,6 +349,8 @@ event_id:4625 ip:10.0.0.5 -user:svc_backup level:오류,심각 "잘못된 암호
   - **시간대별 막대 (`loghist.js`):** 심각·오류와 경고를 쌓아 보입니다('전체' = 모든 로그). 막대를 누르면 그 시간대로 좁히고 끌면 여러 칸을 고릅니다. 키보드는 `←`/`→`(`Shift` 로 넓힘)·`Enter`·`Esc`.
     첫 막대와 끝 막대는 조회한 기간 안쪽만 고릅니다(막대의 수와 결과가 같게). [이전 구간]은 기간만 되돌리고 그 사이 고른 PC·문장은 남깁니다. 브라우저 '뒤로'는 고르기 전 주소로 돌아갑니다. PC 를 두 대 이상 고르면 [PC별]로 한 줄씩 나눠 비교합니다(일곱 대까지, 세로 눈금 공통).
     상세 패널이 옆에 붙어 본문이 좁으면(화면 폭 1240~1479px) 저장·복사·내보내기 단추는 아이콘만 보이고 칩은 옆으로 밀립니다 — 줄이 늘어 표가 두세 줄만 남지 않게.
+  - **서버 로그 보기 (`logviews.js`, ADR-084):** 사이드바의 IIS·SQL Server 를 고르면 문장이 `category:iis`·`category:mssql` 이 되고, 이벤트 ID 칩 자리에 그 로그의 빠른 조건(IIS: 5xx·401·403·429·404·IIS 오류 로그·서비스 이벤트 / SQL Server: 오류·로그인 실패·백업 실패·로그 파일만)과 대시보드 링크가 나옵니다. 고른 PC·기간·단어는 남습니다.
+    표에는 접속 IP·처리 시간(IIS), 사용자·접속 IP·심각도(SQL Server)가 기본 열로 붙습니다. 기본 열은 주소에 적지 않고, 직접 고른 열만 `cols=` 로 남깁니다(모두 빼면 `cols=none`). 상세 패널 맨 위에는 요청·상태·사유·응용 프로그램 풀, 오류 번호·심각도 같은 해석한 값이 먼저 나옵니다.
   - **키보드:** `↑`/`↓` 로 행 이동(상세가 따라옴), `Enter` 상세, `Esc` 닫기. 입력 칸에 있을 때는 그 칸의 키입니다.
   - **실시간:** 새 로그가 오면 표 위에 붙습니다. 행을 골랐거나 내려가 있으면 밀지 않고 '새 로그 N건' 단추로 알립니다. 끝 시각이 정해진 구간에서는 꺼집니다.
   - **상세 패널:** 오른쪽에 붙어 목록을 가리지 않습니다(1240px 미만은 위에 겹침). 맨 위에 공통 필드 요약(PC·사용자·IP·분류 등), 그 아래 메시지 · 원본 JSON·XML · 앞뒤 로그. 요약과 원본 JSON 나무(`jsonview.js`)의 값마다 `+`(이 값만)·`−`(이 값 빼기)로 지금 문장을 고칩니다. 메시지와 원본에 복사 단추. XML 은 에이전트가 보내지 않으므로 받은 값으로 다시 만든 것입니다(이벤트 뷰어의 'XML 보기'와 같은 모양).
@@ -414,7 +422,7 @@ PC 현황·알림·PC 수 위젯은 그대로). 위젯을 눌러 검색으로 �
 [새 대시보드]·[복제]는 새 이름으로(`If-None-Match: *`), [삭제]는 확인 뒤 연 판본으로만.
 
 **기본 대시보드:** `overview`(전체 현황), `errors`(오류 모니터링 — 심각·오류 수준만, PC·소스 변수, 왼쪽 메뉴에서 바로), `iis`(웹 서버), `mssql`(DB), `security`(보안 감사 — 로그온 실패 계정·출발지 IP, RDP), `server`(서버 상세 — PC 변수).
-업그레이드하면 새 기본 대시보드 파일은 없을 때만 복사됩니다(`install.sh` — 이미 있으면 `*.new`).
+업그레이드하면 없는 기본 대시보드는 복사되고, 화면에서 고친 적 없는 것은 새 버전의 것으로 바뀝니다. 고친 것은 그대로 두고 새것을 `*.new` 로 옆에 둡니다(`install.sh`).
 
 ### 5.2 대시보드 실시간 갱신 (ADR-010)
 
@@ -1071,7 +1079,7 @@ HTTPS·에이전트 TLS (ADR-036, AIRGAP.md §7.5):
 | 하고 싶은 것 | 위치 |
 |---|---|
 | Windows 채널 추가 | 에이전트 `-Channels` 인자 (기본에 PowerShell/Operational, Defender, RDP 포함. Sysmon 등 추가) |
-| IIS / SQL Server 로그 | 에이전트 설치 시 `-Iis` (W3SVC 폴더 자동 탐색, `-IisLogPath`), `-MssqlErrorlog` (`-MssqlErrorlogPath`). ERRORLOG 는 설정 0.4.0 부터 여러 줄을 묶어 보냄(`multiline_parsers` 의 `mssql_errorlog`, tail 은 `storage.type: filesystem` 필수 — `render_agent_configs` 가 검사) |
+| IIS / SQL Server 로그 | 설치 묶음을 받을 때 고르고 위치를 적습니다(비우면 PC 의 IIS 설정·SQL Server 레지스트리에서 찾음). 명령으로는 `-Iis`·`-IisLogPath`, `-MssqlErrorlog`·`-MssqlErrorlogPath`. IIS 를 고르면 HTTPERR 도 함께. 못 찾아도 나머지 설치는 계속하고 상태를 하트비트로 알림(ADR-084). ERRORLOG 는 설정 0.4.0 부터 여러 줄을 묶어 보냄(`multiline_parsers` 의 `mssql_errorlog`, tail 은 `storage.type: filesystem` 필수 — `render_agent_configs` 가 검사) |
 | 분류 추가 | `normalizers/categories.py` + `web/js/levels.js` + 기존 데이터 UPDATE 마이그레이션 |
 | 새 로그 소스 | `server/app/normalizers/` + `BY_SOURCE` 등록 + 테스트 |
 | 텍스트 로그 파일 | 에이전트 yaml 의 `tail` 예시 주석 해제 + `log_source: file`, `log_channel` |
@@ -1151,7 +1159,7 @@ HTTPS·에이전트 TLS (ADR-036, AIRGAP.md §7.5):
 - 알림 규칙은 `received_at`(수신 시각) 기준입니다.
   - 에이전트가 장애 후 몰아서 보낸 과거 오류도 '새로 들어온 오류'로 알립니다(의도한 동작).
 - IIS 열 순서는 DB 에 저장하지만, 에이전트는 머리줄을 파일 처음에만 받습니다(ADR-037).
-  - 첫 설치 당일, 그리고 에이전트가 멈춘 사이 새로 생긴 파일은 머리줄이 오지 않습니다(tail 이 끝부터 읽음). 같은 폴더의 열 순서가 있으면 그것으로 읽고, 없으면 사용자 지정 열 순서 사이트는 다음 파일(00:00 UTC)까지 원문으로 남습니다(BACKLOG B-32).
+  - 설정 0.5.0 부터는 처음 보는 파일을 처음부터 읽어 머리줄이 옵니다(첫 설치 때 쌓인 양이 IIS 200MB 를 넘은 PC 는 예외). 그보다 낮은 설정은 첫 설치 당일, 그리고 에이전트가 멈춘 사이 새로 생긴 파일의 머리줄이 오지 않습니다. 같은 폴더의 열 순서가 있으면 그것으로 읽고, 없으면 사용자 지정 열 순서 사이트는 다음 파일(00:00 UTC)까지 원문으로 남습니다(BACKLOG B-32).
   - 정수 열끼리만 순서가 바뀐 경우(`sc-bytes`↔`time-taken`)는 값 모양으로 가리지 못합니다.
 - MSSQL 오류 머리줄 짝(`_pending`)은 프로세스 메모리입니다. 서버 재시작이 머리줄과 본문 사이에 끼면 본문에 번호가 붙지 않습니다(B-20).
   - 에이전트 0.4.0 은 머리줄과 본문을 다른 요청으로 보내는 일이 잦아, 장애 뒤 재전송 순서가 바뀌면 번호가 빠지거나(드물게) 같은 시각·프로세스의 다음 줄에 붙을 수 있습니다. 로그인 실패 규칙·DB 대시보드의 로그인 실패·점검 보고서는 응용 프로그램 로그로 세어 영향이 없고(ERRORLOG 의 로그인 실패는 짝을 놓치면 18456 으로 남음), 중요한 오류는 응용 프로그램 이벤트 로그에도 남습니다(ADR-037).

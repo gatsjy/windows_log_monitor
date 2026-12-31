@@ -336,7 +336,9 @@ rules:
   - name: 웹 서버 오류 급증
     sid: 1000017
     group: 웹·DB·Linux
-    description: IIS 5xx 응답이 짧은 시간에 반복됨
+    description: IIS 5xx 응답 또는 사이트에 전달되지 못한 요청(HTTPERR, 응용 프로그램 풀 중지 등)이 짧은 시간에 반복됨
+    # HTTPERR 의 오류도 센다. 응용 프로그램 풀이 멈추면 503 은 HTTP.sys 가 직접 돌려주어 접속 로그에 한 줄도 남지 않는다 —
+    # 접속 로그만 세면 웹이 통째로 멈춘 때에 울리지 않는다. HTTP.sys 가 끝낸 요청은 접속 로그에 없으므로 두 번 세지도 않는다
     match: { source: iis, level: "2" }
     window: 5m
     threshold: 20

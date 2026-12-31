@@ -3,6 +3,7 @@
 
 services:
   db:
+    networks: [default, db]   # 운영의 db 망은 밖과 끊겨 있어(internal) 포트를 게시해도 열리지 않는다
     ports:
       - "127.0.0.1:${WLM_DB_PORT:-15432}:5432"   # 로컬에서 psql / DBeaver 로 직접 조회 (기본 15432)
 

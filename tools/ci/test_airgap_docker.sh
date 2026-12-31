@@ -233,6 +233,7 @@ case "$1 ${2:-}" in
   "info "*) exit ;;
   "version --format") echo "27.5.1"; exit ;;
   "volume inspect") exit 1 ;;
+  "network inspect") [ ! -e "$S/no-networks" ] || exit 1; printf '172.18.0.0/16\n172.19.0.0/16\n'; exit ;;
   "load ") cat > /dev/null; exit ;;
   "inspect -f") case "$3" in *Health*) take health ;; *) take restarts ;; esac; exit ;;
   # make-bundle.sh
@@ -249,6 +250,8 @@ case "$1 ${2:-}" in
   "compose -f") shift 3 ;;
   *) echo "fake docker: $*" >&2; exit 1 ;;
 esac
+# 묶음의 compose 파일은 이미지 이름이 없으면 멈춘다(make-bundle.sh) — .env 도 값도 없이 부른 곳을 적어 둔다
+[ -f .env ] || [ -n "${WLM_API_IMAGE:-}" ] || echo "$*" >> "$S/no-image"
 syslog=0; if [ "$1" = --profile ]; then syslog=1; shift 2; fi
 case "$*" in
   "config --images") printf 'postgres:17-alpine\nlog-monitor-api:latest\nfluent/fluent-bit:5.2.2\n' ;;
@@ -265,7 +268,7 @@ case "$*" in
   "up -d "*collector) [ ! -f "$S/recreate" ] || echo "running c-new" > "$S/collector"; exit "${FAKE_COLLECTOR_RC:-0}" ;;
   "up -d --no-build --pull never db") [ ! -f "$S/on-up-db" ] || . "$S/on-up-db" ;;
   "up -d "*) exit "${FAKE_UP_RC:-0}" ;;
-  "restart collector"|"start api backup") ;;
+  "restart collector") ;;
   "exec -T db sh -s") cat > "$S/harden"; [ "${FAKE_HARDEN_RC:-0}" = 0 ] || echo "DB 권한 나누기 실패: 시험" >&2; exit "${FAKE_HARDEN_RC:-0}" ;;
   "exec -T db sh -c "*pg_dump*) echo dump; exit "${FAKE_DUMP_RC:-0}" ;;
   "exec -T db sh -c "*last_login_at*) echo "${FAKE_LOGINS:-1}" ;;
@@ -289,6 +292,7 @@ mkdir -p "$FB/images" "$FB/server/app" "$FB/collector" "$FB/config/dashboards"
 cp -r "$REPO/deploy" "$FB/"
 cp "$REPO/docker-compose.yml" "$REPO/.env.example" "$FB/"
 sed -i 's/\r$//' "$FB/.env.example" "$FB/docker-compose.yml"   # 윈도 체크아웃(autocrlf) — CI 와 같은 모양으로
+sed -i 's/^WLM_API_IMAGE=.*/WLM_API_IMAGE=/' "$FB/.env.example"   # 묶음의 예시 파일처럼 (make-bundle.sh)
 printf 'service: {}\n' > "$FB/collector/collector.yaml"
 printf 'print(1)\n' > "$FB/server/app/main.py"
 printf '{"new": 1}\n' > "$FB/config/dashboards/overview.json"
@@ -307,7 +311,11 @@ installed() {   # 0.9.1 로 설치해 둔 서버처럼 (archive/ 는 0755)
   printf '{"mine": 1}\n' > "$FT/config/dashboards/overview.json"
 }
 full() { FAKE_ST="$ST" PATH="$F:$PATH" bash "$FB/deploy/airgap/install.sh" --target "$FT" "$@" 2>&1; }
-must() { local name=$1; shift; out=$(full "$@") || { echo "$out" >&2; cat "$ST/calls" >&2; fail "$name: install.sh failed"; }; }
+must() {
+  local name=$1; shift
+  out=$(full "$@") || { echo "$out" >&2; cat "$ST/calls" >&2; fail "$name: install.sh failed"; }
+  [ ! -e "$ST/no-image" ] || { cat "$ST/no-image" >&2; fail "$name: compose without .env and without WLM_API_IMAGE"; }
+}
 says() { grep -qF -- "$2" <<<"$out" || { echo "$out" >&2; fail "$1: must say '$2'"; }; }
 silent() { ! grep -qF -- "$2" <<<"$out" || { echo "$out" >&2; fail "$1: must not say '$2'"; }; }
 called() { grep -qxF -- "compose -f docker-compose.yml $2" "$ST/calls" || { cat "$ST/calls" >&2; fail "$1: not called: $2"; }; }
@@ -323,6 +331,7 @@ in_order() {   # 이름 명령... — 처음 부른 차례대로 (--profile sysl
 STOP="stop api backup"
 UP_DB="up -d --no-build --pull never db"
 HARDEN="exec -T db sh -s"
+UP_AGAIN="up -d --no-build --pull never api backup"   # 끊겼을 때 다시 띄우기 — start 면 망이 바뀐 DB 를 찾지 못한다
 UP_ALL="up -d --no-build --pull never --remove-orphans"
 HEALTH="exec -T api python -m app.healthcheck"
 UP_COL="up -d --no-build --pull never --no-deps collector"
@@ -330,13 +339,15 @@ UP_COL="up -d --no-build --pull never --no-deps collector"
 echo "  새 설치: DB 먼저 → 권한 나누기 → 나머지, .env·archive 권한"
 fresh_state
 printf 'starting\nunhealthy\nhealthy\n' > "$ST/health"    # 복구가 길면 상태 확인이 '비정상'이 됐다가 살아난다 — 포기하지 않는다
-(umask 022; must "new install" --public-url 'http://logmon.ci.local:8080/?a=1&b=2|3')
+(umask 022; must "new install" --public-url 'http://logmon.ci.local:8080/?a=1&b=2|3'
+ says "new install" "Docker 내부 대역: 172.18.0.0/16 172.19.0.0/16 — ")
 out=$(full --public-url http://x 2>&1) && fail "a second new install must stop"
 says "second install" "이미 설치되어 있습니다"
 in_order "new install" "$STOP" "$UP_DB" "$HARDEN" "$UP_ALL" "$HEALTH"
 cmp -s "$ST/harden" "$REPO/deploy/db/harden.sh" 2>/dev/null || [ "$(sha256sum < "$ST/harden")" = "$(sha256sum < "$REPO/deploy/db/harden.sh")" ] || fail "harden.sh must reach the db container unchanged"
 not_called "new install without --syslog" "up -d --no-build --pull never --no-deps collector"
 [ "$(stat -c %a "$FT/.env")" = 600 ] || fail ".env must be 600"
+grep -qx 'WLM_API_IMAGE=log-monitor-api:ci' "$FT/.env" || fail "the image must be written to .env: $(grep '^WLM_API_IMAGE' "$FT/.env")"
 { [ -s "$ST/env-modes" ] && ! grep -vqx '[67]00' "$ST/env-modes"; } || fail ".env was open to others while secrets were written: $(sort -u "$ST/env-modes" | tr '\n' ' ')"
 for d in archive backups replica; do [ "$(stat -c %a "$FT/$d")" = 700 ] || fail "$d/ must be 700"; done
 grep -qxF 'WLM_PUBLIC_URL=http://logmon.ci.local:8080/?a=1&b=2|3' "$FT/.env" || fail "WLM_PUBLIC_URL: $(grep '^WLM_PUBLIC_URL' "$FT/.env")"
@@ -384,6 +395,8 @@ fresh_state; if out=$(full --tls-name logmon.ci.local); then fail "TLS options w
 says "TLS without https" "https://… 로 주세요"; [ ! -e "$FT/.env" ] || fail "TLS without https: .env written"
 out=$(FAKE_ST="$ST" PATH="$F:$WORK/bin:$PATH" bash "$FB/deploy/airgap/preflight.sh" --target "$FT" --tls-name logmon.ci.local 2>&1 || true)
 says "preflight, TLS without https" "[실패] TLS 로 설치하려면"
+out=$(FAKE_ST="$ST" PATH="$F:$WORK/bin:$PATH" bash "$FB/deploy/airgap/preflight.sh" --target "$FT" --pgdata "$WORK/pf-new" 2>&1 || true)
+says "preflight --pgdata" "[통과] --pgdata: create"; [ ! -e "$ST/no-image" ] || { cat "$ST/no-image" >&2; fail "preflight: compose without WLM_API_IMAGE"; }
 rm -f "$F/ip"
 
 echo "  예시 비밀값: 이름만 알리고 바꾸지 않는다"
@@ -425,15 +438,15 @@ for sig in HUP TERM INT; do
   # 0 = 설치 스크립트의 프로세스 그룹 전체 (단말이 닫힐 때처럼). 진짜 docker 는 Ctrl+C 를 받으면 신호로 죽지 않고 '실패'로 끝난다
   installed; if [ $sig = INT ]; then echo "trap '' INT; kill -INT 0; exit 1"; else echo "kill -$sig 0"; fi > "$ST/on-up-db"
   if out=$(FAKE_ST="$ST" PATH="$F:$PATH" setsid -w bash "$FB/deploy/airgap/install.sh" --target "$FT" --upgrade 2>&1); then fail "$sig must stop install.sh"; fi
-  in_order "$sig" "$STOP" "$UP_DB" "start api backup"
+  in_order "$sig" "$STOP" "$UP_DB" "$UP_AGAIN"
   [ "$(tail -n 2 "$ST/calls" | head -n 1)" = "compose -f docker-compose.yml $STOP" ] || fail "$sig: the stop must be finished before the start"
   not_called "$sig" "$UP_ALL"
   says "$sig" "api·backup 을 다시 띄웠습니다"
 done
-installed; export FAKE_UP_RC=1                             # 포트가 겹치는 등 — 이유를 알리고, 고장 난 것을 start 로 띄우지 않는다
+installed; export FAKE_UP_RC=1                             # 포트가 겹치는 등 — 이유를 알리고, 고장 난 것을 다시 띄우지 않는다
 if out=$(full --upgrade); then fail "must stop when api cannot start"; fi
 unset FAKE_UP_RC
-says "api cannot start" "api·backup 을 띄우지 못했습니다"; not_called "api cannot start" "start api backup"
+says "api cannot start" "api·backup 을 띄우지 못했습니다"; not_called "api cannot start" "$UP_AGAIN"
 installed; export FAKE_DUMP_RC=1                           # 디스크가 찼다 — 쓰다 만 덤프를 남기지 않고, 아무것도 멈추기 전에 끝난다
 if out=$(full --upgrade); then fail "must stop when the dump fails"; fi
 unset FAKE_DUMP_RC
@@ -448,7 +461,7 @@ echo "  DB 가 뜨지 않으면 오래 기다리지 않고 멈춘다"
 installed; echo starting > "$ST/health"; printf '0\n1\n2\n5\n' > "$ST/restarts"
 if out=$(full --upgrade); then fail "must stop when the db keeps restarting"; fi
 says "db down" "DB 가 준비되지 않았습니다"
-not_called "db down" "$UP_ALL"; not_called "db down" "sh -s"; not_called "db down" "start api backup"
+not_called "db down" "$UP_ALL"; not_called "db down" "sh -s"; not_called "db down" "$UP_AGAIN"
 [ "$(grep -c 'Health' "$ST/calls")" -lt 10 ] || fail "a restarting db must not be waited for 10 minutes"
 
 echo "  syslog 수신기"
@@ -544,6 +557,30 @@ for f in deploy/db/harden.sh deploy/backup/backup.sh deploy/airgap/files.sh depl
   [ -s "$WORK/ub/$f" ] || fail "bundle: $f is missing"
 done
 [ ! -e "$WORK/ub/.env" ] || fail "bundle must not contain .env"
+grep -qx 'WLM_API_IMAGE=' <(sed 's/\r$//' "$WORK/ub/.env.example") || fail "bundle: WLM_API_IMAGE in .env.example must be empty (install.sh fills it)"
+[ "$(diff <(sed 's/\r$//' "$REPO/.env.example") <(sed 's/\r$//' "$WORK/ub/.env.example") | grep -c '^[<>]')" = 2 ] || fail "bundle: only WLM_API_IMAGE of .env.example may differ"
+# 묶음의 compose 파일은 이미지 이름이 없으면 멈춘다 — 그 줄 말고는 저장소의 파일과 같다
+diff <(sed 's/\r$//' "$REPO/docker-compose.yml") <(sed 's/\r$//' "$WORK/ub/docker-compose.yml") > "$WORK/compose.diff" && fail "bundle: docker-compose.yml has no guard"
+[ "$(grep -c '^[<>]' "$WORK/compose.diff")" = 2 ] && grep -q '^> *image: ${WLM_API_IMAGE:?' "$WORK/compose.diff" || { cat "$WORK/compose.diff" >&2; fail "bundle: only the image line of docker-compose.yml may differ"; }
+# 진짜 compose 로: 데몬이 없어도 되는 명령만. 묶음 폴더에서는 up 이 데몬에 닿기 전에 멈추고, .env 가 있는 폴더에서는 그대로 읽힌다
+if docker compose version >/dev/null 2>&1; then
+  real() { (cd "$WORK/ub" && env -u WLM_API_IMAGE DOCKER_HOST=tcp://127.0.0.1:9 docker compose -f docker-compose.yml "$@" 2>&1); }
+  for e in "without .env" "with .env copied from .env.example"; do
+    for c in "up -d --no-build --pull never" "down" "config --images"; do
+      # shellcheck disable=SC2086
+      if out=$(real $c); then fail "bundle folder $e: 'docker compose $c' must stop"; fi
+      grep -q "설치 폴더(install.sh 의 --target" <<<"$out" || { echo "$out" >&2; fail "bundle folder $e: 'docker compose $c' must say where to run it"; }
+    done
+    cp "$WORK/ub/.env.example" "$WORK/ub/.env"
+  done
+  printf 'WLM_API_IMAGE=log-monitor-api:9.9.9\n' > "$WORK/ub/.env"
+  out=$(real --profile syslog config --images) || { echo "$out" >&2; fail "installed folder: compose must read the file"; }
+  grep -qx 'log-monitor-api:9.9.9' <<<"$out" || { echo "$out" >&2; fail "installed folder: wrong image"; }
+  rm "$WORK/ub/.env"
+  # install.sh·preflight.sh 가 묶음 폴더에서 볼륨 이름을 읽는 길
+  [ "$( (cd "$WORK/ub" && WLM_API_IMAGE=x docker compose -f docker-compose.yml config) | (. "$REPO/deploy/airgap/pgdata.sh"; pgdata_name_from_config))" = log-monitor_pgdata ] || fail "volume name from the bundle's compose file"
+elif [ -n "${CI:-}" ]; then fail "docker compose is needed on CI"
+else echo "  (docker compose 가 없어 묶음 폴더에서 멈추는지는 건너뜀)"; fi
 I="$WORK/ub/images/IMAGES.txt"
 for l in "postgres:17-alpine sha256:id" "PG_VERSION=17.12" "FLUENT_BIT_VERSION=5.2.2" "PYTHON_VERSION=3.13.9" "digest postgres:17-alpine postgres@sha256:0123"; do
   grep -qxF -- "$l" "$I" || { cat "$I" >&2; fail "IMAGES.txt: no line '$l'"; }

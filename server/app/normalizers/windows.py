@@ -16,10 +16,9 @@ Message, StringInserts(배열), EventData(이름 있는 맵 — Fluent Bit 5.1+ 
 
 from __future__ import annotations
 
-import re
 from datetime import datetime
 
-from . import win_templates
+from . import mssql, win_templates
 from .base import (
     CRITICAL,
     INFO,
@@ -61,8 +60,7 @@ STRING_INSERT_POSITIONS: dict[int, tuple[int | None, int | None]] = {
     4720: (0, None),  # 계정 생성 (새 계정)
 }
 
-# MSSQL: "Login failed for user 'sa'. Reason: ... [CLIENT: 10.0.0.5]"
-_MSSQL_LOGIN = re.compile(r"Login (?:failed|succeeded) for user '([^']*)'.*?\[CLIENT: ([^\]]+)\]", re.DOTALL)
+_MSSQL_LOGIN_IDS = mssql.FAILED_NUMBERS | mssql.SUCCEEDED_NUMBERS
 
 
 def derived_event_data(record: dict, event_id: int | None) -> dict | None:
@@ -70,6 +68,23 @@ def derived_event_data(record: dict, event_id: int | None) -> dict | None:
     if isinstance(record.get("EventData"), dict):
         return None
     return win_templates.named(record.get("ProviderName"), event_id, record.get("StringInserts"), record.get("Version"))
+
+
+def _mssql_login(record: dict, event_id: int | None, message: str) -> tuple[str | None, str | None]:
+    """SQL Server 로그인 실패·성공의 (사용자, 접속 주소) — "Login failed for user 'sa'. Reason: ... [CLIENT: 10.0.0.5]" 과 한국어 문장.
+
+    SQL Server 가 쓴 이벤트면 StringInserts 가 먼저다: 첫 값이 이름, 마지막 값이 ' [CLIENT: 주소]' 그것뿐이라 서버의 언어나
+    이름에 든 따옴표·가짜 주소와 상관없다. 모양이 다르면(값 하나로 온 것 등) 메시지에서 읽는다."""
+    if str(record.get("ProviderName") or "").lower().startswith("mssql"):
+        inserts = record.get("StringInserts")
+        known = event_id in _MSSQL_LOGIN_IDS and isinstance(inserts, list) and inserts
+        if known and (client := mssql.CLIENT.fullmatch(str(inserts[-1]).strip())):
+            named = event_id != mssql.UNTRUSTED_DOMAIN and len(inserts) > 1
+            return clean_user(inserts[0]) if named else None, clean_ip(client.group(1))
+        login = mssql.parse_login(message, event_id)
+    else:
+        login = mssql.find_login(message)
+    return (clean_user(login.user), clean_ip(login.client)) if login else (None, None)
 
 
 def common_fields(record: dict, event_id: int | None, message: str,
@@ -88,10 +103,9 @@ def common_fields(record: dict, event_id: int | None, message: str,
             user = clean_user(inserts[u_pos])
         if ip is None and ip_pos is not None and ip_pos < len(inserts):
             ip = clean_ip(inserts[ip_pos])
-    if user is None and "Login" in message:
-        m = _MSSQL_LOGIN.search(message)
-        if m:
-            user, ip = clean_user(m.group(1)), ip or clean_ip(m.group(2))
+    if user is None:
+        user, address = _mssql_login(record, event_id, message)
+        ip = ip or address
     return user, ip
 
 

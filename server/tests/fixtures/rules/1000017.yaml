@@ -1,12 +1,20 @@
-# 웹 서버 오류 급증 — IIS 접속 로그 중 5xx(수준 2)
+# 웹 서버 오류 급증 — IIS 접속 로그 중 5xx(수준 2)와 HTTP.sys 오류 로그(HTTPERR)의 서버 쪽 오류
 rule: 1000017
 match:
   - why: 서버 오류 응답(500) — IIS 기본 필드 순서(#Fields 줄 없이)
     iis: "2026-11-09 01:02:03 10.0.0.10 POST /emr/api/orders - 443 - 10.20.30.40 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64) https://emr.corp.local/emr/ 500 0 0 1532"
     ref: https://learn.microsoft.com/windows/win32/http/w3c-logging
-  - why: 서비스 사용 불가(503.2 — 동시 요청 한도 초과). 응용 프로그램 풀이 멈춘 503 은 HTTP.sys 의 httperr 로그에만 남아 에이전트가 받지 않는다
+  - why: 서비스 사용 불가(503.2 — 동시 요청 한도 초과). 응용 프로그램 풀이 멈춘 503 은 접속 로그가 아니라 아래 HTTPERR 에만 남는다
     iis: "2026-11-09 01:02:04 10.0.0.10 GET /emr/ - 443 - 10.20.30.41 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64) - 503 2 0 3"
     ref: https://learn.microsoft.com/troubleshoot/developer/webapps/iis/health-diagnostic-performance/http-status-code
+  - why: 응용 프로그램 풀이 멈춘 503(AppOffline) — HTTP.sys 가 직접 돌려주어 접속 로그에는 없다 (Windows 11/2025 의 열 순서)
+    iis: "2026-11-09 01:02:07 10.20.30.42 58233 10.0.0.10 443 HTTP/1.1 GET /emr/login - - 503 1 AppOffline EMRPool TCP - -"
+    file: 'C:\Windows\System32\LogFiles\HTTPERR\httperr1.log'
+    ref: https://learn.microsoft.com/windows/win32/http/types-of-errors-logged-by-the-http-server-api
+  - why: 응용 프로그램 풀의 대기열에서 시간이 지나 응답을 보내지 못한 요청 — 상태 코드가 없다 (이전 Windows 의 열 순서)
+    iis: "2026-11-09 01:02:08 10.20.30.42 58234 10.0.0.10 443 HTTP/1.1 POST /emr/api/orders - 1 Timer_AppPool EMRPool"
+    file: 'C:\Windows\System32\LogFiles\HTTPERR\httperr1.log'
+    ref: https://learn.microsoft.com/windows/win32/http/types-of-errors-logged-by-the-http-server-api
 no_match:
   - why: 없는 파일(404)은 서버 오류가 아니다
     fails_on: [level]
@@ -16,6 +24,26 @@ no_match:
     fails_on: [level]
     iis: "2026-11-09 01:02:06 10.0.0.10 GET /emr/ - 443 - 10.20.30.40 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64) - 401 2 5 3"
     ref: https://learn.microsoft.com/windows/win32/http/w3c-logging
+  - why: 잘못된 Host 로 온 요청(HTTPERR 400) — 보낸 쪽의 문제라 경고(수준 3)
+    fails_on: [level]
+    iis: "2026-11-09 01:02:09 10.20.30.43 58235 10.0.0.10 80 HTTP/1.1 GET / - - 400 - Hostname - TCP - -"
+    file: 'C:\Windows\System32\LogFiles\HTTPERR\httperr1.log'
+    ref: https://learn.microsoft.com/windows/win32/http/format-of-the-http-server-api-error-logs
+  - why: 모르는 HTTP 버전의 요청(HTTPERR 505) — 5xx 지만 보낸 쪽의 문제라 경고(수준 3)
+    fails_on: [level]
+    iis: "2026-11-09 01:02:11 10.20.30.43 58237 10.0.0.10 80 HTTP/9.9 GET / - - 505 - Version_N/S - TCP - -"
+    file: 'C:\Windows\System32\LogFiles\HTTPERR\httperr1.log'
+    ref: https://learn.microsoft.com/windows/win32/http/types-of-errors-logged-by-the-http-server-api
+  - why: 처리 중에 작업자 프로세스가 끝난 요청(HTTPERR) — 정상 재활용·중지에도 남아 경고(수준 3)
+    fails_on: [level]
+    iis: "2026-11-09 01:02:12 10.20.30.42 58238 10.0.0.10 443 HTTP/1.1 POST /emr/api/orders - 1 Connection_Abandoned_By_ReqQueue EMRPool"
+    file: 'C:\Windows\System32\LogFiles\HTTPERR\httperr1.log'
+    ref: https://learn.microsoft.com/windows/win32/http/types-of-errors-logged-by-the-http-server-api
+  - why: 유휴 연결이 끝난 줄(HTTPERR) — 바쁜 서버는 늘 많이 쓴다. 상세(수준 5)
+    fails_on: [level]
+    iis: "2026-11-09 01:02:10 10.20.30.43 58236 10.0.0.10 443 - - - - - - - Timer_ConnectionIdle - TCP - -"
+    file: 'C:\Windows\System32\LogFiles\HTTPERR\httperr1.log'
+    ref: https://learn.microsoft.com/windows/win32/http/types-of-errors-logged-by-the-http-server-api
   - why: 웹 서버가 아닌 소스의 오류(수준 2) — 응용 프로그램 충돌은 1000003 이 센다
     fails_on: [source]
     windows: {event: 1000}

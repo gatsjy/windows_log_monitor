@@ -893,6 +893,11 @@ export function dropKey(text, key) {
   return pieces(text).filter((p) => p.term.key !== key).map((p) => p.text).join(' ');
 }
 
+/** 원본 필드 조건(f.<첫 이름>.…)을 제외까지 모두 지운다 — 그 로그에만 있는 값의 조건을 다른 로그로 가져가지 않게 */
+export function dropFields(text, root) {
+  return pieces(text).filter((p) => p.term.path[0] !== root).map((p) => p.text).join(' ');
+}
+
 /** 이벤트 ID 칩: 포함 조건 하나(event_id:A,B) 안에서 값을 넣고 뺀다. 조건이 여럿이면(서로 겹치는 뜻) 누른 값 하나로 */
 export function toggleId(text, id) {
   const inc = parseTerms(text).filter((t) => t.key === 'event_id' && !t.neg);

@@ -23,6 +23,7 @@ from . import db, partitions
 from .config import settings
 from .filters import EventFilter
 from .normalizers import Event, Heartbeat, IisContext
+from .normalizers.iis import HTTPERR_CHANNEL
 from .querylang import RAW_ALIAS, account_key
 
 log = logging.getLogger(__name__)
@@ -577,7 +578,8 @@ STREAM_KEEP_DAYS = 35
 
 async def silent_streams(now: datetime, hosts: list[str] | None = None) -> list[dict[str, Any]]:
     """PC 는 다른 로그·하트비트를 보내는데, 지난 7일 중 5일 이상 오던 (소스, 채널)이 평소보다 훨씬 오래 조용한 것.
-    PC 자체가 끊긴 것은 '연락 끊김'이 따로 알린다(여기서는 빼서 같은 일을 두 번 말하지 않는다)."""
+    PC 자체가 끊긴 것은 '연락 끊김'이 따로 알린다(여기서는 빼서 같은 일을 두 번 말하지 않는다).
+    HTTPERR 는 보지 않는다 — 거절된 요청과 시간 초과만 남는 로그라 조용한 것이 정상이다."""
     today = now.date()
     since = today - timedelta(days=STREAM_LOOKBACK_DAYS)
     rows = await db.fetch_all(
@@ -585,6 +587,7 @@ async def silent_streams(now: datetime, hosts: list[str] | None = None) -> list[
         "   count(DISTINCT day) FILTER (WHERE day < %(today)s) AS days,"
         "   COALESCE(sum(n) FILTER (WHERE day < %(today)s), 0) AS n7, max(last_at) AS last_at"
         "   FROM agent_streams WHERE day >= %(since)s AND (%(hosts)s::text[] IS NULL OR host = ANY(%(hosts)s))"
+        "   AND channel <> %(httperr)s"
         "   GROUP BY host, source, channel),"
         " q AS (SELECT s.*, a.last_seen, a.up_since, GREATEST(%(qmin)s::interval, LEAST(%(qmax)s::interval,"
         "   (s.days * interval '1 day') / GREATEST(s.n7, 1) * %(factor)s)) AS quiet_limit"
@@ -594,7 +597,7 @@ async def silent_streams(now: datetime, hosts: list[str] | None = None) -> list[
         # 월요일 아침에 '끊김'으로 알리던 것(검토에서 재현). up_since 가 비면(올리기 전부터 있던 PC) 마지막 수신만
         " WHERE last_seen >= %(now)s - %(alive)s::interval AND GREATEST(last_at, up_since) < %(now)s - quiet_limit"
         " ORDER BY last_at, host, source, channel",
-        {"today": today, "since": since, "hosts": hosts, "qmin": STREAM_QUIET_MIN, "qmax": STREAM_QUIET_MAX,
+        {"today": today, "since": since, "hosts": hosts, "httperr": HTTPERR_CHANNEL, "qmin": STREAM_QUIET_MIN, "qmax": STREAM_QUIET_MAX,
          "factor": STREAM_GAP_FACTOR, "min_days": STREAM_MIN_DAYS, "now": now,
          "alive": timedelta(seconds=settings.heartbeat_stale_sec)})
     return rows
@@ -611,6 +614,15 @@ async def alive_hosts(since: datetime) -> set[str]:
 async def stream_presence(since_day: Any) -> list[dict[str, Any]]:
     """since_day 뒤로 받은 (PC, 소스, 채널) — 규칙별 데이터 유무(alerts/coverage.py)."""
     return await db.fetch_all("SELECT DISTINCT host, source, channel FROM agent_streams WHERE day >= %s", (since_day,))
+
+
+async def log_source_last(hosts: list[str], sources: Sequence[str], since_day: Any) -> list[dict[str, Any]]:
+    """이 PC 들이 그 소스를 마지막으로 보낸 때 (PC, 소스)별 한 줄 — 수집 PC 화면의 IIS·SQL Server 로그 상태(app/logsources.py).
+    HTTPERR 는 뺀다: 위치가 정해져 있어 접속 로그를 못 찾은 PC 도 보낸다. 세면 '위치를 못 찾음'이 '수신 중'으로 가려진다."""
+    return await db.fetch_all(
+        "SELECT host, source, max(last_at) AS last_at FROM agent_streams"
+        " WHERE host = ANY(%s::text[]) AND source = ANY(%s::text[]) AND day >= %s AND channel <> %s GROUP BY host, source",
+        (hosts, list(sources), since_day, HTTPERR_CHANNEL))
 
 
 async def event_presence(since: datetime, event_ids: list[int]) -> list[dict[str, Any]]:

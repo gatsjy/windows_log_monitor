@@ -127,6 +127,7 @@ def test_delayed_events_are_marked(client):
     [alert_id] = [a for a in _evaluate(client)]
     message = AlertMessage.from_dict(_payload(client, alert_id)["payload"])
     assert message.delayed_line().startswith("지연 수신된 로그 포함: 발생 시각")
+    assert "새로 설치했거나" in message.delayed_line()   # 첫 설치는 ERRORLOG 를 처음부터 읽는다 (ADR-084)
     assert "지연 수신된 로그 포함" in message.text() and "지연 수신된 로그 포함" in message.html()
     on_time = AlertMessage.from_dict({**message.to_dict(), "first_event_at": message.fired_at.isoformat()})
     assert on_time.delayed_line() == ""

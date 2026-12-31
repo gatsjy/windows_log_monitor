@@ -1,200 +1,262 @@
 <p align="center">
-  <img src="docs/images/logo.svg" width="72" alt="Log Monitor">
+  <img src="docs/images/logo.svg" width="64" height="64" alt="">
 </p>
 
 <h1 align="center">Log Monitor</h1>
 
 <p align="center">
-  Windows 서버·PC 의 로그를 수집·검색하고 알림을 보내는 <b>오픈소스 로그 모니터링 시스템</b><br>
-  Docker 로 실행하며 폐쇄망에도 설치할 수 있습니다.
+  Windows 서버와 PC, IIS, SQL Server의 로그를 한곳에서 검색하고 알림을 받는 오픈소스입니다.<br>
+  인터넷이 없는 사내망에도 설치할 수 있습니다.
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/version-0.9.4-2a78d6" alt="version 0.9.4">
-  <img src="https://img.shields.io/badge/PostgreSQL-17-336791" alt="PostgreSQL 17">
-  <img src="https://img.shields.io/badge/Fluent%20Bit-4.0-49bda5" alt="Fluent Bit 4.0">
-  <img src="https://img.shields.io/badge/UI-no%20build-lightgrey" alt="no build UI">
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9.5-5e6ad2" alt="버전 0.9.5"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5e6ad2" alt="MIT 라이선스"></a>
+  <img src="https://img.shields.io/badge/PostgreSQL-17-4f6d9e" alt="PostgreSQL 17">
+  <img src="https://img.shields.io/badge/Fluent%20Bit-4.0-4f6d9e" alt="Fluent Bit 4.0">
 </p>
 
-![이벤트 검색 화면: PC·채널 선택, 로그 목록, 상세](docs/images/events.jpg)
+<p align="center">
+  <a href="#빠른-시작">빠른 시작</a> ·
+  <a href="#서버-설치">서버 설치</a> ·
+  <a href="#에이전트-설치">에이전트 설치</a> ·
+  <a href="#문서">문서</a> ·
+  <a href="CHANGELOG.md">변경 내역</a>
+</p>
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/events-dark.webp">
+  <img src="docs/images/events-light.webp" width="100%" alt="이벤트 검색 화면. 왼쪽은 메뉴, 가운데는 로그 목록과 시간대별 오류 막대, 오른쪽은 고른 로그의 상세">
+</picture></p>
+
+<p align="center"><sub>이벤트 검색 화면입니다. 이 문서의 PC 이름, 계정, IP는 모두 예시입니다.</sub></p>
+
+## 수집하는 로그
+
+| 대상 | 로그 | 방법 |
+|---|---|---|
+| Windows | 보안, 시스템, 응용 프로그램, PowerShell, Defender, 원격 데스크톱 (Sysmon 등은 채널 추가) | 에이전트 |
+| IIS | 접속 로그, 오류 로그(HTTPERR) | 에이전트 |
+| SQL Server | ERRORLOG (한국어·영어) | 에이전트 |
+| Linux | journald, 텍스트 파일 | 에이전트 또는 rsyslog |
+| 네트워크&nbsp;장비 | syslog | syslog 수신기 |
+
+에이전트는 [Fluent Bit](https://fluentbit.io)입니다. 서버와 연결이 끊기면 로그를 디스크에 모아 두었다가 다시 보냅니다. 서버는 받은 원본을 그대로 저장합니다.
 
 ## 주요 기능
 
-- **수집:** Windows 이벤트 로그(보안·시스템·응용·PowerShell·Defender·원격 데스크톱·Sysmon), IIS 접속 로그, SQL Server ERRORLOG, Linux journald, syslog(네트워크 장비), 텍스트 파일
-  - 에이전트는 [Fluent Bit](https://fluentbit.io) 입니다. 서버에 연결할 수 없으면 디스크에 저장했다가 다시 전송합니다.
-- **분류·공통 필드:** 13개 분류(보안, 웹 서버, DB 등)와 공통 필드(사용자·접속 IP)로 정리합니다. 한 IP 의 접속 기록을 Windows·IIS·SQL Server·SSH 로그에서 함께 검색할 수 있습니다.
-- **대시보드:** 전체 현황, 오류 모니터링, 보안 감사, 웹 서버, DB, 서버 상세를 기본 제공하며 새 로그를 실시간으로 반영합니다. 구성은 JSON 파일이고 화면에서 편집합니다.
-- **검색:** 검색 문장으로 PC·분류·수준·이벤트 ID·사용자·IP·원본 필드·메시지를 검색합니다. 앞에 `-` 를 붙이면 제외합니다.
-  - 예: `event_id:4625 -user:svc_backup level:오류,심각 "잘못된 암호"`, 원본 필드는 `f.EventData.LogonType:10`
-  - 여러 PC 를 탭으로 선택해 함께 조회하고, 시간대별 오류·경고 막대를 누르면 해당 시간대만 표시합니다.
-  - 결과를 목록·통계·로그온 세션으로 보고, 상세에서 앞뒤 로그와 원본 JSON·XML 을 확인합니다. 자주 쓰는 검색은 저장하고 공유할 수 있습니다.
-  - 원본 JSON 을 그대로 보존합니다. 결과는 CSV·JSON 으로 내보내며 사유를 기록합니다.
-- **알림:** 기본 규칙 26개. MITRE ATT&CK·ISMS 항목 태그가 붙어 있습니다.
-  - 탐지 대상: 무차별 대입(출발지 IP 별), RDP 공격, 계정 잠금, 관리자 그룹 추가, 감사 로그 삭제, 의심 PowerShell, 악성 코드 탐지, IIS 5xx, SQL Server 로그인 실패·심각 오류, 서버 응답 없음, 늘 오던 로그 끊김 등
-  - 처음 보는 출발지의 원격 데스크톱 접속과, 한 PC·계정·IP 에서 여러 공격 단계가 이어지는 흐름도 찾습니다. 이 두 규칙은 처음에 기록만 하고 보내지 않는 관찰 모드입니다.
-  - 메일·웹훅(Slack·Teams·두레이·잔디 형식)·사내 Oracle DB 로 전송합니다. 수신자·그룹·받을 최소 수준은 화면에서 관리합니다.
-  - 같은 규칙의 알림은 묶어서 보냅니다. 확인하지 않은 알림을 다른 담당자에게 다시 보내도록 설정할 수 있습니다.
-- **알림 규칙 관리 (Snort 방식):** 규칙 묶음·SID·켜기/끄기로 관리합니다. 저장 전에 최근 24시간 기준 예상 알림 횟수를 확인할 수 있습니다.
-  - 로그 하나로 규칙을 시험해 조건별 일치 여부를 봅니다. 정상 작업은 사유와 만료일을 정해 예외로 둡니다.
-- **알림 조사:** 알림 상세에서 같은 PC·계정·IP 가 걸린 앞뒤 1시간의 알림을 함께 봅니다. 주요 규칙 7개에는 조사 순서(확인할 질문과 검색 결과)가 있습니다.
-- **알림 처리 기록과 무음:** 처리 상태(처리 안 됨 → 확인 → 해결)와 수정할 수 없는 처리 기록(누가·언제·조치 내용)을 남기고 CSV 로 내보냅니다(ISMS 2.11.5). 무음 기간에는 전송만 건너뜁니다.
-- **사용자 그룹:** 그룹별로 기능 권한과 조회할 수 있는 로그 범위(분류·PC)를 지정합니다. 권한은 서버에서 적용됩니다.
-- **정기 점검 보고서:** 로그·보안 이벤트·알림 처리·수집 PC·보관·백업 상태를 매일·매주 메일·메신저로 보냅니다. 담당자의 점검 확인은 수정할 수 없게 기록합니다(ISMS 2.9.5).
-- **DB 백업:** 매일 백업하고, 매주 임시 DB 에 복원해 확인합니다. 결과는 화면과 감사로그에 남습니다(ISMS 2.9.3). NAS 등 다른 저장소에 한 벌 더 복제할 수 있습니다.
-- **보안·감사 (ISMS-P 대비):** 개인 계정·역할(관리자/조회자), 2단계 인증(관리자는 기본 필수), 비밀번호 정책·잠금·세션 만료, 비밀값 암호화 저장
-  - 감사 로그는 수정·삭제를 막고, 해시 체인으로 위·변조를 매일 검증합니다.
-  - 계정 권한 검토와 접속기록 점검을 결재 단계까지 기록하고, ISMS 항목별 증적을 zip 으로 내려받습니다.
-  - 운영 준비도 화면에서 설치 후 남은 조치를 한 번에 확인합니다.
-- **로그 로테이션:** DB(90일) → 압축 보관 파일(SHA-256 무결성) → 365일 후 삭제. 보관 파일은 복원할 수 있고, 로그 종류별로 보관 기간을 다르게 정할 수 있습니다.
-- **폐쇄망 배포:** 인터넷 PC 에서 반입 묶음을 만들고 서버에서 스크립트로 사전 점검·설치·업그레이드합니다. Docker 가 없는 서버에도 설치할 수 있습니다.
-  - 에이전트는 서버 화면에서 받은 설치 묶음(zip)의 `install.cmd` 를 두 번 눌러 설치합니다. 인터넷이 필요 없습니다.
-- **포트 분리:** 에이전트는 수집 전용 포트 **6976**(TLS 는 6977), 화면은 8080 을 사용합니다. 방화벽 정책을 따로 적용할 수 있습니다.
-- **전송 구간 암호화:** api 가 직접 TLS(1.2+)를 처리합니다. 에이전트는 서버 인증서를 CA·이름으로 확인합니다. PC 별 전송 방식(TLS·평문)은 수집 PC 화면에 표시됩니다.
-- **구성:** 컨테이너 3개(PostgreSQL, API, DB 백업)와 선택 1개(syslog 수신기). 구성요소는 모두 오픈소스이며 UI 는 빌드 도구 없는 순수 JS 입니다.
+### 검색
 
-## 화면
+여러 PC의 로그를 한 목록에서 봅니다. PC, 분류, 수준, 이벤트 ID, 사용자, IP, 메시지로 찾고, 앞에 `-`를 붙이면 제외합니다.
 
-| 보안 감사 대시보드 | 실시간 로그 |
+```
+event_id:4625 -user:svc_backup level:오류,심각 "잘못된 암호"
+```
+
+IP 하나로 검색하면 Windows 로그온, IIS 요청, SQL Server 로그인, SSH 접속이 한 목록에 나옵니다. 결과는 통계와 로그온 세션으로도 볼 수 있고, CSV나 JSON으로 내보냅니다.
+
+### IIS와 SQL Server
+
+왼쪽 메뉴에서 IIS나 SQL Server를 누르면 그 로그만 열립니다. 서버 오류, 인증·차단, 로그인 실패, 백업 실패는 단추로 고릅니다.
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/iis-dark.webp">
+  <img src="docs/images/iis-light.webp" width="100%" alt="IIS 서버 오류 목록. 접속 IP, 처리 시간, 상태 코드가 열로 보임">
+</picture></p>
+
+로그를 열면 상태 코드와 오류 번호의 뜻, 요청이 막힌 사유, 응용 프로그램 풀이 먼저 나옵니다.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/iis-detail-dark.webp">
+    <img src="docs/images/iis-detail-light.webp" width="49%" alt="IIS 로그 상세. HTTP 503, 사유는 응용 프로그램 풀이 중지됨, 풀 이름은 ERPPool">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/mssql-detail-dark.webp">
+    <img src="docs/images/mssql-detail-light.webp" width="49%" alt="SQL Server 로그 상세. 오류 번호 18456 로그인 실패, 심각도 14, 사용자와 접속 IP">
+  </picture>
+</p>
+
+### 알림
+
+기본 규칙 26개가 무차별 대입, 계정 잠금, 관리자 그룹 추가, 감사 로그 삭제, 악성 코드 탐지, 웹 서버 오류 급증, SQL Server 로그인 실패, 서버 응답 없음 등을 찾습니다. 메일, 웹훅(Slack, Teams, 두레이, 잔디), 사내 Oracle DB로 보냅니다.
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/alert-dark.webp">
+  <img src="docs/images/alert-light.webp" width="700" alt="알림 상세. 처리 단계, 관련 PC·계정·IP, 근거 로그, 관련 알림">
+</picture></p>
+
+알림을 열면 근거가 된 로그와, 같은 PC·계정·IP에서 난 다른 알림을 함께 봅니다. 누가 언제 확인하고 어떻게 해결했는지는 고칠 수 없는 기록으로 남습니다.
+
+### 탐지 규칙
+
+화면에서 조건을 고르면 규칙 문장과 우리말 요약이 나옵니다. 최근 24시간 로그로 알림이 몇 번 울릴지도 미리 계산합니다. 모든 규칙에 ISMS-P 항목이, 공격을 찾는 규칙에는 MITRE ATT&CK 기법도 붙어 있습니다.
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/rule-dark.webp">
+  <img src="docs/images/rule-light.webp" width="100%" alt="규칙 편집 화면. 규칙 문장, 우리말 요약, 최근 24시간 예상 알림 8회">
+</picture></p>
+
+### 대시보드
+
+전체 현황, 오류, 보안, IIS, SQL Server, 서버별 대시보드가 들어 있습니다. 새 로그가 실시간으로 반영되고, 숫자나 막대를 누르면 그 로그로 이동합니다. 배치와 위젯은 화면에서 바꿉니다.
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp">
+  <img src="docs/images/overview-light.webp" width="100%" alt="전체 현황 대시보드. 온라인 PC, 전체 이벤트, 오류, 경고 수와 시간대별 막대, PC별 현황">
+</picture></p>
+
+### 수집 상태
+
+로그가 끊긴 PC와 IIS·SQL Server 로그 위치를 못 찾은 PC를 표시하고 할 일을 알려 줍니다. 수집해야 할 시스템 목록을 등록하면 로그를 보내지 않는 시스템도 찾습니다.
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/log-sources-dark.webp">
+  <img src="docs/images/log-sources-light.webp" width="100%" alt="PC마다 IIS·SQL Server 로그의 수신 상태와 조치 방법">
+</picture></p>
+
+### 점검과 심사
+
+ISMS-P 항목마다 탐지 규칙과 처리 현황을 보고, 심사 증적을 zip으로 받습니다.
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compliance-dark.webp">
+  <img src="docs/images/compliance-light.webp" width="100%" alt="심사 대응 화면. ISMS-P 항목별 탐지 규칙, 알림 수, 해결 수">
+</picture></p>
+
+| 기능 | 내용 |
 |---|---|
-| ![보안 감사](docs/images/dashboard-security.jpg) | ![실시간 로그](docs/images/live.jpg) |
-| **전체 현황 대시보드** | **오류 모니터링 대시보드** |
-| ![전체 현황 대시보드](docs/images/dashboard-overview.jpg) | ![오류 모니터링 대시보드](docs/images/dashboard-errors.jpg) |
-| **알림 규칙 관리 (Snort 방식)** | **알림 상세 (처리·관련 알림)** |
-| ![알림 규칙 관리](docs/images/alert-rules.jpg) | ![알림 상세](docs/images/alert-detail.jpg) |
+| 점검 보고서 | 매일·매주 만들어 메일이나 메신저로 보내고, 담당자의 확인을 기록합니다. |
+| 감사 로그 | 수정과 삭제를 막고, 바뀐 기록이 없는지 매일 검증합니다. |
+| 계정과 권한 | 개인 계정, 2단계 인증, 비밀번호 정책, 그룹별 권한과 조회 범위를 관리합니다. |
+| 보관 | 기본값은 DB 90일, 압축 파일을 더해 1년, 감사 로그 3년입니다. 기간은 바꿀 수 있습니다. |
+| 백업 | 매일 백업하고 매주 복원해 확인합니다. NAS에 한 벌 더 복제할 수 있습니다. |
 
-규칙 편집 패널: 입력한 조건을 Snort 형식의 규칙 문장과 한국어 요약으로 표시하고, 최근 24시간 기준 예상 알림 횟수를 계산합니다.
+## 빠른 시작
 
-![규칙 편집](docs/images/rule-editor.jpg)
-
-## 구성
-
-```
-[Windows PC·서버]  Fluent Bit ─┐  이벤트 로그 + (선택) IIS 접속 로그, SQL Server ERRORLOG
-[Linux 서버]       Fluent Bit ─┼─ :6976·TLS 6977 (수집) ──▶ [api: FastAPI] ─▶ [PostgreSQL 17]
-[네트워크 장비] syslog ─▶ [collector: Fluent Bit] ─┘                │   월별 파티션, 원본 JSONB
-                                           웹 UI · 실시간(SSE) · 알림 엔진 → 메일 / 웹훅 / Oracle
-```
-
-## 빠른 시작 (개발·체험)
-
-필요한 것: Docker Desktop(또는 Docker Engine + Compose), Python 3(시뮬레이터용).
+Docker와 Python 3가 필요합니다. 예시 로그를 보내 모든 화면을 바로 써 볼 수 있습니다.
 
 ```bash
 git clone https://github.com/gatsjy/windows_log_monitor.git
 cd windows_log_monitor
-docker compose up -d --build      # db + api + backup + 개발용 메일함 (코드 수정 시 자동 반영)
-python3 tools/simulate.py         # 시험용 PC·웹 서버·DB 서버 로그 전송 (과거 24시간 + 실시간)
+docker compose up -d --build                   # 서버 시작
+python3 tools/simulate.py                      # 예시 로그 보내기 (Windows에서는 python)
+docker compose logs api | grep "초기 관리자"    # admin의 임시 비밀번호
 ```
 
-- 브라우저에서 **http://localhost:8080** 을 엽니다. 에이전트와 시뮬레이터는 수집 전용 포트 6976 을 사용합니다.
-- 개발 환경은 `.env` 없이 기본값으로 동작합니다. 운영에서는 반드시 `.env` 를 만듭니다(아래 운영 배포).
-- **첫 로그인:** `admin` 계정의 임시 비밀번호가 서버 로그에 한 번 출력됩니다. 첫 로그인 때 비밀번호를 바꾸고 인증 앱(2단계 인증)을 등록합니다.
-  - 체험할 때만 2단계 인증을 끄려면 `WLM_MFA_REQUIRED=off docker compose up -d` 로 실행합니다.
+1. http://localhost:8080 을 열고 `admin`으로 로그인합니다.
+2. 비밀번호를 바꾸고 인증 앱을 등록합니다. 체험할 때만 인증 앱을 쓰지 않으려면 `WLM_MFA_REQUIRED=off docker compose up -d`로 시작합니다.
+
+비밀번호를 다시 받으려면 `docker compose exec api python -m app.cli reset-password admin`을 실행합니다. 개발 환경의 알림 메일은 밖으로 나가지 않고 http://localhost:8025 에 모입니다.
+
+## 서버 설치
+
+### 인터넷이 없는 서버
+
+인터넷이 되는 PC에서 설치 파일을 만들고, 서버로 옮겨 설치합니다.
 
 ```bash
-docker compose logs api | grep "초기 관리자"
-docker compose exec api python -m app.cli reset-password admin   # 비밀번호를 분실한 경우
+# 인터넷이 되는 PC (Docker 필요)
+./deploy/airgap/make-bundle.sh                 # dist/log-monitor-<버전>-amd64.tar.gz
+
+# 서버
+tar -xzf log-monitor-<버전>-amd64.tar.gz
+cd log-monitor-<버전>-amd64
+sudo ./deploy/airgap/preflight.sh              # 설치 전 점검 (서버를 바꾸지 않음)
+sudo ./deploy/airgap/install.sh                # 끝나면 http://<서버 IP>:8080
 ```
 
-- API 문서: http://localhost:8080/docs (`WLM_API_DOCS` 를 켠 서버만)
-- 개발용 메일함(알림 메일 확인, Mailpit): http://localhost:8025
+| 필요할 때 | `install.sh`에 붙일 옵션 |
+|---|---|
+| 서버에 Docker가 없을 때 | `--install-docker` |
+| DB를 다른 디스크에 둘 때 | `--pgdata /data/pgdata` |
+| 설치 폴더를 바꿀 때 (기본 `/opt/log-monitor`) | `--target /appl/log-monitor` |
+| 네트워크 장비의 syslog를 받을 때 | `--syslog` |
+| 새 버전으로 올릴 때 | `--upgrade` (DB를 먼저 백업하고, 화면에서 바꾼 설정은 그대로 둡니다) |
+
+운영체제별 준비, HTTPS, 되돌리기는 [폐쇄망 배포 가이드](docs/AIRGAP.md)에 있습니다.
+
+### 인터넷이 되는 서버
+
+```bash
+cp .env.example .env
+# .env의 비밀번호와 키를 모두 바꾼 뒤 시작합니다 (값 만들기: openssl rand -hex 32)
+docker compose -f docker-compose.yml up -d --build
+# syslog도 받을 때
+docker compose -f docker-compose.yml --profile syslog up -d --build
+```
+
+메일 서버와 받는 사람은 화면의 **환경설정**에서 정합니다. Oracle에 알림을 쌓으려면 [docs/oracle_alerts.sql](docs/oracle_alerts.sql)로 테이블을 만듭니다.
 
 ## 에이전트 설치
 
-**권장:** 화면 **수집 PC > 에이전트 설치** 에서 설치 묶음을 받습니다. 묶음에 서버 주소·포트·키·Fluent Bit 이 들어 있습니다.
+화면 왼쪽 메뉴 **에이전트 설치**에서 zip을 받습니다. 서버 주소와 수집 키가 들어 있으니 설치한 뒤에는 지웁니다.
 
-| 대상 | 방법 |
+| 대상 | 설치 |
 |---|---|
-| Windows | 압축을 풀고 `install.cmd` 를 두 번 누릅니다. 여러 대는 `install.cmd /quiet` 로 배포합니다. 제거는 **설정 > 앱** ([agent/windows](agent/windows/README.md)) |
-| Linux | 압축을 풀고 `sudo bash ./install-configured.sh` 를 실행합니다. 에이전트 없이 rsyslog 로 전달할 수도 있습니다 ([agent/linux](agent/linux/README.md)) |
-| 네트워크 장비 | syslog 대상을 `서버IP:514` 로 지정 (`--profile syslog` 필요) |
+| Windows | 압축을 풀고 `install.cmd`를 두 번 누릅니다. 여러 대에는 `install.cmd /quiet`로 배포합니다. |
+| IIS, SQL Server | zip을 받을 때 IIS 로그나 SQL Server 로그를 고릅니다. 로그 위치를 비우면 PC에서 찾습니다. |
+| Linux | 압축을 풀고 `sudo bash ./install-configured.sh`를 실행합니다. |
+| 네트워크 장비 | syslog를 `<서버 IP>:514`로 보냅니다. 서버를 `--syslog`로 설치해야 합니다. |
 
-수동 설치는 Fluent Bit 을 먼저 설치한 뒤 `install.ps1` 을 실행합니다(웹 서버는 `-Iis`, DB 서버는 `-MssqlErrorlog`).
+인터넷이 없는 서버로 설치했다면 zip에 Windows용 Fluent Bit이 들어 있어, 인터넷이 없는 PC에도 설치됩니다. zip 없이 설치하는 방법은 [Windows 안내](agent/windows/README.md)와 [Linux 안내](agent/linux/README.md)에 있습니다.
 
-```powershell
-# 수동 설치 (관리자 PowerShell). TLS 서버: 수집 포트 6977, 서버 인증서를 CA·이름으로 확인
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -ServerHost 10.0.0.10 -ApiKey <수집 API 키> -CaFile ca.crt -TlsServerName logmon.corp.local
-# 평문 서버(전환 전): 포트 6976, -CaFile 없이
+## 구조
+
+```mermaid
+flowchart LR
+    win["Windows PC<br/>IIS, SQL Server"] -- "6976" --> api
+    lin["Linux 서버"] -- "6976" --> api
+    net["네트워크 장비"] -- "syslog 514" --> col["syslog 수신기<br/>(선택)"] --> api
+    web["사용자 브라우저"] -- "8080" --> api
+    api["API 서버<br/>수집, 검색, 알림"] --> db[("PostgreSQL 17")]
+    db --> bak["백업"]
+    api --> out["메일, 웹훅<br/>Oracle"]
 ```
 
-## 운영 배포
+- 수집 포트와 화면 포트가 나뉘어 있어 방화벽 정책을 따로 정할 수 있습니다. TLS를 켜면 수집은 6977을 씁니다.
+- 화면은 빌드 도구와 외부 라이브러리가 없는 JavaScript입니다. 글꼴과 아이콘도 서버가 직접 제공합니다.
+
+## 개발
 
 ```bash
-cp .env.example .env    # 비밀번호·수집 API 키·WLM_SECRET_KEY 를 반드시 변경 (openssl rand -hex 32)
-docker compose -f docker-compose.yml up -d --build                     # 개발용 override 제외
-docker compose -f docker-compose.yml --profile syslog up -d --build    # syslog 수신기 포함
+docker compose exec api python -m pytest                   # 서버 시험
+docker compose exec api ruff check --no-cache app tests    # 린트
+node --test 'server/tests/js/*.test.mjs'                   # 화면 시험
+docker compose logs -f api                                 # 서버 로그
+docker compose down                                        # 중지 (데이터는 남습니다)
 ```
 
-- `WLM_PUBLIC_URL`(알림 메일 링크 주소)을 사용자가 접속하는 주소로 바꿉니다.
-- 메일 서버·수신자·Oracle 은 **환경설정** 화면에서 설정하고 테스트 버튼으로 확인합니다. Oracle 테이블은 [docs/oracle_alerts.sql](docs/oracle_alerts.sql) 로 만듭니다.
-- **HTTPS·에이전트 TLS:** api 가 직접 TLS 를 처리하므로 별도 프록시가 필요 없습니다. 인증서를 `tls/` 에 두고 `WLM_TLS=on`, `WLM_PUBLIC_URL=https://…` 로 켭니다.
-  - 자체 CA: `docker compose run --rm --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE -v "$PWD/tls:/out" -v "$PWD/tls-ca:/ca" api python -m app.cli tls-init --out /out --ca-dir /ca --name logmon.corp.local` (CA 개인키 `tls-ca/` 는 오프라인 보관).
-  - 에이전트는 6977 로 보내고 서버를 CA·이름으로 확인합니다. 평문(6976)으로 운영 중이면 [docs/AIRGAP.md](docs/AIRGAP.md) §7.5 순서로 옮긴 뒤 `WLM_INGEST_PLAIN=off`.
-  - 앞에 리버스 프록시가 있으면 `WLM_TRUSTED_PROXIES` 에 그 IP 만 적습니다. https 요청의 세션 쿠키는 자동으로 Secure 입니다.
-- `.env`(암호화 키 포함), `archive/`(보관 파일), DB 백업은 따로 보관합니다. 백업·점검 항목은 [docs/PROJECT.md](docs/PROJECT.md) §13 과 [docs/ISMS.md](docs/ISMS.md) 를 봅니다.
-
-### 폐쇄망 (인터넷 없는 사내망)
-
-```bash
-./deploy/airgap/make-bundle.sh            # 인터넷 PC: x86 서버용 반입 묶음 (Apple Silicon 에서도 amd64 로 빌드)
-# → 백신 검사·반입 승인 → 서버에서 (.tar.gz 하나만):
-sudo ./deploy/airgap/preflight.sh --syslog    # 설치 전 점검만 (서버를 바꾸지 않음)
-sudo ./deploy/airgap/install.sh --syslog      # http://<서버 IP>:8080 으로 접속. HTTPS 로 설치하려면 --public-url https://<서버 이름>:8080
-```
-
-- 서버에서는 비밀값을 무작위로 만들고 인터넷 없이 기동합니다. Docker 가 없으면 `--install-docker` 로 묶음의 Docker 를 함께 설치합니다(Rocky Linux 9 는 [docs/AIRGAP.md](docs/AIRGAP.md) §7.7).
-- 업그레이드는 `--upgrade` 를 사용합니다. DB 를 자동 백업하고 화면에서 변경한 설정을 보존합니다.
-- DB 를 다른 디스크에 두려면 설치할 때 `--pgdata /data/pgdata` 를 줍니다. 이미 설치한 서버는 `move-pgdata.sh` 로 옮깁니다(§7.6).
-- 전체 절차(Docker 오프라인 설치, 반입 기록 양식, 되돌리기)는 [docs/AIRGAP.md](docs/AIRGAP.md) 에 있습니다.
-
-## 자주 쓰는 명령
-
-```bash
-docker compose logs -f api                                   # 서버 로그
-docker compose exec api python -m pytest                     # 테스트 (단위 + 통합)
-docker compose exec api ruff check --no-cache app tests      # 린트
-docker compose exec api python -m app.cli retention-status   # 로그 보관 현황
-docker compose exec api python tools/bench/bench.py --rows 5000000   # 성능 측정 (별도 DB)
-docker compose down                                          # 중지 (데이터 유지)
-```
+코드를 고치면 바로 반영됩니다. API 문서는 http://localhost:8080/docs 에 있습니다. 시작하기 전에 [기여 안내](CONTRIBUTING.md)와 [개발 규칙](AGENTS.md)을 읽어 주세요. 보안 취약점은 [SECURITY.md](SECURITY.md)의 방법으로 알려 주세요.
 
 ## 문서
 
 | 문서 | 내용 |
 |---|---|
-| [docs/PROJECT.md](docs/PROJECT.md) | 전체 명세: 데이터 흐름, 정규화·분류, API, 대시보드, 알림, 인증, 로테이션, 운영 |
-| [docs/AIRGAP.md](docs/AIRGAP.md) | 폐쇄망 배포·업그레이드·되돌리기 |
-| [docs/ISMS.md](docs/ISMS.md) | ISMS-P 통제 항목 대응, 심사 증적, 알림 규칙과 항목 매핑 |
-| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | 500만 건 검색 성능 측정, 용량 가이드 |
-| [docs/COMPARISON.md](docs/COMPARISON.md) | 다른 모니터링 시스템과 비교·벤치마킹 (2026-10-29) |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | 설계 결정 기록 (ADR) |
-| [docs/BACKLOG.md](docs/BACKLOG.md) | 앞으로 만들 것 (우선순위·완료 기준) |
-| [CHANGELOG.md](CHANGELOG.md) | 버전별 변경 내역 |
-| [AGENTS.md](AGENTS.md) | 개발 규칙 (사람·AI 에이전트 공통) |
+| [PROJECT.md](docs/PROJECT.md) | 전체 명세: 데이터 흐름, 분류, API, 알림, 인증, 운영 |
+| [AIRGAP.md](docs/AIRGAP.md) | 인터넷이 없는 서버의 설치, 업그레이드, 되돌리기 |
+| [ISMS.md](docs/ISMS.md) | ISMS-P 통제 항목 대응과 심사 증적 |
+| [PERFORMANCE.md](docs/PERFORMANCE.md) | 500만 건 검색 성능과 서버 사양 |
+| [COMPARISON.md](docs/COMPARISON.md) | 다른 모니터링 시스템과 비교 |
+| [DECISIONS.md](docs/DECISIONS.md) | 설계 결정과 이유 |
+| [BACKLOG.md](docs/BACKLOG.md) | 앞으로 만들 것 |
 
-## 구성요소와 라이선스
+## 라이선스
 
-이 프로젝트는 [MIT 라이선스](LICENSE) 입니다. 함께 쓰는 구성요소도 모두 OSI 승인 오픈소스입니다.
+이 프로젝트는 [MIT 라이선스](LICENSE)입니다. 함께 쓰는 구성요소도 모두 OSI 승인 오픈소스입니다.
 
 | 구성요소 | 역할 | 라이선스 |
 |---|---|---|
-| Fluent Bit | 수집 에이전트(4.0) / syslog 수신기(5.2) | Apache 2.0 |
+| Fluent Bit | 수집 에이전트(4.0), syslog 수신기(5.2) | Apache 2.0 |
 | PostgreSQL 17 | 저장소 | PostgreSQL License |
 | FastAPI, Uvicorn | API 서버 | MIT, BSD-3 |
 | psycopg 3 | PostgreSQL 드라이버 | LGPL-3 |
 | PyYAML | 알림 규칙 파일 | MIT |
-| cryptography | 환경설정 비밀값 암호화 | Apache 2.0 / BSD |
-| python-oracledb | Oracle 알림 연동 (thin 모드, Oracle Client 불필요) | Apache 2.0 / UPL 1.0 |
-| Mailpit | 개발용 메일 수신함 (운영 미사용) | MIT |
-| Pretendard | 화면 글꼴 (저장소에 포함, 폐쇄망에서도 동일) | SIL OFL 1.1 |
-| JetBrains Mono | 고정폭 글꼴 (선택). `web/assets/fonts/` 에 파일이 없으면 Consolas 사용 | SIL OFL 1.1 |
-| Docker Engine(Moby)·containerd·runc·Docker Compose | 서버 컨테이너 실행 (Docker 가 없는 폐쇄망 서버용으로 반입 묶음에 정적 바이너리 포함, `install.sh --install-docker`) | Apache 2.0 (`docker-init` = tini: MIT) |
-| 웹 UI | 순수 HTML/CSS/JS (외부 라이브러리 없음) | MIT (이 프로젝트) |
+| cryptography | 비밀값 암호화 | Apache 2.0 / BSD |
+| python-oracledb | Oracle 연동 (Oracle Client 불필요) | Apache 2.0 / UPL 1.0 |
+| Pretendard | 화면 글꼴 (저장소에 포함) | SIL OFL 1.1 |
+| JetBrains Mono | 고정폭 글꼴 (선택, `web/assets/fonts/`에 넣으면 사용) | SIL OFL 1.1 |
+| Docker Engine(Moby), containerd, runc, Docker Compose | 컨테이너 실행 (Docker가 없는 서버용으로 설치 파일에 포함) | Apache 2.0 (`docker-init` = tini: MIT) |
+| Mailpit | 개발용 메일함 (운영에는 쓰지 않음) | MIT |
 
-- 연동 대상인 Oracle Database 는 이 저장소에 포함되지 않습니다.
-
-## 기여·보안
-
-- 기여 방법: [CONTRIBUTING.md](CONTRIBUTING.md)
-- 보안 취약점 신고와 운영 보안 점검: [SECURITY.md](SECURITY.md)
+연동 대상인 Oracle Database는 이 저장소에 포함되지 않습니다.
