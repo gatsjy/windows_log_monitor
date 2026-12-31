@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9.4-5e6ad2" alt="버전 0.9.4"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9.5-5e6ad2" alt="버전 0.9.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5e6ad2" alt="MIT 라이선스"></a>
   <img src="https://img.shields.io/badge/PostgreSQL-17-4f6d9e" alt="PostgreSQL 17">
   <img src="https://img.shields.io/badge/Fluent%20Bit-4.0-4f6d9e" alt="Fluent Bit 4.0">

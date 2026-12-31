@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-31
+
 ### 추가
 - **IIS·SQL Server 로그 위치 입력 (ADR-084):** 에이전트 설치 묶음을 받을 때 로그 위치를 적습니다. 비우면 PC 의 IIS 설정과 SQL Server 레지스트리에서 찾습니다. 여러 곳, 한글 폴더, 공유 폴더(`\\서버\폴더`)도 됩니다.
 - **수집 상태 표시:** 수집 PC 화면의 'IIS, SQL Server 로그'에 PC 마다 수신 중 · 받은 로그 없음 · 위치를 못 찾음 · 수집 안 함과 할 일이 나옵니다.
@@ -405,6 +407,7 @@ Phase 1(수집·저장·화면)과 Phase 2(알림·인증·환경설정·로그 
 - 로그 로테이션: DB(90일) → 압축 보관 파일(SHA-256) → 삭제(365일), 복원·무결성 확인.
 - 성능: 500만 건 벤치마크(`tools/bench`), PostgreSQL 설정 튜닝.
 
+[0.9.5]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.5
 [0.9.4]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.4
 [0.9.3]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.3
 [0.9.2]: https://github.com/gatsjy/windows_log_monitor/releases/tag/v0.9.2
