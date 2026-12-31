@@ -899,6 +899,17 @@ Rocky Linux 9.9 + systemd(PID 1), Docker 없음, `--network none`, `/appl` 은 �
 - 업그레이드: DB 백업 생성, 화면에서 추가한 규칙이 남은 `alerts.yaml` 보존 + `alerts.yaml.new`, 이벤트·그룹 유지.
 - 복원: 백업으로 DB 를 다시 만들어 이벤트·사용자·그룹·마이그레이션(8개) 복원, 정상 기동.
 
+### 2026-12-31 설치·업그레이드·되돌리기 리허설 (0.9.5 묶음, Rocky 9 systemd 컨테이너, 인터넷 없음)
+
+- **묶음:** 프로그램 파일 454개 가운데 452개가 0.9.5 커밋과 같고, 나머지 `docker-compose.yml`·`.env.example` 은 이미지 이름 안전장치만 다름. `SHA256SUMS` 461줄 모두 맞음.
+- **0.9.4 → 0.9.5:** `--target /appl/log-monitor --pgdata /data/pgdata` 로 설치한 0.9.4 에 `preflight.sh --upgrade`(실패 0)·`install.sh --upgrade` — 18초, rc 0. `iis.json`·`mssql.json` 은 새것으로,
+  고친 `errors.json` 은 그대로 두고 `errors.json.new`·`alerts.yaml.new` 가 나옴. 올리기 전 로그와 `.env` 유지, DB 는 끊긴 망에만 있음. HTTPERR 의 503 과 한국어 ERRORLOG 의 로그인 실패가 사유·풀·계정·접속 IP·번호로 저장됨.
+- **새 설치:** Docker 가 없는 서버에 0.9.1 묶음의 `docker-installers/` 를 옮겨 `--install-docker --docker-data-root /appl/docker` 까지 — 47초, rc 0. 화면 API 로 로그인·2단계 인증 등록 뒤 에이전트 묶음을 받아
+  로그 위치를 비운 것과 적은 것(여러 곳) 모두 `settings.json` 에 맞게 들어감. Windows 경로가 아니면 422.
+- **되돌리기:** 0.9.4 폴더에서 `install.sh --upgrade` — 18초, rc 0, `docker network rm log-monitor_db` 됨, 로그 유지. 0.5.0 에이전트가 보내는 HTTPERR 줄도 0.9.4 가 버리지 않고 저장하지만 사유는 읽지 못함. 다시 0.9.5 로 올려도 rc 0.
+- **묶음 폴더에서 `docker compose up`:** 안내와 함께 멈추고 도는 컨테이너는 그대로.
+- 실제 IIS·SQL Server 가 있는 PC, 실제 서버의 firewalld·SELinux Enforcing 에서는 아직 확인하지 않음.
+
 ### 2026-12-31 고친 적 없는 대시보드를 새것으로 (0.9.4 → 다음 판 시험 묶음, Rocky 9 systemd 컨테이너, 인터넷 없음)
 
 - **업그레이드:** 0.9.4 를 `--target /appl/log-monitor --pgdata /data/pgdata` 로 새로 설치하고 '오류 모니터링' 대시보드만 고친 뒤 `--upgrade` — 16초, rc 0. 고친 적 없는 `iis.json`·`mssql.json` 은 새 기본으로 바뀌고, 고친 `errors.json` 은 그대로 남고 `errors.json.new` 가 나옴. 한 번 더 올려도 같음.
