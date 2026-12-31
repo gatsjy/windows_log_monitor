@@ -46,7 +46,7 @@ export const FIELD_DOCS = {
   'winevtlog:EventData.ScriptBlockText': 'PowerShell이 실행한 스크립트 본문 (4104)',
   'winevtlog:EventData.TargetSid': '대상 SID (S-1-5-32-544 = Administrators 그룹)',
   // IIS (서버가 해석해 raw.iis 에 추가)
-  'iis:log': 'IIS 로그 원문 (W3C 형식)',
+  'iis:log': 'IIS 로그 원문 (W3C 형식). 접속 로그 또는 HTTPERR 로그',
   'iis:iis.status': 'HTTP 상태 코드',
   'iis:iis.uri_stem': '요청 경로',
   'iis:iis.uri_query': '쿼리 문자열',
@@ -55,6 +55,22 @@ export const FIELD_DOCS = {
   'iis:iis.time_taken': '처리 시간 (ms)',
   'iis:iis.user_agent': '클라이언트 프로그램 (User-Agent)',
   'iis:iis.win32_status': 'Windows 오류 코드 (0 = 정상)',
+  // HTTPERR (HTTP.sys 오류 로그, 채널 IIS/HTTPERR). 접속 로그와 뜻이 같은 값은 위와 같은 이름
+  'iis:iis.method': 'HTTP 메서드 (GET, POST …)',
+  'iis:iis.server_ip': '요청을 받은 서버 IP',
+  'iis:iis.port': '요청을 받은 서버 포트',
+  'iis:iis.http_version': 'HTTP 버전',
+  'iis:iis.host_header': '요청한 사이트 주소 (Host 헤더)',
+  'iis:iis.substatus': 'HTTP 하위 상태 코드 (예: 503.2 의 2)',
+  'iis:iis.reason': 'HTTPERR 사유 (AppOffline 응용 프로그램 풀 중지, QueueFull 대기열 가득 참, Timer_ConnectionIdle 유휴 연결 종료 …)',
+  'iis:iis.app_pool': '요청을 받을 응용 프로그램 풀 이름 (HTTPERR)',
+  'iis:iis.site_id': 'IIS 사이트 번호 (HTTPERR). W3SVC 뒤의 숫자와 같음',
+  'iis:iis.client_port': '클라이언트 포트 (HTTPERR)',
+  'iis:iis.stream_id': 'HTTP/2 스트림 번호 (HTTPERR)',
+  'iis:iis.stream_id_ex': '추가 스트림 번호 (HTTPERR)',
+  'iis:iis.transport': '전송 방식 (HTTPERR, 예: TCP)',
+  'iis:iis.fault_code': 'HTTP.sys 오류 코드 (HTTPERR)',
+  'iis:iis.extended_fault_code': 'HTTP.sys 확장 오류 코드 (HTTPERR)',
   'iis:iis._layout': '#Fields: 머리줄이 없어 추정한 열 순서. site: 같은 사이트 폴더의 최신 순서, default: IIS 기본 순서',
   // SQL Server ERRORLOG (raw.mssql)
   'mssql:log': 'ERRORLOG 원문. 에이전트 설정 0.4.0 이상은 여러 줄 메시지를 한 레코드로 묶음',
@@ -62,6 +78,9 @@ export const FIELD_DOCS = {
   'mssql:mssql.process': '기록한 프로세스 (Logon, spid51, Backup …)',
   'mssql:mssql.error': 'SQL Server 오류 번호',
   'mssql:mssql.severity': '심각도 (20 이상 치명적, 17~19 리소스·하드웨어, 11~16 사용자 오류)',
+  'mssql:mssql.state': 'SQL Server 오류 상태. 같은 번호의 세부 원인 구분',
+  'mssql:mssql.login': '로그인 결과 (failed 실패, succeeded 성공)',
+  'mssql:mssql.user': '로그인을 시도한 사용자',
   'mssql:mssql.client': '로그인을 시도한 클라이언트 IP',
   // 공통 (에이전트가 붙이는 필드)
   agent_host: '에이전트가 추가한 PC 이름. 화면의 PC 값으로 사용',
@@ -137,6 +156,7 @@ export const EVENT_DOCS = {
   18453: 'SQL Server 로그인 성공 (Windows 인증)',
   18454: 'SQL Server 로그인 성공 (SQL Server 인증)',
   18455: 'SQL Server 로그인 성공',
+  18452: 'SQL Server 로그인 실패 (신뢰할 수 없는 도메인)',
   18264: 'SQL Server 백업 완료',
   3041: 'SQL Server 백업 실패',
   9002: 'SQL Server 트랜잭션 로그 가득 참',
@@ -150,8 +170,9 @@ export const EVENT_DOCS = {
 // IIS 는 event_id 에 HTTP 상태 코드가 들어간다
 export const HTTP_STATUS = {
   200: 'OK', 201: '생성됨', 204: '내용 없음', 301: '영구 이동', 302: '임시 이동', 304: '변경 없음',
-  400: '잘못된 요청', 401: '인증 필요', 403: '거부됨', 404: '페이지 없음', 405: '허용되지 않는 메서드', 429: '요청 과다',
-  500: '서버 오류', 502: '게이트웨이 오류', 503: '서비스 불가', 504: '게이트웨이 시간 초과',
+  400: '잘못된 요청', 401: '인증 필요', 403: '거부됨', 404: '페이지 없음', 405: '허용되지 않는 메서드', 408: '요청 시간 초과',
+  411: '본문 길이 없음', 413: '본문이 너무 큼', 414: '주소가 너무 긺', 429: '요청 과다', 431: '헤더가 너무 큼',
+  500: '서버 오류', 501: '지원하지 않는 요청', 502: '게이트웨이 오류', 503: '서비스 불가', 504: '게이트웨이 시간 초과', 505: '지원하지 않는 HTTP 버전',
 };
 
 /** 이벤트 ID 설명. IIS 는 HTTP 상태 설명 */

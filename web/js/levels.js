@@ -52,7 +52,7 @@ export function statusBadge(status) {
 
 export const SOURCE_LABELS = {
   winevtlog: 'Windows 이벤트',
-  iis: 'IIS 접속 로그',
+  iis: 'IIS 로그',
   mssql: 'SQL Server ERRORLOG',
   syslog: 'syslog',
   journald: 'journald',

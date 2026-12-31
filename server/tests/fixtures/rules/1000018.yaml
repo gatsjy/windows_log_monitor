@@ -30,6 +30,20 @@ match:
       Task: 4
       Message: "Login failed for user 'sa' because the account is currently locked out. The system administrator can unlock it.  [CLIENT: 10.20.30.43]"
     strings: [sa, "", " [CLIENT: 10.20.30.43]"]
+  - why: 한국어 SQL Server 의 같은 실패 — 메시지와 StringInserts 가 한국어라도 출발지 IP 로 묶인다
+    windows: {event: 18456, envelope: 7045}
+    ref: https://learn.microsoft.com/ko-kr/sql/relational-databases/errors-events/mssqlserver-18456-database-engine-error
+    fields:
+      ProviderName: MSSQLSERVER
+      ProviderGuid: ""
+      Channel: Application
+      Level: 0
+      Keywords: "0x90000000000000"
+      Version: 0
+      Qualifiers: 49152
+      Task: 4
+      Message: "사용자 'sa'이(가) 로그인하지 못했습니다. 이유: 암호가 제공된 로그인의 암호와 일치하지 않습니다. [클라이언트: 10.20.30.45]"
+    strings: [sa, " 이유: 암호가 제공된 로그인의 암호와 일치하지 않습니다.", " [클라이언트: 10.20.30.45]"]
 no_match:
   - why: 업무 프로그램이 Application 로그에 같은 번호·문구로 남긴 DB 접속 실패 — SQL Server 가 쓴 것이 아니다 (분류가 응용 프로그램)
     fails_on: [category]
@@ -51,6 +65,12 @@ no_match:
       - "2026-11-09 10:15:22.53 Logon       Error: 18456, Severity: 14, State: 8."
       - "2026-11-09 10:15:22.53 Logon       Login failed for user 'sa'. Reason: Password did not match that for the login provided. [CLIENT: 10.20.30.41]"
     ref: https://learn.microsoft.com/sql/relational-databases/errors-events/mssqlserver-18456-database-engine-error
+    fails_on: [source]
+  - why: 한국어 SQL Server 의 ERRORLOG 로 온 같은 실패 — 이것도 Application 로그 한 길만 센다
+    mssql:
+      - "2026-11-09 10:15:22.53 로그온       오류: 18456, 심각도: 14, 상태: 8."
+      - "2026-11-09 10:15:22.53 로그온       사용자 'sa'이(가) 로그인하지 못했습니다. 이유: 암호가 제공된 로그인의 암호와 일치하지 않습니다. [클라이언트: 10.20.30.45]"
+    ref: https://learn.microsoft.com/ko-kr/sql/relational-databases/errors-events/mssqlserver-18456-database-engine-error
     fails_on: [source]
   - why: SQL Server 인증 로그인 성공(18454) — 로그인 감사를 '성공과 실패 모두'로 둔 서버
     windows: {event: 18454, envelope: 7045}

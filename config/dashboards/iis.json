@@ -1,6 +1,6 @@
 {
   "title": "웹 서버 (IIS)",
-  "description": "IIS 접속 로그와 IIS 관련 Windows 이벤트입니다. 5xx 는 오류, 401·403·429 는 경고로 분류합니다.",
+  "description": "IIS 접속 로그, HTTPERR 로그(사이트에 전달되지 못한 요청), IIS 관련 Windows 이벤트입니다. 5xx 는 오류, 401·403·429 는 경고로 분류합니다.",
   "time_range": "24h",
   "refresh_sec": 60,
   "widgets": [
@@ -10,12 +10,13 @@
       "w": 3,
       "metric": "count",
       "query": {
-        "source": "iis"
+        "source": "iis",
+        "query": "-channel:IIS/HTTPERR"
       }
     },
     {
       "type": "stat",
-      "title": "서버 오류 (5xx)",
+      "title": "서버 오류 (5xx), HTTPERR 포함",
       "w": 3,
       "metric": "count",
       "query": {
@@ -32,7 +33,8 @@
       "metric": "count",
       "query": {
         "source": "iis",
-        "level": "3"
+        "level": "3",
+        "query": "-channel:IIS/HTTPERR"
       },
       "up_is_good": false,
       "color": "var(--warning)"
@@ -55,7 +57,8 @@
       "w": 12,
       "group": "level",
       "query": {
-        "source": "iis"
+        "source": "iis",
+        "query": "-channel:IIS/HTTPERR"
       }
     },
     {
@@ -64,7 +67,8 @@
       "w": 4,
       "field": "event_id",
       "query": {
-        "source": "iis"
+        "source": "iis",
+        "query": "-channel:IIS/HTTPERR"
       }
     },
     {
@@ -83,7 +87,8 @@
       "w": 4,
       "field": "ip",
       "query": {
-        "source": "iis"
+        "source": "iis",
+        "query": "-channel:IIS/HTTPERR"
       }
     },
     {
@@ -97,12 +102,42 @@
       }
     },
     {
+      "type": "top",
+      "title": "전달되지 못한 요청의 사유 (HTTPERR)",
+      "w": 6,
+      "field": "f.iis.reason",
+      "query": {
+        "channel": "IIS/HTTPERR",
+        "level": "2,3"
+      }
+    },
+    {
+      "type": "top",
+      "title": "오류가 많은 응용 프로그램 풀 (HTTPERR)",
+      "w": 6,
+      "field": "f.iis.app_pool",
+      "query": {
+        "channel": "IIS/HTTPERR",
+        "level": "2"
+      }
+    },
+    {
       "type": "events",
       "title": "최근 서버 오류",
       "w": 12,
       "query": {
         "source": "iis",
         "level": "2"
+      },
+      "limit": 10
+    },
+    {
+      "type": "events",
+      "title": "최근 HTTPERR 오류·경고",
+      "w": 12,
+      "query": {
+        "channel": "IIS/HTTPERR",
+        "level": "2,3"
       },
       "limit": 10
     }

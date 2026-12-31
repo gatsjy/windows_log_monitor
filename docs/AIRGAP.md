@@ -1,6 +1,6 @@
 # 폐쇄망 배포 가이드
 
-> 최종 갱신: 2026-12-29 · 버전 0.9.4
+> 최종 갱신: 2026-12-31 · 버전 0.9.5
 > 인터넷이 되지 않는 사내망 서버에 Log Monitor 를 설치·업그레이드하는 절차입니다.
 > 스크립트: `deploy/airgap/make-bundle.sh`(묶음 만들기), `deploy/airgap/preflight.sh`(사전 점검), `deploy/airgap/install.sh`(설치·업그레이드, Docker 가 없으면 `--install-docker`). 리허설 기록은 §13.
 
@@ -70,7 +70,7 @@
 | 25/587/465 | 서버 → 사내 메일 릴레이 | 알림 메일 | 알림 사용 시 |
 | 1521 등 | 서버 → 사내 Oracle | 알림을 Oracle 에 기록 | 선택 |
 
-- DB(5432)는 밖으로 열지 않습니다(컨테이너 내부 통신만). 수집기(syslog)는 api 의 내부 포트 8003 으로 보내며 이것도 게시하지 않습니다.
+- DB(5432)는 밖으로 열지 않습니다(컨테이너 내부 통신만). DB 와 백업은 밖과 끊긴 별도의 Docker 망에 있어 포트를 게시해도 열리지 않습니다(ADR-083). 수집기(syslog)는 api 의 내부 포트 8003 으로 보내며 이것도 게시하지 않습니다.
 
 ## 3. [인터넷 PC] 반입 묶음 만들기
 
@@ -93,8 +93,8 @@
 - 결과물 (`dist/`):
 
 ```
-log-monitor-0.9.4-amd64.tar.gz          반입 파일
-log-monitor-0.9.4-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
+log-monitor-0.9.5-amd64.tar.gz          반입 파일
+log-monitor-0.9.5-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
   └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:5.2.2 — syslog 수신기)
           images/IMAGES.txt            이미지 ID·판 번호(PostgreSQL·Fluent Bit·Python)·받은 원본의 다이제스트
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
@@ -106,6 +106,7 @@ log-monitor-0.9.4-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해�
 ```
 
 - 넣지 않는 것: `.env`(비밀값), 개발용 `docker-compose.override.yml`, `archive/`, 캐시.
+- 묶음의 `docker-compose.yml`·`.env.example` 은 저장소의 것과 이미지 이름 한 줄씩이 다릅니다. 설치 폴더가 아닌 곳에서는 `docker compose` 가 시작 전에 멈춥니다(§12 '설치 폴더가 아닌 곳').
 - API 이미지는 만들 때마다 새 기반 이미지로 캐시 없이 빌드하고 그날까지의 Debian 보안 수정을 적용합니다. 그래서 묶음을 만드는 데 몇 분 더 걸리고, 인터넷에서 Debian 저장소(deb.debian.org)에 닿아야 합니다 — 닿지 않으면 빌드가 멈춥니다.
 
 ## 4. [인터넷 PC] Docker 오프라인 설치 파일
@@ -221,7 +222,7 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 
 | 반입 일시 | 반입자 | 승인자 | 파일명 | SHA-256 | 버전 | 용도 |
 |---|---|---|---|---|---|---|
-| 2026-12-__ | | | log-monitor-0.9.4-amd64.tar.gz | (`.sha256` 내용) | 0.9.4 | 신규 설치 / 업그레이드 |
+| 2026-12-__ | | | log-monitor-0.9.5-amd64.tar.gz | (`.sha256` 내용) | 0.9.5 | 신규 설치 / 업그레이드 |
 
 - 묶음 안의 `images/PACKAGES.txt`, `images/OS-PACKAGES.txt`, `images/IMAGES.txt` 를 기록에 첨부하면 '어떤 소프트웨어가 들어갔는가' 를 증명할 수 있습니다.
 
@@ -230,8 +231,8 @@ docker run --rm -v "$PWD/docker-debs:/out" ubuntu:24.04 bash -c '
 ### 7.1 묶음 풀기와 사전 점검 (`preflight.sh`)
 
 ```bash
-tar -xzf log-monitor-0.9.4-amd64.tar.gz
-cd log-monitor-0.9.4-amd64
+tar -xzf log-monitor-0.9.5-amd64.tar.gz
+cd log-monitor-0.9.5-amd64
 sudo ./deploy/airgap/preflight.sh --syslog --pgdata /appl/pgdata   # install.sh 에 줄 옵션 그대로
 ```
 
@@ -281,9 +282,11 @@ sudo ./deploy/airgap/install.sh --syslog        # 끝나면 http://<서버 IP>:8
 4. `.env` 생성: 만들 때부터 소유자만 읽게(600) 하고 DB 비밀번호·수집 API 키·암호화 키(`WLM_SECRET_KEY`)를 **무작위로** 넣습니다. API 문서(`/docs`)는 숨김. 업그레이드 때는 이 값들이 비었거나 공개된 예시 값이면 이름만 알립니다(§12 '예시 비밀값 바꾸기')
 5. (TLS) 인증서 준비: 자체 CA 로 만들거나(이미 있으면 갱신) 사내 인증서를 `tls/` 로 복사, api 계정으로 읽히는지 확인. 새 설치면 `WLM_TLS=on`·`WLM_INGEST_PLAIN=off`. 업그레이드면 인증서만 준비하고 켜지 않음 (§7.5)
 6. (`--pgdata`) DB 데이터 폴더를 만들고 그 폴더에 DB 볼륨을 잇습니다 — 안 되는 경우(폴더가 비어 있지 않음·같은 이름의 볼륨이 다른 곳을 가리킴)는 1단계에서 아무것도 바꾸기 전에 멈춤 (§7.6)
-7. api·backup 을 멈추고(수신기는 두어 그동안의 syslog 를 모음) 새 기본 설정을 `config/` 에 복사합니다 — 이미 있는데 내용이 다르면 `*.new` 로. `config/`·`archive/` 소유자를 컨테이너 사용자(uid 10001)로, `archive/`·`backups/`·`replica/` 는 소유자만(700), SELinux Enforcing 이면 레이블 지정
+7. api·backup 을 멈추고(수신기는 두어 그동안의 syslog 를 모음) 새 기본 설정을 `config/` 에 복사합니다 — 이미 있는데 내용이 다르면 `*.new` 로, 화면에서 고친 적 없는 대시보드는 새것으로 바꿉니다. `config/`·`archive/` 소유자를 컨테이너 사용자(uid 10001)로, `archive/`·`backups/`·`replica/` 는 소유자만(700), SELinux Enforcing 이면 레이블 지정
 8. 인터넷 없이 기동(`--no-build --pull never`): DB 를 먼저 띄워 준비될 때까지 기다리고(10분까지) → 앱 계정에서 DB 관리자 권한을 떼고 비밀번호 없는 접속을 막은 뒤(`deploy/db/harden.sh`, 실패하면 알리고 계속 — §12 'DB 계정 권한') → api·backup → 상태 확인(`python -m app.healthcheck` — TLS 면 https) → 마지막에 syslog 수신기
 9. 첫 관리자(`admin`) 임시 비밀번호를 한 번 보여 줍니다. TLS 면 인증서 이름·만료일(D-n)·CA 지문과 CA 배포 안내
+
+`docker compose` 명령은 늘 **설치 폴더**(`--target`, 기본 `/opt/log-monitor`)에서 실행합니다. 묶음을 푼 폴더는 설치가 끝나면 쓰지 않습니다(다시 필요하면 `.tar.gz` 에서 풉니다).
 
 ### 7.3 첫 로그인과 환경설정
 
@@ -468,7 +471,7 @@ Docker 가 없는 Rocky Linux 9 서버에 모두 `/appl` 에 두는 예시입니
    ```
 2. 묶음 풀기 → 사전 점검 → 설치. 끝나면 `http://<서버 IP>:8080` 으로 뜹니다(HTTPS 로 설치하려면 두 명령에 `--public-url https://<서버 이름>:8080`, §7.5). 장비 syslog 도 받으면 두 명령 모두에 `--syslog`.
    ```bash
-   tar -xzf log-monitor-0.9.4-amd64.tar.gz && cd log-monitor-0.9.4-amd64
+   tar -xzf log-monitor-0.9.5-amd64.tar.gz && cd log-monitor-0.9.5-amd64
    sudo ./deploy/airgap/preflight.sh --target /appl/log-monitor --pgdata /appl/pgdata --docker-data-root /appl/docker
    sudo ./deploy/airgap/install.sh --install-docker --docker-data-root /appl/docker --target /appl/log-monitor --pgdata /appl/pgdata
    ```
@@ -495,6 +498,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 
 1. 관리자로 로그인 → **수집 PC > 에이전트 설치**
 2. 대상(Windows/Linux), **서버 주소**(PC 에서 보이는 이름·IP), 수집 포트(TLS 6977, 평문 서버면 6976), TLS 면 **인증서 이름**, 웹 서버면 IIS·DB 서버면 SQL Server 를 고르고 **설치 묶음 내려받기**
+   - 로그 위치는 비워 두면 PC 에서 찾습니다. 기본 폴더가 아닌 곳에 옮겨 둔 서버만 적습니다(예: `D:\IISLogs`). IIS 나 SQL Server 가 없는 PC 는 건너뛰고 설치합니다(나중에 추가했으면 묶음을 다시 실행)
    - TLS 서버는 TLS 묶음만 만듭니다. 서버 인증서가 만료됐거나 `ca.crt` 와 이어지지 않으면 묶음을 만들지 않고 이유를 보여 줍니다
 3. zip 안에 들어 있는 것:
 
@@ -503,7 +507,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 | `install.cmd` | 두 번 누르면 관리자 권한을 물은 뒤 설치. 여러 대는 `install.cmd /quiet` 를 GPO 시작 스크립트·SCCM 으로 |
 | `uninstall.cmd` | 지우기. 설치할 때 `C:\Program Files\knuh-agent` 에 복사되고 **설정 > 앱** 에 `knuh 윈도우 모니터링` 으로 등록됨 |
 | `install.ps1`, `uninstall.ps1`, `fluent-bit.yaml` | 에이전트 설치·제거 스크립트·설정 틀 |
-| `settings.json` | 서버 주소·수집 포트·**수집 API 키**·IIS/MSSQL 선택. TLS 면 `CaFile`·`TlsServerName`(인증서 이름)·`CaSha256`(CA 지문 — 설치 스크립트가 대조) |
+| `settings.json` | 서버 주소·수집 포트·**수집 API 키**·IIS/MSSQL 선택과 적은 로그 위치. TLS 면 `CaFile`·`TlsServerName`(인증서 이름)·`CaSha256`(CA 지문 — 설치 스크립트가 대조) |
 | `ca.crt` | TLS 면: 서버 인증서를 확인할 루트 CA (공개값). 설치 스크립트가 지문(`CaSha256`, Linux 는 `TLS_CA_SHA256`)을 대조하고 인증서만 `C:\ProgramData\wlm-agent\ca.crt`(Linux `/etc/wlm-agent/ca.crt`)에 둡니다 |
 | `fluent-bit/fluent-bit-4.0.14-win64.zip` | Fluent Bit (PC 에 없으면 자동 설치 — `C:\Program Files\fluent-bit`) |
 | `설치방법.txt` | 위 절차 요약 |
@@ -555,7 +559,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 **업그레이드** (새 버전 묶음을 §3·§6 대로 반입한 뒤):
 
 ```bash
-tar -xzf log-monitor-0.9.4-amd64.tar.gz && cd log-monitor-0.9.4-amd64
+tar -xzf log-monitor-0.9.5-amd64.tar.gz && cd log-monitor-0.9.5-amd64
 sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --target (/opt/log-monitor 가 아니면)
 ```
 
@@ -563,12 +567,14 @@ sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --tar
 - ssh 가 끊겨도 멈추지 않게 tmux·screen 안에서 실행하면 좋습니다. 중간에 끊기거나 Ctrl+C 로 멈추면 api·backup 을 다시 띄워 두고 끝나므로, 같은 명령으로 다시 실행합니다.
 - 업그레이드하는 동안 api 가 이전 버전보다 조금 일찍 멈춥니다(새 설정 복사·DB 권한 정리 동안). 에이전트 로그는 PC 에 모였다가 다시 옵니다. syslog 수신기는 계속 받다가 api 가 다시 뜬 뒤에 새 버전으로 바뀝니다. 다만 0.9.1 의 수신기는 못 보낸 syslog 를 메모리에만 두므로, 이번 업그레이드에 한해 api 가 멈춘 동안의 syslog 일부가 빠질 수 있습니다.
 - **DB 관리 계정이 바뀝니다(0.9.1 이전에서 올릴 때 한 번):** 앱이 쓰는 `wlm` 은 일반 계정이 되고 관리 작업은 `wlm_dba` 로 합니다(§12 'DB 계정 권한'). `.env` 는 그대로이고, 이전 버전으로 되돌려도 접속됩니다.
+- **Docker 망이 하나 늘어납니다(0.9.4 이전에서 올릴 때 한 번, ADR-083):** 사설 대역을 하나 더 씁니다. 끝에 나오는 'Docker 내부 대역' 이 사내 PC·장비의 대역과 겹치는지 봅니다(§12 'Docker 내부 대역').
 - 컨테이너의 루트가 읽기 전용이 되어 `docker cp` 로 컨테이너 안에 파일을 넣을 수 없습니다. 급히 고칠 때는 서버의 `server/app`·`web` 폴더에서 파일을 고치고 api 를 다시 띄웁니다(예전과 같음).
 - `archive/` 는 이 버전부터 소유자(uid 10001)만 읽습니다(700). root 가 아닌 계정으로 이 폴더를 읽던 백업 프로그램이 있으면 root 로 돌게 바꾸거나 외부 저장소 복제(`WLM_REPLICA=on`, §11)를 씁니다.
 - `config/` 아래에 심볼릭 링크가 있으면 업그레이드가 아무것도 바꾸기 전에 멈춥니다(§12). `config` 폴더 자체가 다른 디스크로 가는 링크인 것은 됩니다.
 - **에이전트에서 syslog 로 바꾼 서버:** 예전에 에이전트를 쓰다 지우고 syslog 만 보내는 서버는 업그레이드 뒤 '오프라인'으로 보입니다. 수집 PC 화면에서 그 행을 지우면 다음 syslog 부터 장비처럼 셉니다.
 - `.env`, `archive/`, **화면에서 고친 `config/`(대시보드·알림 규칙)** 는 그대로 둡니다.
   - 새 버전의 기본 설정이 다르면 `config/<파일>.new` 로 옆에 둡니다. 비교해서 필요한 부분만 반영하고 `.new` 를 지웁니다.
+  - 대시보드는 화면에서 고친 적이 없으면(지난 버전의 기본과 같으면) 새 버전의 것으로 바뀌고, 설치 화면의 '새 버전으로 바꾼 대시보드'에 이름이 나옵니다.
 - DB 구조 변경(마이그레이션)은 기동할 때 자동 적용됩니다.
 - **계정 표기 색인 (B-54):** 업그레이드 뒤 서버가 있던 월 파티션마다 색인을 뒤에서 만듭니다(수집·검색은 그대로, 행 1억 개에 몇 분 — 디스크 읽기가 늡니다). 운영 준비도의 '계정 표기 색인 n/m' 이 사라지면 끝난 것이고, 그때 예전 사용자 색인을 지웁니다(잠깐 events 잠금 — 백업 중이면 다음 시간에).
 - **TLS:** 업그레이드는 TLS 설정을 바꾸지 않습니다. 평문으로 운영 중이면 완료 출력에 '[확인 필요] 평문 운영'이 나옵니다 — §7.5 순서로 옮깁니다. `tls/`·`tls-ca/` 는 덮어쓰지 않습니다.
@@ -583,7 +589,10 @@ sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --tar
   022 이전 이미지로 1)만 되돌리면 체인은 DB 트리거라 계속 이어지지만, **옛 이미지의 감사로그 만료 삭제는 시각 기준이라** 다시 올린 뒤 '체인의 시작이 맞지 않습니다'가
   날 수 있습니다 — 되돌린 동안은 `.env` 의 `WLM_AUDIT_RETENTION_DAYS` 를 크게(예: 3650) 두고 다시 올린 뒤 원래대로 합니다.
 - **에이전트는 서버 다음에:** 새 서버로 올린 뒤에 PC 에 새 설치 묶음을 배포합니다. 설치 묶음은 서버의 에이전트 틀로 만들어지므로 화면에서 받으면 자연히 이 순서가 됩니다.
-  - 설정 버전 **0.4.0** 이상(SQL Server ERRORLOG 여러 줄 묶기, ADR-037 — 지금 틀은 0.4.1)을 옛 서버에 보내면 묶인 레코드의 시각·오류 번호를 읽지 못합니다. 저장소 파일로 직접 설치할 때 주의합니다.
+  - 설정 버전 **0.4.0** 이상(SQL Server ERRORLOG 여러 줄 묶기, ADR-037 — 지금 틀은 0.5.0)을 옛 서버에 보내면 묶인 레코드의 시각·오류 번호를 읽지 못합니다. 저장소 파일로 직접 설치할 때 주의합니다.
+  - 설정 **0.5.0**(ADR-084)은 IIS 의 HTTPERR 로그도 보냅니다. 0.9.4 이하 서버는 이 로그의 사유·응용 프로그램 풀을 모르고 접속 로그처럼 읽습니다 — 서버를 먼저 올립니다.
+  - **이미 설치한 웹·DB 서버:** 서버를 올린 뒤 새 묶음을 받아 `install.cmd` 를 다시 실행합니다(지우지 않음). 그 전까지는 예전처럼 동작하고, 수집 PC 화면의 'IIS, SQL Server 로그'에는 받은 로그가 있는 PC 만 나옵니다.
+  - IIS·DB 대시보드는 화면에서 고친 적이 없으면 업그레이드 때 함께 바뀝니다. 고친 것이면 `config/dashboards/iis.json.new`·`mssql.json.new` 와 견줘 옮깁니다. 옮기기 전에는 IIS 대시보드의 '요청 수'에 HTTPERR 줄이 함께 셉니다(위젯 문장에 `-channel:IIS/HTTPERR` 를 더하면 빠짐).
   - 다시 설치해도 읽은 위치(`tail-*.sqlite`)와 버퍼가 남아 유실·중복이 없습니다. 바꿀 PC 찾기: 수집 PC 화면의 설정 버전이 0.3.0 이하이면서 ERRORLOG 를 수집하는 DB 서버.
   - 서버를 되돌려야 하는데 0.4.0 이상 PC 가 있으면, 되돌리기 **전에** 그 PC 들의 ERRORLOG 묶기를 끕니다. 새 서버는 0.4.0 이상 묶음만 만들므로 둘 중 하나로 합니다.
     - 업그레이드 전에 받아 둔 옛 설치 묶음(DB 서버용)으로 다시 설치.
@@ -608,6 +617,7 @@ sudo docker compose -f docker-compose.yml --profile syslog up -d --no-build --pu
 
 - 2)에는 업그레이드할 때 **맨 처음** 만든 `before-<새 버전>-<시각>.dump` 를 씁니다(파일 이름의 버전은 그때 실행한 묶음의 버전). 1)이 방금 만든 `before-<이전 버전>-…` 과, 업그레이드를 다시 돌려 생긴 나중 것은 이미 업그레이드한 뒤의 DB 입니다.
 - `.env` 의 `WLM_API_IMAGE` 만 이전 이미지로 바꾸면 되돌아가지 않습니다 — api 는 설치 폴더의 `server/app`·`web` 을 쓰므로 프로그램 파일도 이전 버전이어야 합니다. 그래서 **이전 버전 묶음은 새 버전이 자리 잡을 때까지 지우지 않습니다.**
+- 0.9.4 이전으로 되돌리면 새 버전이 만든 망이 남아 그 대역을 계속 차지합니다. 1)이 끝난 뒤 `sudo docker network rm log-monitor_db` 로 지웁니다.
 - DB 계정 권한(ADR-075)은 되돌리지 않아도 됩니다 — 0.9.1 은 나눈 권한에서 그대로 동작합니다(2026-12-22 예행연습).
 - 마이그레이션은 '추가만' 하므로(컬럼·테이블 추가) 대부분은 1)만으로 이전 버전이 동작합니다. 2)는 새 버전에서 데이터 문제가 생겼을 때만 합니다.
 - **019(해소 통지, B-35 2단계) 이전으로 1)만 되돌릴 때:** 옛 전송기는 해소 행을 알림으로 보낸다 — 되돌리기 **전에** 대기 중인 해소 행을 건너뜀으로 둡니다.
@@ -680,6 +690,8 @@ sudo docker compose -f docker-compose.yml start api
 | `네트워크 파일 시스템(nfs4)입니다` (`--install-docker`, 사전 점검) | Docker 데이터 위치(`/appl` 등)가 NAS 마운트 — overlay2 가 동작하지 않음 | 로컬 디스크(xfs·ext4)의 폴더를 `--docker-data-root` 로. DB(`--pgdata`)도 로컬 디스크 권장 |
 | api 가 뜨지 않고 `docker compose logs api` 에 `Permission denied`·`PermissionError` (0.9.0 묶음까지) | 일반 계정이 umask 027·077 로 묶음을 풀어 프로그램 파일이 그 계정 전용 권한으로 복사됨 | 묶음을 `sudo tar -xzf …` 로 다시 풀고 `install.sh --upgrade` (0.9.1 부터는 install.sh 가 맞춤, ADR-073) |
 | `[참고] SELinux 레이블(container_file_t)을 붙이지 못했습니다` | 묶음의 Docker(`container-selinux` 정책 없음) | 정상 — 조치 없음(§7.4). `docker-ce` RPM 인데 이 줄이 나오면 `container-selinux` 가 설치됐는지 확인 |
+| `No such image: log-monitor-api:latest` 가 나오고 화면·수집이 끊김 (0.9.4 묶음까지) | **설치 폴더가 아닌 곳**(묶음을 푼 폴더)에서 `docker compose up`. `.env` 가 없어 기본값으로 DB 컨테이너를 다시 만들다 멈춤. 데이터는 그대로 | 설치 폴더에서 다시: `cd /opt/log-monitor && sudo docker compose -f docker-compose.yml up -d --no-build --pull never`(수신기를 쓰면 `--profile syslog` 도). 설치 폴더를 모르면: `sudo docker inspect log-monitor-api-1 --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'` |
+| `required variable WLM_API_IMAGE is missing a value: 여기는 설치 폴더가 아닙니다` | 위와 같은 실수를 시작 전에 막은 것. 바뀐 것은 없음 | 설치 폴더로 이동해 같은 명령을 다시 |
 | 기동 시 `pull access denied` / 인터넷 접속 시도 | `--pull never` 없이 수동으로 `docker compose up` | `up -d --no-build --pull never` 로 기동 |
 | api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의). 지금 install.sh 는 데이터가 든 옛 볼륨을 1단계에서 알리고 멈춥니다 |
 | `--pgdata` 설치가 1단계에서 멈춤 | 폴더가 비어 있지 않음, 마운트 지점 자체(`lost+found`)를 줌, 같은 이름의 볼륨이 다른 곳을 가리킴 | 메시지대로 — 비어 있는 하위 폴더(예: `/appl/pgdata`)를 주거나, 필요 없는 옛 볼륨을 확인한 뒤 지우고 다시 (§7.6) |
@@ -689,6 +701,7 @@ sudo docker compose -f docker-compose.yml start api
 | `config/ 에 심볼릭 링크 등 일반 파일이 아닌 것이 있습니다` 로 중단 | 설치가 root 로 링크를 따라가면 서버의 다른 파일을 덮어쓸 수 있어 멈춤 | 화면에 나온 항목이 직접 만든 것이면 실제 파일로 바꾸고, 모르는 것이면 `ls -l` 결과를 남긴 뒤 지우고 정보보호 담당자에게 알립니다(api 컨테이너만 그 폴더에 씁니다). 그다음 같은 명령으로 다시 |
 | `[확인 필요] DB 계정 권한을 나누지 못했습니다` | 아래 'DB 계정 권한' | 화면에 나온 'DB 권한 나누기 실패: …' 의 이유를 고치고 `install.sh --upgrade` 로 다시. DB 는 예전 권한 그대로 동작합니다 |
 | `DB 가 준비되지 않았습니다` 로 중단 | DB 가 복구 중이거나 뜨지 못함(디스크 부족, 데이터 폴더 소유자가 70:70 이 아님 등) | `sudo docker compose -f docker-compose.yml logs db` 로 확인. 복구 중(recovery)이면 끝나기를 기다렸다가, 오류면 고친 뒤 `install.sh --upgrade`. 그동안 api 는 멈춰 있습니다 |
+| 특정 대역의 PC 만 접속·수집이 안 됨 | 그 대역이 Docker 가 서버 안에서 쓰는 대역과 겹침 | 아래 'Docker 내부 대역' |
 | 화면에서 대시보드·규칙 저장 실패 | `config/` 권한 또는 SELinux | §7.4, `sudo chown -R 10001:10001 config/ archive/` |
 | 첫 관리자 비밀번호를 모름 | 로그를 놓침 | §7.3 의 `reset-password admin` |
 | 인증 앱을 잃음 (2단계 인증) | 휴대폰 교체·분실 | 복구 코드로 로그인 → 메뉴 '2단계 인증 > 휴대폰 바꾸기'(남은 복구 코드 하나로) → 새 휴대폰에 등록. 복구 코드도 없으면 다른 관리자가 사용자 화면 '2단계 초기화', 관리자 모두면 `sudo docker compose -f docker-compose.yml exec api python -m app.cli reset-mfa admin --reason "휴대폰 분실"` |
@@ -710,6 +723,35 @@ sudo docker compose -f docker-compose.yml start api
 | 'DB 복원 기록 전에 남긴 앵커 n개를 대조하지 않았습니다' (노란 줄, 한 달) | 백업으로 DB 를 되돌림 — 그 사이에 남긴 앵커는 버려진 갈래 | 그 무렵 `backup.sh restore` 를 했다면 정상(감사로그 '백업으로 DB 복원'). 하지 않았다면 누군가 끝을 지우고 복원 기록을 꾸민 것 — '검증 실패'와 같이 조사 |
 | '감사 로그 위·변조 검증 실패' (로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대 DB 접속(서버 계정·`docker compose exec db` 사용 기록)을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
 | 알림 메일이 안 옴 | 릴레이 주소·포트·인증 | 환경설정 > 메일 서버 > 테스트의 오류 문구 확인 |
+
+### Docker 내부 대역
+
+특정 대역의 PC 만 화면이 열리지 않거나 로그가 오지 않고 다른 대역은 정상이면, 그 대역이 Docker 가 서버 안에서 쓰는 대역과 겹쳤을 수 있습니다. Docker 는 망마다 `172.17.0.0/16`~`172.31.0.0/16` 등에서 하나씩 스스로 고릅니다. 이 시스템은 망을 둘 쓰고, 설치가 끝날 때 'Docker 내부 대역'으로 보여 줍니다. 지금 쓰는 대역은 이렇게 봅니다:
+
+```bash
+sudo docker network inspect -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' $(sudo docker network ls -q --filter driver=bridge)
+```
+
+겹친 망의 이름이 `bridge` 나 `log-monitor_` 로 시작하지 않으면 다른 시스템의 망입니다. 아래 순서로는 바뀌지 않으므로 그 담당자가 망을 다시 만들어야 합니다.
+
+사내에서 쓰지 않는 대역을 정해 `/etc/docker/daemon.json` 에 적습니다. 아래의 `10.200`·`10.201` 은 예시입니다. 이미 있는 파일이면 있던 줄을 그대로 두고 두 줄을 더하며, 줄 사이에는 쉼표가 있어야 합니다. `data-root` 줄은 `--docker-data-root` 로 설치한 서버의 것입니다 — 있던 줄은 지우지 말고, 없던 서버에서는 넣지 마세요(Docker 가 다른 폴더를 보게 되어 이미지와 볼륨을 찾지 못합니다):
+
+```json
+{
+  "data-root": "/appl/docker",
+  "bip": "10.201.0.1/24",
+  "default-address-pools": [{ "base": "10.200.0.0/16", "size": 24 }]
+}
+```
+
+설치 폴더에서 망을 다시 만듭니다. 몇 분 동안 화면과 수집이 멈춥니다. 이 서버의 다른 컨테이너도 함께 멈추고, 재시작 정책이 없는 것은 끝난 뒤 직접 띄워야 합니다(`docker ps` 로 앞뒤를 견줌). `down` 에 `-v` 를 붙이면 DB 가 지워질 수 있으므로 붙이지 않습니다:
+
+```bash
+sudo dockerd --validate        # 'configuration OK' 가 나와야 다음으로 (Docker 23 미만이면 python3 -m json.tool /etc/docker/daemon.json)
+sudo docker compose -f docker-compose.yml --profile syslog down
+sudo systemctl restart docker
+sudo docker compose -f docker-compose.yml up -d --no-build --pull never      # syslog 수신기를 쓰면 --profile syslog 도
+```
 
 ### DB 계정 권한 (ADR-075)
 
@@ -856,6 +898,38 @@ Rocky Linux 9.9 + systemd(PID 1), Docker 없음, `--network none`, `/appl` 은 �
 - 규칙 관리(추가·SID 자동·끄기·미리보기), 사용자 그룹(DB팀 → MSSQL 로그만, 규칙 변경 403), 감사 로그 기록 — 15개 항목 모두 통과.
 - 업그레이드: DB 백업 생성, 화면에서 추가한 규칙이 남은 `alerts.yaml` 보존 + `alerts.yaml.new`, 이벤트·그룹 유지.
 - 복원: 백업으로 DB 를 다시 만들어 이벤트·사용자·그룹·마이그레이션(8개) 복원, 정상 기동.
+
+### 2026-12-31 설치·업그레이드·되돌리기 리허설 (0.9.5 묶음, Rocky 9 systemd 컨테이너, 인터넷 없음)
+
+- **묶음:** 프로그램 파일 454개 가운데 452개가 0.9.5 커밋과 같고, 나머지 `docker-compose.yml`·`.env.example` 은 이미지 이름 안전장치만 다름. `SHA256SUMS` 461줄 모두 맞음.
+- **0.9.4 → 0.9.5:** `--target /appl/log-monitor --pgdata /data/pgdata` 로 설치한 0.9.4 에 `preflight.sh --upgrade`(실패 0)·`install.sh --upgrade` — 18초, rc 0. `iis.json`·`mssql.json` 은 새것으로,
+  고친 `errors.json` 은 그대로 두고 `errors.json.new`·`alerts.yaml.new` 가 나옴. 올리기 전 로그와 `.env` 유지, DB 는 끊긴 망에만 있음. HTTPERR 의 503 과 한국어 ERRORLOG 의 로그인 실패가 사유·풀·계정·접속 IP·번호로 저장됨.
+- **새 설치:** Docker 가 없는 서버에 0.9.1 묶음의 `docker-installers/` 를 옮겨 `--install-docker --docker-data-root /appl/docker` 까지 — 47초, rc 0. 화면 API 로 로그인·2단계 인증 등록 뒤 에이전트 묶음을 받아
+  로그 위치를 비운 것과 적은 것(여러 곳) 모두 `settings.json` 에 맞게 들어감. Windows 경로가 아니면 422.
+- **되돌리기:** 0.9.4 폴더에서 `install.sh --upgrade` — 18초, rc 0, `docker network rm log-monitor_db` 됨, 로그 유지. 0.5.0 에이전트가 보내는 HTTPERR 줄도 0.9.4 가 버리지 않고 저장하지만 사유는 읽지 못함. 다시 0.9.5 로 올려도 rc 0.
+- **묶음 폴더에서 `docker compose up`:** 안내와 함께 멈추고 도는 컨테이너는 그대로.
+- 실제 IIS·SQL Server 가 있는 PC, 실제 서버의 firewalld·SELinux Enforcing 에서는 아직 확인하지 않음.
+
+### 2026-12-31 고친 적 없는 대시보드를 새것으로 (0.9.4 → 다음 판 시험 묶음, Rocky 9 systemd 컨테이너, 인터넷 없음)
+
+- **업그레이드:** 0.9.4 를 `--target /appl/log-monitor --pgdata /data/pgdata` 로 새로 설치하고 '오류 모니터링' 대시보드만 고친 뒤 `--upgrade` — 16초, rc 0. 고친 적 없는 `iis.json`·`mssql.json` 은 새 기본으로 바뀌고, 고친 `errors.json` 은 그대로 남고 `errors.json.new` 가 나옴. 한 번 더 올려도 같음.
+- **올린 뒤:** HTTPERR 의 503 과 한국어 ERRORLOG 의 로그인 실패가 사유·풀·계정·접속 IP·번호로 저장됨. 올리기 전 로그와 `.env` 유지.
+- 12-30 시험 묶음의 이미지에 프로그램 파일만 그날 코드로 바꿔 넣음(compose 파일은 같음).
+
+### 2026-12-30 IIS·SQL Server 로그, 묶음 폴더 보호 (0.9.4 → 다음 판 시험 묶음, Rocky 9 systemd 컨테이너, 인터넷 없음)
+
+- **업그레이드:** syslog 수신기까지 켠 0.9.4 에 로그를 넣고 `--upgrade --syslog` — 23초, rc 0. 로그·사용자·DB 위치 그대로, 올린 뒤의 수집과 백업 정상. 고친 적 없는 서버에도 `alerts.yaml.new`·`iis.json.new`·`mssql.json.new`·`errors.json.new` 가 나옴(기본값이 달라짐).
+- **새 설치:** `--target /appl/log-monitor --pgdata /data/pgdata`, 사전 점검 실패 0, rc 0. HTTPERR 의 503 과 한국어 ERRORLOG 의 로그인 실패를 넣어 사유·풀·계정·접속 IP·번호가 저장됨.
+- **설치 폴더가 아닌 곳에서 `docker compose … up`:** 설치 전, 0.9.4 가 도는 중, `.env.example` 을 `.env` 로 복사한 뒤, 올린 뒤 모두 안내와 함께 멈춤(rc 1). 컨테이너는 바뀌지 않고 수집도 계속됨.
+- 실제 IIS·SQL Server 가 있는 PC 에서는 아직 확인하지 않음.
+
+### 2026-12-29 망 나누기 업그레이드 (0.9.4 → 다음 판 시험 묶음, Rocky 9 systemd 컨테이너, 인터넷 없음)
+
+- **업그레이드:** syslog 수신기까지 켠 0.9.4 에 로그를 넣고 `--upgrade --syslog` — 21초, rc 0. 로그·사용자·마이그레이션 그대로, 올린 뒤의 syslog(UDP·TCP)와 수집도 들어옴.
+  기본 망에서 DB 는 이름으로도 주소로도 닿지 않고, DB 컨테이너에는 밖으로 나가는 길이 없음. 백업·복구 시험 정상. 다른 PC 의 접속 IP 가 수집 PC·감사로그에 그대로 남음.
+- **DB 를 다시 만든 직후 ssh 끊김(HUP):** 예전처럼 `start` 로 되살리면 옛 api 가 DB 를 찾지 못해 재시작을 되풀이했음(재현) → `up` 으로 바꿔 2초 만에 정상, 같은 명령으로 이어서 rc 0.
+- **되돌리기:** 0.9.4 의 compose 파일·이미지로 정상. 남은 망은 `docker network rm log-monitor_db` 로 지워짐.
+- **Docker 내부 대역 바꾸기(§12):** `data-root` 가 있는 `daemon.json` 에 두 줄을 더해 망 둘과 `bridge` 가 새 대역으로, 로그는 그대로. 쉼표가 빠진 파일은 `dockerd --validate` 가 잡음.
 
 ### 2026-12-29 설치·업그레이드 리허설 (0.9.4 묶음)
 

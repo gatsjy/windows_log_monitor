@@ -62,7 +62,7 @@ function lifecycle(alert, p) {
   if (p.kind === 'count' && p.first_event_at && p.window_sec) {
     const lag = (new Date(p.fired_at) - new Date(p.first_event_at)) / 1000;
     if (lag > Math.max(2 * p.window_sec, p.window_sec + 3600)) {
-      lines.push(`지연 수신된 로그 포함 · 발생 시각 ${fmtTime(p.first_event_at)} ~ ${fmtTime(p.last_event_at)}. 전송 지연과 PC 시계를 확인하세요.`);
+      lines.push(`지연 수신된 로그 포함 · 발생 시각 ${fmtTime(p.first_event_at)} ~ ${fmtTime(p.last_event_at)}. 에이전트를 새로 설치했거나 전송이 밀린 PC의 지난 로그일 수 있습니다. 아니면 PC 시계를 확인하세요.`);
     }
   }
   return lines.length ? html`<div class="ad-life">${lines.map((l) => html`<div>${l}</div>`)}</div>` : '';

@@ -4,8 +4,8 @@
 실제 에이전트(Fluent Bit)가 보내는 것과 같은 형태의 레코드를 /api/ingest 로 전송한다.
   - Windows 이벤트: 지금 에이전트(Fluent Bit 4.0)처럼 StringInserts 만 (이름은 서버가 붙인다, ADR-038).
     --event-data 면 이름을 보내는 에이전트(Fluent Bit 5.1 event_data_as_map)처럼 EventData 맵도
-  - IIS: tail 로 읽은 W3C 줄 그대로 (#Fields 머리줄 포함) → 서버가 해석
-  - MSSQL: 응용 프로그램 이벤트 로그(MSSQLSERVER) + ERRORLOG 줄
+  - IIS: tail 로 읽은 W3C 줄 그대로 (#Fields 머리줄 포함) → 서버가 해석. 접속 로그와 HTTP.sys 오류 로그(HTTPERR)
+  - MSSQL: 응용 프로그램 이벤트 로그(MSSQLSERVER) + ERRORLOG 줄. DB-01 은 영어, DB-02 는 한국어 SQL Server
 표준 라이브러리만 사용 — 설치 없이 실행 가능.
 
   python3 tools/simulate.py                       # 과거 24시간치 채우고 실시간 전송 계속
@@ -32,11 +32,12 @@ KST = timezone(timedelta(hours=9))
 # (이름, 종류, 이벤트 많고 적음 가중치)
 HOSTS = [
     ("WEB-01", "win", 1.4), ("WEB-02", "win", 1.2), ("APP-01", "win", 1.0), ("DB-01", "win", 0.8),
+    ("DB-02", "win", 0.5),
     ("DC-01", "win", 1.6), ("FILE-01", "win", 0.6), ("PC-ACC-012", "win", 0.4), ("PC-HR-007", "win", 0.3),
     ("lnx-proxy-01", "linux", 0.8),
 ]
 IIS_HOSTS = {"WEB-01": "W3SVC1", "WEB-02": "W3SVC2"}   # 웹 서버 (IIS 접속 로그)
-MSSQL_HOSTS = {"DB-01"}                               # DB 서버 (SQL Server)
+MSSQL_HOSTS = {"DB-01": "en", "DB-02": "ko"}           # DB 서버 (SQL Server) → 메시지 언어
 OFFLINE_HOST = "PC-HR-007"   # 과거 데이터만 있고 현재는 꺼진 PC
 STALE_HOST = "FILE-01"       # 시작 후 하트비트가 끊기는 PC
 
@@ -282,12 +283,26 @@ MSSQL_EVENTS = [
 ]
 
 
+# 한국어 SQL Server. 로그인 문장은 (메시지, StringInserts 의 이유) — 실제 에이전트는 이름·이유·주소를 따로 보낸다
+MSSQL_KO_LOGIN = [
+    (6, 18456, "사용자 '{user}'이(가) 로그인하지 못했습니다.", " 이유: 암호가 제공된 로그인의 암호와 일치하지 않습니다."),
+    (1, 18486, "사용자 '{user}'의 계정이 현재 잠겨 있으므로 로그인하지 못했습니다. 시스템 관리자가 잠금을 해제할 수 있습니다.", ""),
+]
+
+
 def mssql_event(host: str, at: datetime) -> dict:
-    _, event_id, level, keywords, template = random.choices(MSSQL_EVENTS, [e[0] for e in MSSQL_EVENTS])[0]
-    message = template.format(user=random.choice(["sa", "erp_app", "report"]), ip=random.choice(IPS + ATTACKER_IPS))
+    user, ip = random.choice(["sa", "erp_app", "report"]), random.choice(IPS + ATTACKER_IPS)
+    if MSSQL_HOSTS[host] == "ko":
+        _, event_id, text, reason = random.choices(MSSQL_KO_LOGIN, [e[0] for e in MSSQL_KO_LOGIN])[0]
+        level, keywords, client = 0, "0x90000000000000", f" [클라이언트: {ip}]"
+        message, inserts = text.format(user=user) + reason + client, [user, reason, client]
+    else:
+        _, event_id, level, keywords, template = random.choices(MSSQL_EVENTS, [e[0] for e in MSSQL_EVENTS])[0]
+        message = template.format(user=user, ip=ip)
+        inserts = [message]
 
     def fn():
-        return ("Application", "MSSQLSERVER", "", event_id, level, keywords, message, [message])
+        return ("Application", "MSSQLSERVER", "", event_id, level, keywords, message, inserts)
     return win_record(host, at, fn)
 
 
@@ -297,6 +312,8 @@ def mssql_errorlog(host: str, at: datetime) -> list[dict]:
             "file": r"C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Log\ERRORLOG",
             "date": at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")}
     kind = random.choices(["login", "backup", "logfull", "info"], [6, 3, 0.4, 4])[0]
+    if MSSQL_HOSTS[host] == "ko":
+        return [{**base, "log": f"{stamp} {line}"} for line in mssql_errorlog_ko(kind)]
     if kind == "login":
         user, ip = random.choice(["sa", "erp_app"]), random.choice(ATTACKER_IPS + IPS)
         lines = [f"{stamp} Logon       Error: 18456, Severity: 14, State: 8.",
@@ -309,6 +326,21 @@ def mssql_errorlog(host: str, at: datetime) -> list[dict]:
     else:
         lines = [f"{stamp} spid15s     Starting up database 'ERP'."]
     return [{**base, "log": line} for line in lines]
+
+
+def mssql_errorlog_ko(kind: str) -> list[str]:
+    user, ip = random.choice(["sa", "erp_app"]), random.choice(ATTACKER_IPS + IPS)
+    if kind == "login" and random.random() < 0.2:
+        return [f"로그온       사용자 '{user}'이(가) 로그인했습니다. SQL Server 인증을 사용하여 연결되었습니다. [클라이언트: {ip}]"]
+    if kind == "login":
+        return ["로그온       오류: 18456, 심각도: 14, 상태: 8.",
+                f"로그온       사용자 '{user}'이(가) 로그인하지 못했습니다. 이유: 암호가 제공된 로그인의 암호와 일치하지 않습니다. [클라이언트: {ip}]"]
+    if kind == "backup":
+        return ["spid54      DBCC CHECKDB (ERP)이(가) sa에 의해 실행되었으며 0개의 오류를 발견하고 0개의 오류를 복구했습니다."]
+    if kind == "logfull":
+        return ["spid62      오류: 9002, 심각도: 17, 상태: 2.",
+                "spid62      'LOG_BACKUP'(으)로 인해 데이터베이스 'ERP'의 트랜잭션 로그가 꽉 찼습니다."]
+    return ["spid15s     데이터베이스 'ERP'을(를) 시작하는 중입니다."]
 
 
 # -------------------------------------------------------------------- IIS
@@ -346,6 +378,32 @@ def iis_record(host: str, at: datetime) -> dict:
     line = (f"{t:%Y-%m-%d %H:%M:%S} 10.10.1.{10 if host == 'WEB-01' else 11} GET {url} {query} 443 {user} {ip} "
             f"{random.choice(AGENTS)} - {status} 0 0 {taken}")
     return {"date": _date(at), "log": line, "file": iis_file(host, at), "agent_host": host, "log_source": "iis"}
+
+
+# HTTP.sys 오류 로그: 사이트에 전달되지 못한 요청. 열 순서는 Windows 11/2025 (HTTPERR_HEADER 는 그 머리줄)
+HTTPERR_HEADER = ("#Fields: date time c-ip c-port s-ip s-port cs-version cs-method cs-uri streamid streamid_ex sc-status "
+                  "s-siteid s-reason s-queuename transport fault-code extended-fault-code")
+HTTPERR_LINES = [
+    # (가중치, 요청, 상태, 사이트, 사유, 응용 프로그램 풀)
+    (30, "- - -", "-", "-", "Timer_ConnectionIdle", "-"),
+    (6, "HTTP/1.1 GET /", "400", "-", "Hostname", "-"),
+    (3, "HTTP/1.1 GET /cgi-bin/.%2e/.%2e/bin/sh", "400", "-", "URL", "-"),
+    (3, "HTTP/1.1 GET /api/orders?id=7", "503", "1", "AppOffline", "ERPPool"),
+    (1, "HTTP/1.1 POST /api/orders", "503", "1", "QueueFull", "ERPPool"),
+    (2, "HTTP/1.1 GET /api/report", "-", "1", "Connection_Abandoned_By_ReqQueue", "ReportPool"),
+    (2, "HTTP/1.1 GET /static/app.js", "-", "1", "Timer_MinBytesPerSecond", "ERPPool"),
+]
+
+
+def httperr_record(host: str, at: datetime, line: str | None = None) -> dict:
+    if line is None:
+        _, request, status, site, reason, pool = random.choices(HTTPERR_LINES, [e[0] for e in HTTPERR_LINES])[0]
+        ip = random.choice(ATTACKER_IPS if status == "400" else IPS[:4])
+        t = at.astimezone(timezone.utc)
+        line = (f"{t:%Y-%m-%d %H:%M:%S} {ip} {random.randint(40000, 65000)} 10.10.1.{10 if host == 'WEB-01' else 11} 443 "
+                f"{request} - - {status} {site} {reason} {pool} TCP - -")
+    return {"date": _date(at), "log": line, "file": r"C:\Windows\System32\LogFiles\HTTPERR\httperr1.log",
+            "agent_host": host, "log_source": "iis"}
 
 
 # ----------------------------------------------------------------- Linux
@@ -399,8 +457,10 @@ def make_records(host: str, kind: str, at: datetime) -> list[dict]:
     if kind == "linux":
         return [linux_record(host, at)]
     roll = random.random()
-    if host in IIS_HOSTS and roll < 0.55:
+    if host in IIS_HOSTS and roll < 0.5:
         return [iis_record(host, at)]
+    if host in IIS_HOSTS and roll < 0.55:
+        return [httperr_record(host, at)]
     if host in MSSQL_HOSTS and roll < 0.2:
         return [mssql_event(host, at)]
     if host in MSSQL_HOSTS and roll < 0.35:
@@ -408,9 +468,17 @@ def make_records(host: str, kind: str, at: datetime) -> list[dict]:
     return with_logoff(host, win_record(host, at))
 
 
+# IIS·SQL Server 로그를 받지 않지만 그 PC 에 있거나(available), 받게 했지만 위치를 찾지 못한(missing) PC — 수집 PC 화면의 안내를 보려고
+LOG_STATES = {"APP-01": {"iis": "available"}, "FILE-01": {"mssql": "missing"}}
+
+
 def heartbeat(host: str) -> dict:
-    return {"type": "heartbeat", "agent_host": host, "config_version": "0.2.0",
-            "date": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
+    record = {"type": "heartbeat", "agent_host": host, "config_version": "0.5.0",
+              "date": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
+    if dict((h, kind) for h, kind, _ in HOSTS)[host] == "win":   # Linux 에이전트는 보내지 않는다
+        record |= {"iis": "on" if host in IIS_HOSTS else "off", "mssql": "on" if host in MSSQL_HOSTS else "off",
+                   **LOG_STATES.get(host, {})}
+    return record
 
 
 class Sender:
@@ -455,7 +523,8 @@ def attack_burst(at: datetime) -> list[dict]:
 def backfill(sender: Sender, hours: float, per_hour: int) -> None:
     now = datetime.now(timezone.utc)
     start = now - timedelta(hours=hours)
-    records = [iis_header(h, start) for h in IIS_HOSTS]   # IIS 는 파일마다 머리줄이 먼저 나온다
+    # IIS 는 파일마다 머리줄이 먼저 나온다
+    records = [r for h in IIS_HOSTS for r in (iis_header(h, start), httperr_record(h, start, HTTPERR_HEADER))]
     for host, kind, weight in HOSTS:
         n = int(hours * per_hour * weight)
         for _ in range(n):
@@ -476,7 +545,8 @@ def run_live(sender: Sender, rate: float, duration: float = 0) -> None:
     started = time.time()
     last_hb = 0.0
     weights = [w for _, _, w in HOSTS]
-    sender.send([iis_header(h, datetime.now(timezone.utc)) for h in IIS_HOSTS])
+    started_at = datetime.now(timezone.utc)
+    sender.send([r for h in IIS_HOSTS for r in (iis_header(h, started_at), httperr_record(h, started_at, HTTPERR_HEADER))])
     while duration <= 0 or time.time() - started < duration:
         now = datetime.now(timezone.utc)
         batch = []

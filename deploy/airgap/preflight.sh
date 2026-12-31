@@ -153,7 +153,7 @@ if [ -n "$PGDATA_DIR" ]; then
     warn "DB 데이터($PGDATA_DIR)가 Docker 데이터와 같은 파일 시스템($(mount_of "$DROOT"))입니다 — 다른 디스크에 두려던 것이면 경로를 확인하세요"
   fi
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    VOL=$( (cd "$BUNDLE" && docker compose -f docker-compose.yml config 2>/dev/null) | pgdata_name_from_config)
+    VOL=$( (cd "$BUNDLE" && WLM_API_IMAGE=x docker compose -f docker-compose.yml config 2>/dev/null) | pgdata_name_from_config)
     REC=""; [ ! -f "$TARGET/.env" ] || REC=$(sed -n 's/^WLM_PGDATA_DIR=\([^ #]*\).*/\1/p' "$TARGET/.env" | tail -1)
     PLAN=$(pgdata_decide "$([ "$UPGRADE" = 1 ] && echo upgrade || echo new)" "${VOL:-log-monitor_pgdata}" "$PGDATA_DIR" "$REC")
     case "$PLAN" in error\ *) bad "--pgdata: ${PLAN#error }" ;; *) ok "--pgdata: ${PLAN%% *} ${PLAN#* }" ;; esac

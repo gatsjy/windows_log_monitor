@@ -34,6 +34,29 @@ rc=0
   if same_content "$WORK/x" "$WORK/z"; then exit 2; fi ) || rc=$?
 [ "$rc" = 0 ] || fail "same_content without cmp (rc=$rc: 1 same→differ, 2 differ→same, 3 cmp still visible)"
 
+echo "== is_old_default (고친 적 없는 대시보드만 새 기본으로)"
+LIST="$REPO/deploy/airgap/dashboard-defaults.sha256"
+# 지금 기본도 목록에 있어야 다음 버전이 알아본다 — 대시보드를 바꾸면 그 해시를 더한다:
+#   printf '%s  dashboards/<이름>.json\n' "$(tr -d '\r' < config/dashboards/<이름>.json | sha256sum | cut -d' ' -f1)" >> deploy/airgap/dashboard-defaults.sha256
+n=0
+for f in "$REPO"/config/dashboards/*.json; do
+  n=$((n + 1))
+  is_old_default "$f" "dashboards/${f##*/}" "$LIST" || fail "dashboards/${f##*/}: add its hash to deploy/airgap/dashboard-defaults.sha256 (the command is in this test)"
+done
+[ "$n" -gt 0 ] || fail "no default dashboards found"
+if grep -vqE '^[0-9a-f]{64}  dashboards/[a-z0-9_-]+\.json$' "$LIST"; then fail "dashboard-defaults.sha256: only '<sha256>  dashboards/<name>.json' lines"; fi
+D="$WORK/iis.json"; L="$WORK/list"
+printf '{"title": "old"}\n' > "$D"
+printf '%s  dashboards/iis.json\r\n' "$(sha256sum < "$D" | cut -d' ' -f1)" > "$L"     # 목록이 CRLF 여도
+is_old_default "$D" dashboards/iis.json "$L" || fail "an old default must be recognised"
+printf '{"title": "old"}\r\n' > "$D"
+is_old_default "$D" dashboards/iis.json "$L" || fail "CRLF of the installed file is not an edit"
+! is_old_default "$D" dashboards/mssql.json "$L" || fail "the default of another dashboard is not this one's"
+printf '{"title": "mine"}\n' > "$D"
+! is_old_default "$D" dashboards/iis.json "$L" || fail "an edited dashboard must be kept"
+! is_old_default "$D" dashboards/iis.json "$WORK/none" 2>/dev/null || fail "without the list nothing is replaced"
+! is_old_default "$WORK/none" dashboards/iis.json "$L" 2>/dev/null || fail "an unreadable file must be kept"
+
 echo "== normalize_program_files (root: $ROOT)"
 # 묶음 — make-bundle.sh 가 만든 모양을 줄여서
 B="$WORK/bundle"

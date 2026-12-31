@@ -13,13 +13,14 @@ import { exportCsv } from '../exportcsv.js';
 import { icon } from '../icons.js';
 import { categoryLabel, levelLabel, sourceLabel } from '../levels.js';
 import { mergePage } from '../livemerge.js';
+import { MAX_COLS, RAW_COL, columnChoices, columnLabel, columnState, isWholeView, kindOf, quickOf, toggleQuick, valueNote, viewOf } from '../logviews.js';
 import { alignSeries, logHistogram } from '../loghist.js';
 import { setLive, setPage } from '../pagebar.js';
 import { closePopover, openPopover } from '../popover.js';
 import { addTerm, dropKey, includedValues, parseTerms, setKey, setLevels } from '../querylang.js';
 import { searchChanged, setSearchContext } from '../searchctx.js';
 import { serverBar } from '../serverbar.js';
-import { errorBox, fmtDuration, fmtNum, html, pastRanges, popRange, pushParams, qs, replaceParams, store, toast, tzOffset, ts } from '../util.js';
+import { errorBox, fmtDuration, fmtNum, html, pastRanges, popRange, pushParams, qs, replaceParams, store, toast, tzOffset, ts, wheelX } from '../util.js';
 
 // 로그온 세션 (B-63): LogonType → 방식
 const LOGON_TYPES = { 2: '대화형', 3: '네트워크', 4: '배치', 5: '서비스', 7: '잠금 해제', 8: '네트워크(평문)', 9: '새 자격 증명', 10: '원격 데스크톱', 11: '캐시된 자격 증명' };
@@ -30,12 +31,8 @@ const STATS_FIELDS = [['user', '사용자'], ['host', 'PC'], ['ip', 'IP'], ['eve
 const FIELD_LABEL = Object.fromEntries(STATS_FIELDS);
 const INT_FIELDS = new Set(['event_id', 'level']);
 const MONO_FIELDS = new Set(['user', 'account', 'ip', 'event_id']);
-// 목록에 더 볼 열 (B-65 3단계, URL cols=): 기본 열(수준·시각·PC·채널·이벤트 ID·공급자·메시지)에 없는 것과 원본 필드 f.<경로>. 서버도 6개까지
-const COL_CHOICES = [['user', '사용자'], ['ip', 'IP'], ['category', '분류'], ['source', '소스']];
-const MAX_COLS = 6;
-const RAW_COL = /^f\.(?=[^\s,]*[^.\s,])[^\s,]+$/;   // 점만 있는 경로('f..')는 서버가 400 — 화면에서 먼저 막는다
-// 채널·공급자는 기본 열이 됐다 — 예전 링크의 cols=channel 은 조용히 빠진다(같은 값이 두 번 보이지 않게)
-const colLabel = (c) => Object.fromEntries(COL_CHOICES)[c] ?? c.replace(/^f\./, '');
+// 목록에 더 볼 열 (B-65 3단계, URL cols=): 기본 열(수준·시각·PC·채널·이벤트 ID·공급자·메시지)에 없는 것과 원본 필드 f.<경로>.
+// IIS·SQL Server 보기는 고르지 않아도 맞는 열이 붙는다 (logviews.js columnState)
 const colValue = (c, v) => (v == null ? null : c === 'category' ? categoryLabel(v) : c === 'source' ? sourceLabel(v) : v);
 
 const PAGE = 100;
@@ -52,16 +49,13 @@ const SUMMARY_LONG_MS = 300_000;// 하루가 넘는 기간은 세는 데 오래 
 const LIVE_KEY = 'wlm.events.live';
 const LAST_ID = '9223372036854775807';   // cursor '시각|번호' 에서 '그 시각의 모든 로그까지'
 
-function parseCols(text) {
-  const ok = (c) => COL_CHOICES.some(([k]) => k === c) || RAW_COL.test(c);
-  return [...new Set(String(text || '').split(',').map((c) => c.trim()).filter(ok))].slice(0, MAX_COLS);
-}
-
 export async function mount(root, params) {
   const initial = filterState({ since: '24h', ...params }, { showTime: true });
   let state = initial.state;
-  let cols = parseCols(params.cols);
-  const urlParams = () => ({ ...state, cols: cols.join(',') });   // 열은 검색 조건이 아니라 state 밖에 — 주소에만
+  const columns = columnState(params.cols, state.query);
+  let view = viewOf(state.query);   // 서버 로그 보기(IIS · SQL Server). 문장에서 읽는다 — 아니면 null
+  let cols = columns.list(state.query);
+  const urlParams = () => ({ ...state, cols: columns.param(state.query) });   // 열은 검색 조건이 아니라 state 밖에 — 주소에만 (보기의 기본 열은 적지 않는다)
   if (initial.changed) replaceParams('events', urlParams());
   let servers = null;    // 위쪽 PC 탭 (serverbar.js)
   let bar = null;        // 필터 막대는 PC·채널 목록을 받은 뒤에 생긴다 — 그 전의 조작은 state 로 받고 생기면 맞춘다
@@ -112,7 +106,15 @@ export async function mount(root, params) {
   const hostsEl = piece('srv-bar', '');
   const leadEl = piece('fb-lead', html`<div class="seg" role="group" aria-label="보기" data-tab><button type="button" data-v="list" class="on" aria-pressed="true">목록</button><button type="button" data-v="stats" aria-pressed="false">통계</button><button type="button" data-v="sessions" aria-pressed="false">세션</button><button type="button" data-v="fields" aria-pressed="false">필드</button></div>
     <p class="kbd-hint muted"><kbd>↑</kbd><kbd>↓</kbd> 이동 <kbd>Enter</kbd> 상세 <kbd>Esc</kbd> 닫기</p>`);
-  const tailEl = piece('fb-actions', html`<button class="btn ghost sm" type="button" data-cols title="표시할 열 선택">${icon('columns', 18)}<span class="lbl">열</span></button>
+  // 서버 로그 보기의 빠른 조건: '자주 찾는 이벤트 ID' 자리에 대신 선다 (logs.css) — 줄이 늘지 않아 표가 밀리지 않는다
+  const quickEl = piece('fb-ids fb-quick', '');
+  quickEl.hidden = true;
+  quickEl.setAttribute('role', 'group');
+  wheelX(quickEl);
+  const barEls = document.createDocumentFragment();
+  barEls.append(leadEl, quickEl);
+  const tailEl = piece('fb-actions', html`<a class="btn ghost sm" data-dash hidden>${icon('dashboard', 18)}<span class="lbl">대시보드</span></a>
+    <button class="btn ghost sm" type="button" data-cols title="표시할 열 선택">${icon('columns', 18)}<span class="lbl">열</span></button>
     ${can('dashboards.edit') ? html`<button class="btn ghost sm icon" type="button" data-dash-add title="대시보드에 추가" aria-label="대시보드에 추가">${icon('chartAdd', 18)}</button>` : ''}`);
 
   const rowsEl = root.querySelector('[data-rows]');
@@ -120,23 +122,67 @@ export async function mount(root, params) {
   const scrollEl = root.querySelector('[data-scroll]');
   const nav = rowNavigator(rowsEl, { lookup: (k) => byId.get(k), more: () => { if (cursor && !loadingMore) loadMore(); } });
   const headEl = root.querySelector('[data-head]');
-  const extraOf = (ev) => cols.map((c, j) => ({ label: colLabel(c), value: colValue(c, ev.cols?.[j] ?? null) }));
+  const colLabel = (c) => columnLabel(c, view);
+  const extraOf = (ev) => cols.map((c, j) => ({ label: colLabel(c), value: colValue(c, ev.cols?.[j] ?? null), note: valueNote(c, ev.cols?.[j]) }));
   const rowHtml = (ev, opt = {}) => eventRow(ev, ev.id, { ...opt, extra: extraOf(ev) });
+  let headFor = null;
   function renderHead() {
+    const same = JSON.stringify([view?.id, cols]);
+    if (headFor === same) return;   // 열이 그대로면 갈아 끼우지 않는다 (누르던 '열 제거'가 사라지지 않게)
+    headFor = same;
     headEl.innerHTML = eventHead(cols.map((c) => html`${colLabel(c)}<button type="button" class="btn ghost sm x" data-col-remove="${c}"
       aria-label="${colLabel(c)} 열 제거" title="열 제거">${icon('close')}</button>`));
   }
-  renderHead();
   headEl.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-col-remove]');
     if (b) setCols(cols.filter((c) => c !== b.dataset.colRemove));
   });
+  /** next: 고른 열, null = 기본 열로 */
   function setCols(next) {
-    cols = next;
-    renderHead();
+    if (next) columns.choose(state.query, next); else columns.reset(state.query);
+    syncView();
     replaceParams('events', urlParams());
     load();
   }
+
+  /** 서버 로그 보기에 로그가 하나도 없을 때: 옛 에이전트는 상태도 알리지 않아 수집 PC 화면에 줄이 없다 — 무엇을 할지 여기서 말한다 */
+  const noLogs = () => html`이 기간에 받은 ${view.name} 로그가 없습니다.<br>
+    ${view.id === 'iis' ? '웹 서버' : 'DB 서버'}의 에이전트를 ${can('agents.deploy') ? html`<a href="#/agents/install">새 설치 묶음</a>` : '새 설치 묶음'}으로 다시 설치하면 수집합니다.
+    이미 설치했으면 <a href="#/agents">수집 PC</a> 화면에서 상태를 확인하세요.`;
+
+  /** 문장이 바뀌면 보기·열·빠른 조건을 맞춘다. 불러오기 전에 부른다 — 열이 정해진 뒤 한 번만 묻게 */
+  function syncView() {
+    const before = quickEl.dataset.view ?? '';
+    view = viewOf(state.query);
+    cols = columns.list(state.query);
+    const quick = quickOf(state.query);
+    renderHead();
+    // IIS 접속 로그의 공급자는 늘 'IIS' 다. Windows 이벤트만 볼 때는 어느 서비스인지 알려 준다
+    headEl.closest('table').classList.toggle('no-src', view?.id === 'iis' && kindOf(state.query)?.id !== 'service');
+    // 보기가 같으면 단추는 그대로 두고 눌린 표시만 바꾼다 — 누르는 순간 입력 칸이 문장을 확정해 다시 그리면 첫 클릭이 사라진다
+    if (before !== (view?.id ?? '')) {
+      quickEl.dataset.view = view?.id ?? '';
+      quickEl.hidden = !view;
+      quickEl.scrollLeft = 0;
+      quickEl.setAttribute('aria-label', view ? `${view.name} 로그 빠른 조건` : '');
+      quickEl.innerHTML = html`${view?.quick.map((q) => html`<button type="button" class="chip" data-quick="${q.id}" title="${q.title}">${q.code ? html`<span class="mono">${q.code}</span>` : ''}${q.label}</button>`)}`;
+      const dash = tailEl.querySelector('[data-dash]');
+      dash.hidden = !view;
+      if (view) { dash.href = view.dashboard; dash.title = `${view.name} 대시보드 열기`; }
+    }
+    quickEl.querySelectorAll('[data-quick]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.quick === quick?.id);
+      b.setAttribute('aria-pressed', String(b.dataset.quick === quick?.id));
+    });
+  }
+  syncView();
+  quickEl.addEventListener('click', (e) => {
+    const id = e.target.closest('[data-quick]')?.dataset.quick;
+    if (!id) return;
+    let next;
+    try { next = toggleQuick(sentence(), id); } catch (err) { toast(err.message, { type: 'error' }); return; }   // PC 를 많이 골라 문장이 500자를 넘을 때
+    if (next !== sentence()) applySentence(next);
+  });
   // 이전 구간 (B-65): 막대로 고를 때마다 떠난 구간을 브라우저 기록에 쌓는다
   const updateBack = () => hist.setBack(pastRanges().length > 0);
   // 주소가 같아진 기록(구간을 고른 뒤 구간을 다시 해제)으로 돌아가면 hashchange 가 없어 화면이 그대로다 — 단추도 따라 맞춘다(검토에서 재현)
@@ -351,7 +397,7 @@ export async function mount(root, params) {
       cursor = page.next_cursor;
       Object.keys(full).forEach((k) => delete full[k]);
       if (tab === 'fields') renderFields();
-      rowsEl.innerHTML = items.length ? html`${items.map((ev) => rowHtml(ev))}` : emptyRow('조건에 맞는 로그가 없습니다.', cols.length);
+      rowsEl.innerHTML = items.length ? html`${items.map((ev) => rowHtml(ev))}` : emptyRow(isWholeView(state.query, state.since, state.until) ? noLogs() : '조건에 맞는 로그가 없습니다.', cols.length);
       nav.restore(kept);
       kept = null;
       renderFoot();
@@ -609,7 +655,8 @@ export async function mount(root, params) {
       if (!kind) return;
       closePopover();
       if (kind === 'stats') exportCsv('/api/stats/group', { ...state, ...lastStats }, { what: '통계 표' });
-      else exportCsv('/api/events', { ...state, cols: cols.join(',') }, { what: '로그 목록(최대 1만 건)', format: kind });
+      // 사용자·IP 는 파일에 늘 있다 — 저절로 붙은 열 때문에 같은 칸이 두 번 들어가지 않게 (직접 고른 열은 그대로)
+      else exportCsv('/api/events', { ...state, cols: (columns.isDefault(state.query) ? cols.filter((c) => RAW_COL.test(c)) : cols).join(',') }, { what: '로그 목록(최대 1만 건)', format: kind });
     });
   });
   tailEl.querySelector('[data-cols]').addEventListener('click', openCols);
@@ -621,20 +668,23 @@ export async function mount(root, params) {
   async function openCols() {
     const body = openDrawer({ title: '열 선택', subtitle: `최대 ${MAX_COLS}개. 선택한 열은 주소에 포함됩니다.` });
     let picked = [...cols];
+    const choices = columnChoices(view);
+    const listed = (c) => choices.some(([k]) => k === c);
     const known = await api.get('/api/fields').then((r) => r.items.map((f) => `f.${f.path}`)).catch(() => []);
     const draw = () => {
       body.innerHTML = html`
-        <div class="col-choices">${COL_CHOICES.map(([k, l]) => html`
+        <div class="col-choices">${choices.map(([k, l]) => html`
           <label><input type="checkbox" data-col="${k}" ${picked.includes(k) ? 'checked' : ''}> ${l}</label>`)}</div>
         <div class="section-title">원본 필드</div>
         <div class="toolbar">
           <input class="input grow mono" data-raw list="col-raw-fields" placeholder="f.EventData.LogonType" aria-label="원본 필드 경로">
           <button class="btn" type="button" data-raw-add>추가</button></div>
         <datalist id="col-raw-fields">${known.slice(0, 300).map((p) => html`<option value="${p}"></option>`)}</datalist>
-        ${picked.filter((c) => RAW_COL.test(c)).length ? html`<ul class="col-raw">${picked.filter((c) => RAW_COL.test(c)).map((c) => html`
+        ${picked.some((c) => !listed(c)) ? html`<ul class="col-raw">${picked.filter((c) => !listed(c)).map((c) => html`
           <li><span class="mono">${c}</span><button class="btn ghost sm" type="button" data-raw-remove="${c}">제거</button></li>`)}</ul>` : ''}
         <p class="muted small">${picked.length}/${MAX_COLS}개 선택. 선택한 순서로 표시됩니다.</p>
-        <div class="toolbar"><button class="btn primary" type="button" data-apply>적용</button><button class="btn ghost" type="button" data-clear>모두 제거</button></div>`;
+        <div class="toolbar"><button class="btn primary" type="button" data-apply>적용</button><button class="btn ghost" type="button" data-clear>모두 제거</button>
+          ${view ? html`<button class="btn ghost" type="button" data-default>기본 열로</button>` : ''}</div>`;
       body.querySelectorAll('[data-col]').forEach((c) => c.addEventListener('change', () => {
         picked = c.checked ? [...picked, c.dataset.col] : picked.filter((x) => x !== c.dataset.col);
         draw();
@@ -653,6 +703,7 @@ export async function mount(root, params) {
         draw();
       }));
       body.querySelector('[data-clear]').addEventListener('click', () => { picked = []; draw(); });
+      body.querySelector('[data-default]')?.addEventListener('click', () => { closeDrawer(); setCols(null); });
       body.querySelector('[data-apply]').addEventListener('click', () => {
         if (picked.length > MAX_COLS) { toast(`열은 최대 ${MAX_COLS}개까지 선택할 수 있습니다.`, { type: 'error' }); return; }
         closeDrawer();
@@ -794,16 +845,17 @@ export async function mount(root, params) {
     if (bar?.broken) { toast('검색 문장의 오류를 수정하세요.', { type: 'error' }); return; }   // 고치던 글을 덮지 않는다
     if (bar) { bar.applySentence(text); return; }
     state = { ...state, query: text };
+    syncView();
     replaceParams('events', urlParams());
     load();
     searchChanged();
   }
 
   filterBar(root.querySelector('[data-filter]'), state, {
-    slots: { tools: toolsEl, hosts: hostsEl, chart: histEl, lead: leadEl, tail: tailEl },
-    onChange: (next) => { if (disposed) return; state = next; replaceParams('events', urlParams()); load(); searchChanged(); },
+    slots: { tools: toolsEl, hosts: hostsEl, chart: histEl, lead: barEls, tail: tailEl },
+    onChange: (next) => { if (disposed) return; state = next; syncView(); replaceParams('events', urlParams()); load(); searchChanged(); },
     loadedAt: () => loadedAt,
-    linkParams: () => ({ cols: cols.join(',') }),
+    linkParams: () => ({ cols: columns.param(state.query) }),
   }).then((b) => {
     if (disposed) { b.destroy(); return; }
     bar = b;

@@ -1,10 +1,12 @@
 """IIS 열 순서 영속화(ADR-037, BACKLOG B-08) 통합 테스트: 요청 사이·서버 재시작·멈춘 사이 새 파일·실패한 요청·정리,
-그리고 MSSQL 줄마다(0.3.0)·묶음(0.4.0) 레코드를 섞어 넣어도 같게 세는지."""
+MSSQL 줄마다(0.3.0)·묶음(0.4.0) 레코드를 섞어 넣어도 같게 세는지, HTTPERR 의 열 순서와 IIS 대시보드의 건수."""
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -195,3 +197,81 @@ def test_custom_layout_ip_and_user_are_searchable_and_counted(client):
     r = client.get("/api/stats/top", params={**params, "field": "user"}, headers=CSRF)
     assert [(i["value"], i["n"]) for i in r.json()["items"]] == [("yoon", 2), ("seo", 1)]
     assert len(_items(client, host="WEB-T1", ip="198.51.100.41")) == 1
+
+
+# ------------------------------------------------------------- HTTP.sys 오류 로그 (HTTPERR)
+
+HTTPERR_FILE = r"C:\Windows\System32\LogFiles\HTTPERR\httperr1.log"
+HTTPERR_FIELDS = "date time c-ip s-reason sc-status s-queuename cs-method cs-uri"   # 관리자가 필드를 고른 서버 — 기본 순서로는 못 읽는다
+
+
+def _err(ip="198.51.100.60", tail="AppOffline 503 EMRPool GET /emr/login?x=1"):
+    return f"{datetime.now(UTC):%Y-%m-%d %H:%M:%S} {ip} {tail}"
+
+
+def test_httperr_layout_is_stored_and_survives_a_restart(client):
+    from app import repository
+
+    _ingest(client, [_iis("WEB-E1", HTTPERR_FILE, "#Fields: " + HTTPERR_FIELDS)])
+    assert sql("SELECT dir, fields FROM iis_layouts WHERE host = 'WEB-E1'") == \
+        [("C:/Windows/System32/LogFiles/HTTPERR", HTTPERR_FIELDS)]
+    repository.forget_iis_layouts()
+    _ingest(client, [_iis("WEB-E1", HTTPERR_FILE, _err()),
+                     _iis("WEB-E1", HTTPERR_FILE.replace("1.log", "2.log"), _err(ip="198.51.100.61"))])   # 머리줄을 못 받은 다음 파일
+    items = {i["src_ip"]: i for i in _items(client, host="WEB-E1")}
+    assert set(items) == {"198.51.100.60", "198.51.100.61"}
+    assert all((i["channel"], i["event_id"], i["level"], i["category"]) == ("IIS/HTTPERR", 503, 2, "iis") for i in items.values())
+    first, second = (_event(client, items[ip])["raw"]["iis"] for ip in ("198.51.100.60", "198.51.100.61"))
+    assert (first["reason"], first["app_pool"], first["uri_query"], "_layout" in first) == ("AppOffline", "EMRPool", "x=1", False)
+    assert second["_layout"] == "site"
+
+
+def test_httperr_and_access_logs_in_one_folder_keep_their_own_layout_in_db(client):
+    from app import repository
+
+    folder = "D:\\weblogs\\"
+    _ingest(client, [_iis("WEB-E2", folder + "u_ex261018.log", "#Fields: " + FIELDS)])
+    _ingest(client, [_iis("WEB-E2", folder + "httperr1.log", "#Fields: " + HTTPERR_FIELDS)])   # 폴더의 더 새 머리줄
+    repository.forget_iis_layouts()
+    _ingest(client, [_iis("WEB-E2", folder + "u_ex261019.log", _line(user="moon", ip="198.51.100.62")),
+                     _iis("WEB-E2", folder + "httperr2.log", _err(ip="198.51.100.63"))])
+    items = {i["src_ip"]: i for i in _items(client, host="WEB-E2")}
+    assert {ip: (i["channel"], i["event_id"], i["username"]) for ip, i in items.items()} == \
+        {"198.51.100.62": ("IIS", 401, "moon"), "198.51.100.63": ("IIS/HTTPERR", 503, None)}
+
+
+def _dashboard_widgets():
+    here = Path(__file__).resolve()   # 저장소: server/tests → ../../config, 컨테이너: /app/tests → /app/config
+    file = next(f for p in (here.parents[1], here.parents[2]) if (f := p / "config" / "dashboards" / "iis.json").exists())
+    return json.loads(file.read_text(encoding="utf-8"))["widgets"]
+
+
+def test_dashboard_request_counts_leave_out_httperr_and_error_counts_include_it(client):
+    file = DIR + r"\u_ex261022.log"
+    _ingest(client, [_iis("WEB-E3", file, "#Fields: " + FIELDS), _iis("WEB-E3", file, _line(status=200)),
+                     _iis("WEB-E3", file, _line(status=403)), _iis("WEB-E3", file, _line(status=500)),
+                     _iis("WEB-E3", HTTPERR_FILE, "#Fields: " + HTTPERR_FIELDS), _iis("WEB-E3", HTTPERR_FILE, _err()),
+                     _iis("WEB-E3", HTTPERR_FILE, _err(tail="Hostname 400 - GET /")),
+                     *[_iis("WEB-E3", HTTPERR_FILE, _err(tail="Timer_ConnectionIdle - - - -"))] * 3])
+    widgets = {w["title"]: w for w in _dashboard_widgets()}
+
+    def count(title):
+        r = client.get("/api/stats/count", params={"since": "1h", "host": "WEB-E3", **widgets[title]["query"]}, headers=CSRF)
+        assert r.status_code == 200, r.text
+        return r.json()["current"]
+
+    assert (count("요청 수"), count("인증 실패·차단 (401·403·429)"), count("서버 오류 (5xx), HTTPERR 포함")) == (3, 1, 2)
+    # 사유·응용 프로그램 풀 위젯은 HTTPERR 만, 평범하게 끝난 연결은 빼고
+    for title, expected in (("전달되지 못한 요청의 사유 (HTTPERR)", {"AppOffline": 1, "Hostname": 1}),
+                            ("오류가 많은 응용 프로그램 풀 (HTTPERR)", {"EMRPool": 1})):
+        w = widgets[title]
+        r = client.get("/api/stats/top", params={"since": "1h", "host": "WEB-E3", "field": w["field"], **w["query"]}, headers=CSRF)
+        assert {i["value"]: i["n"] for i in r.json()["items"]} == expected
+
+
+def test_every_dashboard_widget_that_counts_requests_leaves_out_httperr():
+    # 수준으로 좁히지 않고 source: iis 를 세는 위젯 = 요청을 센다. HTTPERR 의 유휴 연결 종료(하루 수만 줄)가 섞이지 않게
+    for w in _dashboard_widgets():
+        q = w.get("query", {})
+        if q.get("source") == "iis" and "2" not in q.get("level", "").split(","):
+            assert q.get("query") == "-channel:IIS/HTTPERR", w["title"]

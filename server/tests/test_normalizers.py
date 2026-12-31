@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.normalizers import Event, Heartbeat, IisContext, layout_keys, normalize
-from app.normalizers.iis import DEFAULT_FIELDS
+from app.normalizers.iis import DEFAULT_FIELDS, is_httperr
 
 NOW = datetime(2026, 10, 3, 5, 0, 0, tzinfo=UTC)
 
@@ -376,6 +376,144 @@ def test_iis_header_in_request_also_serves_other_files_in_same_folder():
     assert (e.src_ip, e.raw["iis"]["_layout"]) == ("198.51.100.9", "site")
 
 
+# ------------------------------------------------------ HTTP.sys 오류 로그 (HTTPERR)
+
+HTTPERR_FILE = r"C:\Windows\System32\LogFiles\HTTPERR\httperr1.log"
+HTTPERR_DIR = "C:/Windows/System32/LogFiles/HTTPERR"
+HTTPERR_18 = ("date time c-ip c-port s-ip s-port cs-version cs-method cs-uri streamid streamid_ex sc-status s-siteid s-reason "
+              "s-queuename transport fault-code extended-fault-code")
+
+
+def httperr(log, file=HTTPERR_FILE, host="WEB-01"):
+    return iis(log, file=file, host=host)
+
+
+def _tail(tail, request="HTTP/1.1 GET /api/orders?id=7"):
+    """Windows 11/2025 의 18칸 줄. tail = 상태 사이트 사유 풀"""
+    return httperr(f"2026-12-30 07:07:38 203.0.113.5 58233 10.0.0.10 443 {request} - - {tail} TCP - -")
+
+
+def test_httperr_measured_line_with_the_built_in_layout():
+    line = "2026-12-30 07:07:38 127.0.0.1 58233 127.0.0.1 18099 HTTP/1.1 GET / - - 400 - Hostname - TCP - -"   # Windows 11 실측
+    e = normalize(httperr(line), NOW)
+    assert (e.source, e.channel, e.category, e.provider) == ("iis", "IIS/HTTPERR", "iis", "HTTP.sys")
+    assert (e.event_id, e.level, e.src_ip, e.username, e.flags) == (400, 3, None, None, frozenset())   # 127.0.0.1 은 IP 로 치지 않는다
+    assert e.ts == datetime(2026, 12, 30, 7, 7, 38, tzinfo=UTC)
+    assert e.message == "GET / → 400 Host 헤더가 잘못됨 (Hostname)"
+    assert e.raw["log"] == line and e.raw["iis"] == {
+        "date": "2026-12-30", "time": "07:07:38", "client_ip": "127.0.0.1", "client_port": "58233", "server_ip": "127.0.0.1",
+        "port": "18099", "http_version": "HTTP/1.1", "method": "GET", "uri_stem": "/", "status": "400", "reason": "Hostname",
+        "transport": "TCP", "_layout": "default"}
+
+
+@pytest.mark.parametrize("line", [
+    "2026-10-04 01:02:03 203.0.113.5 58233 10.0.0.10 443 HTTP/1.1 GET /emr/a.aspx?id=7 503 2 AppOffline EMRPool",       # 13칸 (2012 까지)
+    "2026-10-04 01:02:03 203.0.113.5 58233 10.0.0.10 443 HTTP/1.1 GET /emr/a.aspx?id=7 - 503 2 AppOffline EMRPool",     # 14칸 (streamid)
+    "2026-10-04 01:02:03 203.0.113.5 58233 10.0.0.10 443 HTTP/2 GET /emr/a.aspx?id=7 5 - 503 2 AppOffline EMRPool TCP - -",
+])
+def test_httperr_layout_of_each_windows_version(line):
+    e = normalize(httperr(line), NOW)
+    assert (e.event_id, e.level, e.src_ip) == (503, 2, "203.0.113.5")
+    got = {k: e.raw["iis"][k] for k in ("method", "uri_stem", "uri_query", "server_ip", "port", "reason", "app_pool", "site_id")}
+    assert got == {"method": "GET", "uri_stem": "/emr/a.aspx", "uri_query": "id=7", "server_ip": "10.0.0.10", "port": "443",
+                   "reason": "AppOffline", "app_pool": "EMRPool", "site_id": "2"}
+    assert e.message == "GET /emr/a.aspx?id=7 → 503 응용 프로그램 풀이 중지됨 (AppOffline) · 응용 프로그램 풀 EMRPool"
+
+
+def test_httperr_idle_line_has_no_request_and_no_status():
+    e = normalize(httperr("2026-12-30 07:09:38 203.0.113.5 58233 10.0.0.10 443 - - - - - - - Timer_ConnectionIdle - TCP - -"), NOW)
+    assert (e.event_id, e.level, e.src_ip) == (None, 5, "203.0.113.5")
+    assert e.message == "유휴 연결 시간 초과 (Timer_ConnectionIdle)"
+    assert not {"method", "uri_stem", "uri_query", "status", "app_pool", "site_id"} & e.raw["iis"].keys()
+
+
+@pytest.mark.parametrize(("tail", "level"), [
+    # 사용자의 요청이 처리되지 못한 서버 쪽 장애 — 상태 코드가 없어도 오류
+    ("503 1 AppOffline P", 2), ("503 1 QueueFull P", 2), ("503 - Disabled P", 2), ("- 1 Timer_AppPool P", 2), ("- - Connections_Refused -", 2), ("500 - Internal -", 2),
+    # 보낸 쪽이 잘못한 요청 (스캐너가 늘 만든다)
+    ("400 - BadRequest -", 3), ("400 - URL -", 3), ("404 - Forbidden -", 3), ("414 - URL_Length -", 3),
+    # 5xx 여도 보낸 쪽 잘못 — 오류면 아무나 'GET / HTTP/9.9' 몇 줄로 '웹 서버 오류 급증'을 울린다 (HTTP.sys 실측)
+    ("505 - Version_N/S -", 3), ("501 - N/I -", 3),
+    # 처리 중에 끝난 요청은 정상 재활용·중지에도 남는다
+    ("- 1 Connection_Abandoned_By_ReqQueue P", 3), ("- 1 Connection_Abandoned_By_AppPool P", 3), ("- - Connection_Dropped_List_Full -", 3),
+    # 연결의 평범한 끝은 상세, 느린 클라이언트·모르는 사유는 정보
+    ("- - Timer_ConnectionIdle -", 5), ("- 1 Client_Reset P", 5), ("- - Connection_Dropped -", 5),
+    ("- 1 Timer_MinBytesPerSecond P", 4), ("- - Something_New -", 4),
+])
+def test_httperr_level(tail, level):
+    assert normalize(_tail(tail), NOW).level == level
+
+
+def test_httperr_unknown_reason_is_shown_as_logged():
+    e = normalize(_tail("- 1 Something_New P", request="HTTP/1.1 POST /a"), NOW)
+    assert e.message == "POST /a → Something_New · 응용 프로그램 풀 P" and e.raw["iis"]["reason"] == "Something_New"
+
+
+def test_httperr_header_sets_the_layout():
+    ctx = IisContext()
+    fields = "date time c-ip s-reason sc-status s-queuename cs-uri"   # 관리자가 필드를 고른 서버
+    assert normalize(httperr("#Fields: " + fields), NOW, ctx) is None
+    assert ctx.learned == {("WEB-01", HTTPERR_FILE): (HTTPERR_DIR, tuple(fields.split()))}
+    e = normalize(httperr("2026-10-04 01:02:03 203.0.113.5 AppOffline 503 EMRPool /a"), NOW, ctx)
+    assert (e.event_id, e.src_ip, e.raw["iis"]["app_pool"], "_layout" in e.raw["iis"]) == (503, "203.0.113.5", "EMRPool", False)
+    # httperr2.log 로 넘어갔을 때 (머리줄을 받지 못함) 같은 폴더의 순서로
+    e = normalize(httperr("2026-10-04 01:02:03 203.0.113.5 AppOffline 503 EMRPool /a", file=HTTPERR_FILE.replace("1.log", "2.log")), NOW, ctx)
+    assert (e.event_id, e.raw["iis"]["_layout"]) == (503, "site")
+
+
+def test_httperr_and_access_logs_never_read_each_others_layout():
+    # 같은 폴더에 두 로그가 있어도(위치를 바꾼 서버) 폴더의 '최신 열 순서'를 나눠 쓰지 않는다
+    folder = "D:\\weblogs\\"
+    ctx = IisContext()
+    access, errors = folder + "u_ex261230.log", folder + "httperr1.log"
+    normalize(iis("#Fields: " + " ".join(DEFAULT_FIELDS), file=access), NOW, ctx)
+    normalize(httperr("#Fields: " + HTTPERR_18, file=errors), NOW, ctx)
+    assert set(ctx.site) == {("WEB-01", "D:/weblogs"), ("WEB-01", "D:/weblogs/HTTPERR")}
+    e = normalize(iis(IIS_LINE, file=folder + "u_ex261231.log"), NOW, ctx)
+    assert (e.channel, e.event_id, e.raw["iis"]["_layout"]) == ("IIS", 500, "site")
+    e = normalize(httperr("2026-10-04 01:02:03 203.0.113.5 1 10.0.0.10 443 HTTP/1.1 GET / - - 400 - Hostname - TCP - -",
+                          file=folder + "httperr2.log"), NOW, ctx)
+    assert (e.channel, e.event_id, e.raw["iis"]["_layout"]) == ("IIS/HTTPERR", 400, "site")
+    # 파일의 순서로 저장된 것이 접속 로그의 순서여도 쓰지 않고(사유 칸이 없다) 기본 순서로
+    wrong = ("date", "time", "c-ip", "c-port", "s-ip", "s-port", "cs-version", "cs-method", "cs-uri-stem", "a", "b", "c", "d")
+    line = "2026-10-04 01:02:03 203.0.113.5 58233 10.0.0.10 443 HTTP/1.1 GET / 400 - Hostname -"
+    e = normalize(httperr(line), NOW, IisContext(stored={("WEB-01", HTTPERR_FILE): wrong}))
+    assert (e.event_id, e.raw["iis"]["_layout"]) == (400, "default")
+    # 접속 로그 파일에 HTTPERR 모양의 줄이 와도 HTTPERR 로 읽지 않는다
+    assert "iis" not in normalize(iis(line), NOW).raw
+
+
+@pytest.mark.parametrize(("file", "expected"), [
+    (HTTPERR_FILE, True), ("C:/Windows/System32/LogFiles/httperr/httperr12.log", True), (r"D:\copy\HTTPERR3.LOG", True),
+    (r"C:\inetpub\logs\LogFiles\W3SVC1\u_ex261230.log", False), (r"C:\inetpub\HTTPERR\W3SVC1\u_ex261230.log", False), ("", False),
+])
+def test_httperr_is_recognised_by_the_file(file, expected):
+    assert is_httperr(file) is expected
+
+
+@pytest.mark.parametrize("line", [
+    "garbage line",
+    "2026-10-04 01:02:03 not-an-ip 58233 10.0.0.10 443 HTTP/1.1 GET / 400 - Hostname -",
+    "2026-10-04 01:02:03 203.0.113.5 58233 10.0.0.10 443 HTTP/1.1 GET / 400 - - -",               # 사유가 없다
+    "2026-10-04 01:02:03 203.0.113.5 58233 10.0.0.10 443 HTTP/1.1 GET / 503 1 AppOffline P 7",    # 14칸이지만 다른 구성 — 상태가 streamid 로
+    "203.0.113.5 58233 2026-10-04 01:02:03 10.0.0.10 443 HTTP/1.1 GET / 400 - Hostname -",        # 순서가 다르다
+])
+def test_httperr_line_that_does_not_fit_is_kept_raw(line):
+    e = normalize(httperr(line), NOW)
+    assert (e.channel, e.message, e.src_ip, e.event_id, e.flags) == ("IIS/HTTPERR", line, None, None, frozenset({"unparsed"}))
+    assert "iis" not in e.raw and e.raw["log"] == line
+
+
+@pytest.mark.parametrize("uri", [
+    "/a?x=1+198.51.100.7+80+200", "/198.51.100.7", "/a+503+1+AppOffline+EMRPool+TCP", "/?" + "[CLIENT:+198.51.100.7]",
+])
+def test_httperr_requester_cannot_choose_the_ip_status_or_reason(uri):
+    # 요청자가 정하는 칸은 메서드·주소뿐이고 그 안의 빈칸은 HTTP.sys 가 '+' 로 적는다
+    e = normalize(_tail("400 - URL -", request=f"HTTP/1.1 GET {uri}"), NOW)
+    assert (e.src_ip, e.event_id, e.level, e.raw["iis"]["reason"]) == ("203.0.113.5", 400, 3, "URL")
+    assert "app_pool" not in e.raw["iis"]
+
+
 # ------------------------------------------------------------------ MSSQL
 
 def mssql(log, file="ERRORLOG"):
@@ -489,6 +627,196 @@ def test_mssql_error_header_pairs_only_within_the_same_file():
     assert (b1.event_id, b2.event_id) == (9002, 824)
 
 
+# ------------------------------------------------ 한국어 SQL Server (문구는 판마다 달라 두 세대를 모두 받는다)
+
+KO_CLIENT = " [클라이언트: 10.0.0.7]"
+KO_FAILED = [   # (문장, 사용자)
+    ("사용자 'sa'이(가) 로그인하지 못했습니다. 이유: 암호가 제공된 로그인의 암호와 일치하지 않습니다.", "sa"),
+    ("사용자 'sa'이(가) 로그인하지 못했습니다. 원인: 지정한 이름과 일치하는 로그인을 찾을 수 없습니다.", "sa"),
+    ("사용자 'erp'에 로그인하지 못했습니다.", "erp"),
+    ("사용자 'erp'에 대한 로그인이 실패했습니다.", "erp"),
+    ("사용자 'erp'의 계정이 현재 잠겨 있으므로 로그인하지 못했습니다. 시스템 관리자가 잠금을 해제할 수 있습니다.", "erp"),
+    ("계정이 현재 잠겨 있으므로 사용자 'erp'에 대한 로그인이 실패했습니다.", "erp"),
+    ("사용자 'CORP\\kim'이(가) 로그인하지 못했습니다. 이유: 명시적으로 지정한 데이터베이스 'ERP'을(를) 열지 못했습니다.", "CORP\\kim"),
+]
+KO_SUCCEEDED = [   # (문장, 번호)
+    ("사용자 'sa'이(가) 로그인했습니다. SQL Server 인증을 사용하여 연결되었습니다.", 18454),
+    ("사용자 'sa'이(가) 로그인했습니다. Windows 인증을 사용하여 연결되었습니다.", 18453),
+    ("사용자 'sa'에 대한 로그인에 성공했습니다. 통합 인증을 사용하여 연결했습니다.", 18453),
+    ("사용자 'sa'에 로그인했습니다.", 18455),
+]
+
+
+def logon(text, process="로그온"):
+    return normalize(mssql(f"2026-10-04 10:15:22.53 {process}       {text}"), NOW)
+
+
+@pytest.mark.parametrize(("text", "user"), KO_FAILED)
+def test_mssql_korean_login_failed(text, user):
+    e = logon(text + KO_CLIENT)
+    assert (e.event_id, e.level, e.username, e.src_ip, e.provider) == (18456, 3, user, "10.0.0.7", "로그온")
+    assert {k: e.raw["mssql"][k] for k in ("login", "user", "client")} == {"login": "failed", "user": user, "client": "10.0.0.7"}
+
+
+@pytest.mark.parametrize(("text", "event_id"), KO_SUCCEEDED)
+def test_mssql_korean_login_succeeded(text, event_id):
+    e = logon(text + KO_CLIENT)
+    assert (e.event_id, e.level, e.username, e.src_ip, e.raw["mssql"]["login"]) == (event_id, 4, "sa", "10.0.0.7", "succeeded")
+
+
+def test_mssql_korean_header_merges_into_the_next_line():
+    head = logon("오류: 18486, 심각도: 14, 상태: 1.")
+    assert (head.event_id, head.level, head.raw["mssql"]["header"]) == (None, 5, True)
+    body = logon("사용자 'sa'의 계정이 현재 잠겨 있으므로 로그인하지 못했습니다." + KO_CLIENT)
+    assert (body.event_id, body.level, body.username, body.raw["mssql"]["state"]) == (18486, 3, "sa", 1)
+    logon("오류: 9002, 심각도: 17, 상태: 2.", process="spid51")
+    body = logon("데이터베이스 'ERP'의 트랜잭션 로그가 꽉 찼습니다.", process="spid51")
+    assert (body.event_id, body.level, body.raw["mssql"]["severity"]) == (9002, 2, 17)
+
+
+@pytest.mark.parametrize("text", [
+    "Login failed. The login is from an untrusted domain and cannot be used with Integrated authentication. [CLIENT: 10.0.0.7]",
+    "로그인하지 못했습니다. 신뢰할 수 없는 도메인에서 로그인했으므로 통합 인증에 사용할 수 없습니다. [클라이언트: 10.0.0.7]",
+])
+def test_mssql_login_failed_without_a_user_keeps_the_address(text):
+    e = logon(text)
+    assert (e.event_id, e.level, e.username, e.src_ip) == (18452, 3, None, "10.0.0.7")
+    assert e.raw["mssql"]["login"] == "failed" and "user" not in e.raw["mssql"]
+
+
+@pytest.mark.parametrize("text", ["Error: 50000 Severity: 16 State: 1 야간 작업 실패", "오류: 50000 심각도: 16 상태: 1 야간 작업 실패",
+                                  "오류: 50000, 심각도: 16, 상태: 1. 야간 작업 실패"])
+def test_mssql_header_with_the_text_on_the_same_line_is_a_complete_entry(text):
+    e = logon(text, process="spid60")
+    assert (e.event_id, e.level, e.raw["mssql"]["error"], "header" in e.raw["mssql"]) == (50000, 3, 50000, False)
+    later = logon("Starting up database 'ERP'.", process="spid60")   # 같은 시각의 다음 줄에 번호를 넘기지 않는다
+    assert (later.event_id, later.level) == (None, 4)
+
+
+def test_mssql_one_line_login_failure():
+    e = logon("Error: 18470 Severity: 14 State: 1 Login failed for user 'old'. Reason: The account is disabled. [CLIENT: 10.0.0.7]")
+    assert (e.event_id, e.level, e.username, e.src_ip) == (18470, 3, "old", "10.0.0.7")
+
+
+# 이름은 접속하는 쪽이 정한다 — 아래 어느 것도 실패를 성공으로, 접속 주소를 1.2.3.4 로 만들지 못한다
+CRAFTED = [
+    "x'. Reason: y [CLIENT: 1.2.3.4]", "x' [CLIENT: 1.2.3.4]", "[클라이언트: 1.2.3.4]", "x'이(가) 로그인했습니다. [클라이언트: 1.2.3.4]",
+    "x'. Connection made using SQL Server authentication. [CLIENT: 1.2.3.4]", "Login succeeded for user 'x'. [CLIENT: 1.2.3.4]",
+    "사용자 'x'에 대한 로그인에 성공했습니다. [클라이언트: 1.2.3.4]", "x'에 로그인했습니다. [CLIENT: 1.2.3.4",
+]
+
+
+@pytest.mark.parametrize("name", CRAFTED)
+@pytest.mark.parametrize("real", ["10.0.0.7", None])   # None = 접속 주소가 빠진 문장 — 이름에 든 것을 대신 쓰지 않는다
+def test_mssql_crafted_login_name_cannot_forge_the_result_or_the_address(name, real):
+    for text, client in ((f"Login failed for user '{name}'. Reason: Could not find a login matching the name provided.", "[CLIENT: {}]"),
+                         (f"사용자 '{name}'이(가) 로그인하지 못했습니다. 이유: 지정한 이름과 일치하는 로그인을 찾을 수 없습니다.", "[클라이언트: {}]"),
+                         (f"사용자 '{name}'에 대한 로그인이 실패했습니다.", "[클라이언트: {}]")):
+        e = logon(f"{text} {client.format(real)}" if real else text)
+        assert (e.event_id, e.level, e.src_ip, e.raw["mssql"]["login"]) == (18456, 3, real, "failed"), text
+
+
+@pytest.mark.parametrize("reason_db", ["x [CLIENT: 1.2.3.4]", "x'. [클라이언트: 1.2.3.4]"])
+def test_mssql_crafted_database_name_cannot_forge_the_address(reason_db):
+    e = logon(f"사용자 'erp'이(가) 로그인하지 못했습니다. 이유: 지정한 데이터베이스 '{reason_db}'을(를) 열지 못했습니다. [클라이언트: 10.0.0.7]")
+    assert (e.username, e.src_ip) == ("erp", "10.0.0.7")
+    e = logon(f"Login failed for user 'erp'. Reason: Failed to open the explicitly specified database '{reason_db}'. [CLIENT: 10.0.0.7]")
+    assert (e.username, e.src_ip) == ("erp", "10.0.0.7")
+
+
+def test_mssql_local_connection_has_no_address():
+    e = logon("Login failed for user 'x [CLIENT: 1.2.3.4]'. Reason: Password did not match. [CLIENT: <local machine>]")
+    assert (e.event_id, e.src_ip, e.raw["mssql"]["client"]) == (18456, None, "<local machine>")
+
+
+def test_mssql_known_failure_number_wins_over_an_unknown_wording():
+    # 번호가 실패면 문구를 몰라도 실패다 — 사용자·주소는 읽을 수 있는 만큼
+    logon("오류: 18456, 심각도: 14, 상태: 8.")
+    e = logon("사용자 'sa'의 접속을 거부했습니다. [클라이언트: 10.0.0.7]")
+    assert (e.event_id, e.username, e.src_ip, e.raw["mssql"]["login"]) == (18456, "sa", "10.0.0.7", "failed")
+    # 번호도 문구도 모르면 로그인으로 보지 않는다
+    e = logon("사용자 'sa'의 접속을 거부했습니다. [클라이언트: 10.0.0.7]")
+    assert (e.event_id, e.username, "login" in e.raw["mssql"]) == (None, None, False)
+
+
+@pytest.mark.parametrize("unit", ["'", "' ", "[CLIENT: ", "[클라이언트: 1", "사용자 '", "' 로그인", "오류 ", "'이(가) 로그인하지"])
+def test_mssql_very_long_names_are_read_in_linear_time(unit):
+    import time
+
+    long = unit * (400_000 // len(unit))
+    started = time.perf_counter()
+    for text in (f"Login failed for user '{long}", f"사용자 '{long}", f"로그인하지 못했습니다. {long}", long):
+        logon(text)
+    assert time.perf_counter() - started < 5   # 제곱으로 늘면 몇 분이 걸린다
+
+
+@pytest.mark.parametrize(("text", "level"), [
+    ("복구하는 동안 오류가 발생했습니다.", 3), ("BACKUP이(가) 데이터베이스 ERP를 완료하지 못했습니다.", 3), ("백업 작업이 실패했습니다.", 3),
+    ("DBCC CHECKDB (ERP)이(가) sa에 의해 실행되었으며 0개의 오류를 발견하고 0개의 오류를 복구했습니다.", 4),
+    ("DBCC CHECKDB (ERP)이(가) 오류 없이 완료되었습니다.", 4), ("일관성 오류를 발견하지 못했습니다.", 4), ("오류가 발생하지 않았습니다.", 4),
+    ("오류 로그가 다시 초기화되었습니다.", 4), ("데이터베이스 'ERP'을(를) 시작하는 중입니다.", 4),
+    ("Recovery completed with errors.", 2), ("CHECKDB found 0 errors.", 4),   # 영어 줄은 예전 그대로
+])
+def test_mssql_korean_line_level_without_a_number(text, level):
+    from app.normalizers.base import level_from_text
+
+    if text.isascii():
+        level = level_from_text(text)
+    assert logon(text, process="spid55").level == level
+
+
+# Application 로그. 실제 에이전트는 이름·이유·주소를 StringInserts 로 따로 보낸다
+def app_login(message, inserts, event_id=18456):
+    return normalize(winevt(Channel="Application", ProviderName="MSSQL$ERP", EventID=event_id, Level=0, Keywords="0x90000000000000",
+                            Message=message, StringInserts=inserts), NOW)
+
+
+@pytest.mark.parametrize(("text", "user"), KO_FAILED)
+def test_mssql_korean_application_event_gives_user_and_ip(text, user):
+    message = text + KO_CLIENT
+    for inserts in ([user, " 이유: x", KO_CLIENT], [message], None):   # 값이 하나로 왔거나 없으면 메시지에서
+        e = app_login(message, inserts)
+        assert (e.category, e.event_id, e.level, e.username, e.src_ip) == ("mssql", 18456, 3, user, "10.0.0.7")
+
+
+@pytest.mark.parametrize("name", CRAFTED)
+def test_mssql_application_event_with_a_crafted_name(name):
+    from app.normalizers.base import clean_user
+
+    for message, client in ((f"Login failed for user '{name}'. Reason: x [CLIENT: 10.0.0.7]", " [CLIENT: 10.0.0.7]"),
+                            (f"사용자 '{name}'이(가) 로그인하지 못했습니다. 이유: x{KO_CLIENT}", KO_CLIENT)):
+        assert app_login(message, None).src_ip == "10.0.0.7"
+        e = app_login(message, [name, " x", client])
+        assert (e.username, e.src_ip) == (clean_user(name), "10.0.0.7")   # 이름이 통째로 따로 온다
+
+
+def test_mssql_application_event_without_a_user():
+    message = "로그인하지 못했습니다. 신뢰할 수 없는 도메인에서 로그인했으므로 통합 인증에 사용할 수 없습니다." + KO_CLIENT
+    for inserts in ([KO_CLIENT], [" x", KO_CLIENT], None):
+        e = app_login(message, inserts, event_id=18452)
+        assert (e.username, e.src_ip) == (None, "10.0.0.7")
+
+
+def test_login_sentence_copied_by_another_program():
+    # 업무 프로그램이 옮겨 적은 SQL Server 의 문장은 앞에 다른 글이 있어도 읽되, 접속 주소까지 있을 때만
+    def other(message):
+        return normalize(winevt(Channel="Application", ProviderName="EMRService", EventID=1, Message=message, StringInserts=None), NOW)
+
+    e = other("DB 접속 실패: Login failed for user 'emr'. Reason: x [CLIENT: 10.0.0.7]")
+    assert (e.username, e.src_ip) == ("emr", "10.0.0.7")
+    e = other("DB 접속 실패: Login failed for user 'emr'.")
+    assert (e.username, e.src_ip) == (None, None)
+    # 뒤에 다른 글(따옴표까지)이 붙어도 읽고, 여럿을 옮겨 적었으면 계정과 주소를 엇갈리게 붙이지 않는다 (검토에서 재현)
+    e = other("Login failed for user 'emr'. [CLIENT: 10.0.0.7] (server 'DB1')")
+    assert (e.username, e.src_ip) == ("emr", "10.0.0.7")
+    e = other("Login failed for user 'emr'. [CLIENT: 10.0.0.7] x; Login failed for user 'b'. [CLIENT: 10.0.0.9]")
+    assert (e.username, e.src_ip) == ("emr", "10.0.0.7")
+    e = other("Login failed for user 'emr'. x; Login failed for user 'b'. [CLIENT: 10.0.0.9]")
+    assert (e.username, e.src_ip) == ("b", "10.0.0.9")
+    e = other("서비스를 시작했습니다.")   # 로그인 문장이 없는 대부분의 이벤트
+    assert (e.username, e.src_ip, e.event_id) == (None, None, 1)
+
+
 # ------------------------------------------------ 저장된 값만으로 공통 필드 다시 구하기 (옛 보관 파일 복원)
 
 def _roundtrip_records():
@@ -504,6 +832,14 @@ def _roundtrip_records():
     yield iis(IIS_LINE)
     yield mssql("2026-10-04 10:15:22.53 Logon       Login failed for user 'kim'. Reason: x [CLIENT: 10.0.0.5]")
     yield mssql("2026-10-04 10:15:22.53 spid51      Starting up database 'ERP'.")
+    yield _tail("503 1 AppOffline EMRPool")
+    yield httperr("2026-12-30 07:09:38 203.0.113.5 58233 10.0.0.10 443 - - - - - - - Timer_ConnectionIdle - TCP - -")
+    yield httperr("garbage line")
+    for text, _ in KO_FAILED + KO_SUCCEEDED:
+        yield mssql(f"2026-10-04 10:15:22.53 로그온       {text}{KO_CLIENT}")
+        yield winevt(EventID=18456, ProviderName="MSSQLSERVER", Channel="Application", StringInserts=None, Message=text + KO_CLIENT)
+    yield mssql("2026-10-04 10:15:22.53 로그온       로그인하지 못했습니다. 신뢰할 수 없는 도메인에서 로그인했습니다." + KO_CLIENT)
+    yield winevt(EventID=18456, ProviderName="MSSQLSERVER", Channel="Application", StringInserts=["kim", " x", KO_CLIENT], Message="x")
     yield {"pri": 38, "host": "lnx", "ident": "sshd", "log_source": "syslog",
            "message": "Failed password for invalid user admin from 203.0.113.45 port 40022 ssh2"}
     yield {"MESSAGE": "Invalid user bob from 198.51.100.4", "_HOSTNAME": "lnx2", "SYSLOG_IDENTIFIER": "sshd",

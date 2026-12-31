@@ -1,8 +1,9 @@
-// 왼쪽 사이드바의 로그 탐색 부분: PC 고르기 · Windows 로그 채널(확인 안 한 오류 수) · 저장한 필터.
+// 왼쪽 사이드바의 로그 탐색 부분: PC 고르기 · Windows 로그 채널과 서버 로그(IIS·SQL Server)의 확인 안 한 오류 수 · 저장한 필터.
 // 여기서 고르면 검색 문장이 바뀐다(searchctx.editSearch) — 검색 화면이 아니면 이벤트 검색을 연다. 고른 표시도 문장에서 읽는다.
 import * as api from './api.js';
 import { forgetHosts, hostList, hostScope, loadHosts, onHosts, openHostPicker, pickedHosts, pickedLabel, statusDot, statusOf } from './hostpicker.js';
 import { icon } from './icons.js';
+import { LOG_VIEWS, chooseView, dropView, viewOf } from './logviews.js';
 import { formatQuery, includedValues, parseTerms, setKey } from './querylang.js';
 import { openSavedSearches } from './savedsearch.js';
 import { editSearch, onSavedChange, onSearchChange, searchContext } from './searchctx.js';
@@ -18,7 +19,7 @@ const PRESETS = [
 ];
 const MAX_SAVED = 6;
 const REFRESH_MS = 60_000;
-const SEEN = 'wlm.channels.seen';   // 채널 → 마지막으로 연 시각. 그 뒤의 오류만 '확인 안 함'으로 센다
+const SEEN = 'wlm.channels.seen';   // 채널(서버 로그는 분류 이름) → 마지막으로 연 시각. 그 뒤의 오류만 '확인 안 함'으로 센다
 const DAY = 86_400_000;
 
 let unseen = {};
@@ -49,7 +50,11 @@ function paint(el, content) {
   const next = String(content);
   if (el._painted === next) return;
   el._painted = next;
+  // 오류 수가 바뀌어 단추를 새로 그려도 초점은 같은 단추에 둔다 — 키보드로 옮겨 가던 자리가 사라지지 않게
+  const at = document.activeElement;
+  const [key, value] = (at && at !== el && el.contains(at) && Object.entries(at.dataset)[0]) || [];
   el.innerHTML = content;
+  if (key) [...el.querySelectorAll('button')].find((b) => b.dataset[key] === value)?.focus({ preventScroll: true });
 }
 const press = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
 
@@ -63,15 +68,23 @@ function renderHost() {
     <span class="hp-name">${pickedLabel(now, excluded)}</span><span class="hp-count num">${scope.length > 1 ? `${online}/${scope.length}` : ''}</span>${icon('chevron')}`);
 }
 
+const badge = (n, what) => (n ? html`<span class="sb-badge" title="미확인 ${what} ${fmtNum(n)}건 (최근 24시간)">${n > 999 ? '999+' : n}</span>` : '');
+
 function renderChannels() {
   const now = searchContext() ? single(terms(), 'channel') : null;
   const tree = $('#channel-tree');
-  paint(tree, html`${CHANNELS.map(([value, label, glyph]) => {
-    const n = value === now ? 0 : unseen[value] ?? 0;
-    return html`<button type="button" class="sb-item" data-channel="${value}">
-      ${icon(glyph)}<span class="sb-name">${label}</span>${n ? html`<span class="sb-badge" title="미확인 ${value === 'Security' ? '감사 실패·오류' : '오류'} ${fmtNum(n)}건 (최근 24시간)">${n > 999 ? '999+' : n}</span>` : ''}</button>`;
-  })}`);
+  paint(tree, html`${CHANNELS.map(([value, label, glyph]) => html`<button type="button" class="sb-item" data-channel="${value}">
+      ${icon(glyph)}<span class="sb-name">${label}</span>${badge(value === now ? 0 : unseen[value], value === 'Security' ? '감사 실패·오류' : '오류')}</button>`)}`);
   tree.querySelectorAll('[data-channel]').forEach((b) => press(b, b.dataset.channel === now));
+}
+
+const currentView = () => (searchContext() ? viewOf(searchContext().query())?.id : null);
+function renderServers() {
+  const now = currentView();
+  const tree = $('#server-tree');
+  paint(tree, html`${LOG_VIEWS.map(({ id, name }) => html`<button type="button" class="sb-item" data-view="${id}">
+      ${icon(id === 'iis' ? 'globe' : 'database')}<span class="sb-name">${name}</span>${badge(id === now ? 0 : unseen[id], '오류')}</button>`)}`);
+  tree.querySelectorAll('[data-view]').forEach((b) => press(b, b.dataset.view === now));
 }
 
 function renderViews() {
@@ -87,32 +100,36 @@ function renderViews() {
   box.querySelectorAll('[data-saved]').forEach((b) => press(b, same(saved[Number(b.dataset.saved)].query)));
 }
 
-function renderAll() { renderHost(); renderChannels(); renderViews(); }
+function renderAll() { renderHost(); renderChannels(); renderServers(); renderViews(); }
 
 // ------------------------------------------------------------ 불러오기
 const seenAt = () => store.get(SEEN, {}) || {};
 function markSeen(channel) { store.set(SEEN, { ...seenAt(), [channel]: new Date().toISOString() }); }
 
-/** 채널마다 '마지막으로 연 뒤'의 오류 수. 연 적 없는 채널은 한 번에(상위 값), 연 채널만 따로 센다 */
+/** 채널·서버 로그마다 '마지막으로 연 뒤'의 오류 수. 연 적 없는 것은 한 번에(상위 값), 연 것만 따로 센다 */
 async function loadUnseen(host) {
   const seen = seenAt();
   const dayAgo = Date.now() - DAY;
-  const visited = CHANNELS.map(([c]) => c).filter((c) => c === 'Security' || Date.parse(seen[c]) > dayAgo);
-  const since = (c) => (Date.parse(seen[c]) > dayAgo ? seen[c] : '24h');
-  const [top, ...counts] = await Promise.all([
-    api.get('/api/stats/top', { field: 'channel', since: '24h', source: 'winevtlog', level: '1,2', host, limit: 30 }),
+  const opened = (k) => Date.parse(seen[k]) > dayAgo;
+  const since = (k) => (opened(k) ? seen[k] : '24h');
+  const top = (params) => api.get('/api/stats/top', { since: '24h', level: '1,2', host, ...params }).then((r) => r.items.map((i) => [i.value, i.n]));
+  const count = (key, params) => api.get('/api/stats/count', { level: '1,2', host, since: since(key), ...params }).then((r) => [[key, r.current]]);
+  const channels = CHANNELS.map(([c]) => c).filter((c) => c === 'Security' || opened(c));
+  const servers = LOG_VIEWS.map((v) => v.id).filter(opened);
+  const parts = await Promise.all([
+    top({ field: 'channel', source: 'winevtlog', limit: 30 }),
+    // 분류는 채널과 다른 축이라 따로 묻는다 (IIS·SQL Server 로그는 파일과 Windows 이벤트에서 온다). 둘 다 열어 봤으면 묻지 않는다
+    servers.length < LOG_VIEWS.length ? top({ field: 'category', category: LOG_VIEWS.map((v) => v.id).join(','), limit: 10 }) : [],
     // Security 채널의 문제는 감사 실패(경고 수준)로 온다 — 심각·오류만 세면 늘 0 이다
-    ...visited.map((c) => api.get('/api/stats/count', { channel: c, source: 'winevtlog', level: c === 'Security' ? '1,2,3' : '1,2', host, since: since(c) })),
+    ...channels.map((c) => count(c, { channel: c, source: 'winevtlog', ...(c === 'Security' ? { level: '1,2,3' } : {}) })),
+    ...servers.map((id) => count(id, { category: id })),
   ]);
-  const out = Object.fromEntries(top.items.map((i) => [i.value, i.n]));
-  visited.forEach((c, i) => { out[c] = counts[i].current; });
-  return out;
+  return Object.fromEntries(parts.flat());   // 연 것의 수가 뒤에 와서 앞의 24시간 수를 대신한다
 }
 
 async function refresh() {
   const my = ++seq;
-  const current = single(terms(), 'channel');
-  if (current) markSeen(current);   // 보고 있는 채널은 새 오류가 와도 확인한 것으로
+  for (const current of [single(terms(), 'channel'), currentView()]) if (current) markSeen(current);   // 보고 있는 채널·서버 로그는 새 오류가 와도 확인한 것으로
   const [, u, s] = await Promise.allSettled([loadHosts(), loadUnseen(pickedHosts()?.join(',')), api.get('/api/searches')]);
   if (my !== seq) return;
   if (u.status === 'fulfilled') unseen = u.value;
@@ -154,8 +171,18 @@ export function initSidebar() {
     const on = searchContext() && single(terms(), 'channel') === c;
     markSeen(c);
     unseen[c] = 0;
-    edit((q) => setKey(q, 'channel', on ? '' : c));
+    // 서버 로그 보기에서 채널을 고르면 그 보기를 대신한다 — 분류와 채널이 함께 있으면 맞는 로그가 없다
+    edit((q) => setKey(on ? q : dropView(q), 'channel', on ? '' : c));
     renderChannels();
+  });
+  $('#server-tree').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-view]')?.dataset.view;
+    if (!id) return;
+    const on = currentView() === id;
+    markSeen(id);
+    unseen[id] = 0;
+    edit((q) => (on ? dropView(q) : chooseView(q, id)));
+    renderServers();
   });
   $('#saved-views').addEventListener('click', (e) => {
     const b = e.target.closest('button');

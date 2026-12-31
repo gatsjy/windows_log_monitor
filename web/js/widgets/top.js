@@ -7,6 +7,7 @@ import { barList } from '../charts.js';
 import { eventDoc } from '../catalog.js';
 import { fieldValue } from '../livefilter.js';
 import { categoryLabel, levelBadge, levelColor, sourceLabel } from '../levels.js';
+import { valueNote } from '../logviews.js';
 import { html } from '../util.js';
 import { redraw } from './redraw.js';
 
@@ -20,7 +21,7 @@ function draw(body, cfg, ctx, st) {
   const field = st.field;
   const docSource = (cfg.query || {}).source || ((cfg.query || {}).category === 'iis' ? 'iis' : null);
   const rows = st.items.slice(0, st.limit).map((it) => {
-    const doc = field === 'event_id' ? eventDoc(it.value, docSource) : '';
+    const doc = field === 'event_id' ? eventDoc(it.value, docSource) : valueNote(field, it.value);
     return {
       value: it.n,
       raw: it.value,

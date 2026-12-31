@@ -65,6 +65,7 @@ server/app/
   compliance.py      심사 대응(B-73): 규칙 태그 ISMS 항목별 현황·기간 증적 zip(MANIFEST SHA-256, csvexport 로 수식 주입 방지)
   inspection.py      접속기록 점검 결과서(B-72 3단계): 항목 8개·근거 스냅샷·결재 상태 — 권한 검토(auth/review.py)와 같은 모양
   readiness.py       운영 준비도 점검표(B-75) — 각 화면·보고서의 원천을 모아 판정(collect → judge). 새 운영 신호를 만들면 여기에도 한 줄
+  logsources.py      IIS·SQL Server 로그가 PC 마다 들어오는지(하트비트의 iis·mssql 값 + 마지막 수신, ADR-084) — 수집 PC 화면의 log_sources
   assets.py          수집 대상 대조(B-55): 목록 읽기(이름·CSV·AD 내보내기)·짧은 이름으로 agents 와 맞춤 — 화면·보고서·준비도 공용
   backups.py         DB 백업·복구 시험 상태 (backup 서비스가 남긴 audit_log 로) — 로그 보관 화면·점검 보고서 공용
   oracle.py          Oracle 접속(TNS/SID/서비스/접속문자열)·조회 전용 쿼리·SQL 실행
@@ -91,6 +92,8 @@ web/js/
   searchctx.js       지금 화면의 검색 문장을 사이드바와 잇는 다리 (검색·실시간 화면이 등록, 다른 화면이면 이벤트 검색을 연다)
   popover.js         단추 아래에 뜨는 작은 창 (한 번에 하나)
   eventtable.js · drawer.js  로그 표(배지·칸) · 상세 패널(메시지 | 원본 JSON·XML | 앞뒤 로그)
+  logviews.js        '서버 로그' 보기(IIS·SQL Server): 빠른 조건·기본 열·상세의 해석한 값 — 문장에서 읽는다 (DOM 없음 — node 로 시험)
+  logsources.js      설치 묶음의 IIS·SQL Server 로그 칸과 수집 PC 화면의 상태 카드 (DOM 없음 — node 로 시험)
   livemerge.js       검색 화면의 실시간: 새로 받은 쪽을 보이는 목록에 합치기 (import·DOM 없음 — node 로 시험)
   eventxml.js        Windows 레코드 → 이벤트 뷰어 XML 모양 (import·DOM 없음 — node 로 시험)
   icons.js           ★ 화면의 선 아이콘 전부 (인라인 SVG, `icon('이름', 16|18)`)
@@ -121,6 +124,7 @@ agent/windows|linux/ 에이전트 설정 + 설치 스크립트
 collector/           syslog 수신기 설정
 tools/simulate.py    가짜 PC 로그 생성기 (표준 라이브러리만)
 tools/bench/         검색 성능 벤치마크 (별도 DB, docs/PERFORMANCE.md)
+tools/lock_requirements.py  server/requirements*.txt(범위) → requirements*.lock(정확한 버전 + 해시, 이미지는 이것으로만 설치, ADR-083)
 deploy/airgap/       폐쇄망 배포: make-bundle.sh(인터넷 PC) · preflight.sh(설치 전 점검, 읽기만) · install.sh(서버 설치·업그레이드) · pgdata.sh(--pgdata: DB 데이터를 다른 디스크에, ADR-070) · move-pgdata.sh(이미 설치한 서버의 DB 옮기기) · docker-offline.sh(--install-docker: 묶음의 Docker 정적 바이너리 설치, ADR-071) — docs/AIRGAP.md
 deploy/backup/       backup.sh — compose 의 backup 서비스(postgres 이미지): 매일 백업·주간 복구 시험·복원 (ADR-031)
 deploy/db/           harden.sh — DB 역할 나누기(앱 = 일반 역할)·비밀번호 없는 접속 막기. install.sh 가 설치·업그레이드 때마다 db 컨테이너 안에서 (ADR-075)
@@ -140,6 +144,8 @@ bash tools/ci/test_airgap_pgdata.sh          # 서버 설치 install.sh --pgdata
 sudo bash tools/ci/test_airgap_move.sh       # DB 옮기기 move-pgdata.sh: 실패·끊김·전원 차단마다 예전 위치로 돌아오거나 이어서 하는지 (docker 흉내, root)
 bash tools/ci/test_airgap_docker.sh          # 서버 설치 --install-docker·preflight.sh 판단과 install.sh 를 끝까지(기동 순서·권한 나누기 실패·수신기·비밀값·config 링크), make-bundle.sh 가 넣는 파일 (임시 루트·docker 흉내 — 실제 설치·재부팅은 systemd 컨테이너 리허설, AIRGAP.md §13)
 PYTHON_IMAGE=log-monitor-api:dev bash tools/ci/test_collector.sh   # syslog 수신기를 실제로 띄워: 빈 줄·연결 여럿·서버 장애 중 재시작에도 보낸 줄이 한 번씩
+bash tools/ci/test_networks.sh               # compose 망 나누기: 수신기의 망에서 DB 에 닿지 않는지 (운영 정의로 DB 만 띄움)
+MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/repo" python:3.13-slim python /repo/tools/lock_requirements.py   # requirements*.txt 를 고쳤거나 라이브러리를 올릴 때: 잠금 파일 다시 만들기 → 이미지 빌드 → 시험
 sh tools/ci/test_db_harden.sh                # DB 권한 나누기(deploy/db/harden.sh) — postgres 컨테이너 하나로
 docker run --rm --network none --cap-add SYS_ADMIN --security-opt apparmor=unconfined -e REQUIRE_NS=1 -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" rockylinux/rockylinux:9 bash /repo/tools/ci/test_install_sh.sh   # install.sh·uninstall.sh 실행 시험 (네임스페이스 경우까지)
 docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" mcr.microsoft.com/powershell:lts-alpine-3.20 pwsh -File /repo/tools/ci/test_install_ps1.ps1 -RenderDir /render -CaSha256 $(python3 tools/ci/render_agent_configs.py --ca-sha256 tools/ci/fixtures/ci-ca.crt) -Work /tmp/w   # install.ps1 (CI 는 5.1)
@@ -315,6 +321,14 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
     소유자**만** 바꾸지 않는다(Windows 가 OWNER RIGHTS 를 지운다, 실측) — 파일은 `Set-AdminOwner`(소유자와 '상속만' 권한을 한 번에), 폴더 안 전체는 `icacls <폴더>\* /setowner /T` 다음에 `/reset /T`. 설정 > 앱 키는 있던 것을 지우고 보안 설명자를 준 `CreateSubKey` 로(부모 키의 CREATOR OWNER 때문). 시험 J.
   - 관리자 창을 X 로 닫으면 처음 창은 설치가 끝났는지를 서비스 키의 `WlmInstallRun`(관리자 창이 다 마친 뒤 쓰는 이번 실행의 번호 `-RunId`)으로 본다 — 서비스가 새로 떴는지로 보지 않는다(Windows 가 죽은 서비스를 다시 띄운다).
   - 고치면 `tools/ci/test_agent_lifecycle.ps1`(관리자 — 이 PC 의 서비스·Program Files·HKLM 을 바꿨다가 지운다, 이미 설치돼 있으면 거부, 개발 PC 는 수집 6976 을 쓰므로 `-Port` 기본 6999, CI 는 작업 `agents-windows-lifecycle`)·`tools/ci/test_agent_cmd.ps1`(`.cmd` 흐름, 관리자 아님)·`tools/ci/test_install_sh.sh`(Debian 은 진짜 dpkg) 로 실제로 돌린다.
+- **IIS·SQL Server 로그 (ADR-084):**
+  - 하트비트의 `iis`·`mssql` 은 `on`·`off`·`available`·`missing` 넷 — 뜻은 `install.ps1` 의 `Test-Installed`(서비스·인스턴스 등록)와 `Get-PlaceState` 가 정하고 서버는 `logsources.STATES`. 값을 더하거나 뜻을 바꾸면 셋(+ `web/js/logsources.js`)을 함께. 못 찾았다고 `throw` 하지 않는다(설치 전체가 멈췄던 원인).
+  - `install.ps1` 의 `$ThisPc = Get-ThisPc` 줄은 하나만 — 시험(`test_install_ps1.ps1`)이 그 줄을 바꿔 IIS·SQL Server 가 있는 PC 를 흉내 낸다. 실제 Fluent Bit 로 읽히는지까지 보려면 `-FluentBitExe <fluent-bit.exe>`.
+  - tail 의 `path` 는 `ConvertTo-AgentPath` 를 거쳐 한글·쉼표·`${` 자리에 `*` — Fluent Bit 4.0 은 한글 경로를 열지 못하고 오류도 없다. 틀을 고치면 `render_agent_configs.check_log_inputs` 가 상태와 입력이 맞는지 본다.
+  - HTTPERR 는 '접속 로그가 들어온다'의 근거도, '늘 오던 채널'도 아니다 — `repository.log_source_last`·`silent_streams` 가 뺀다. agent_streams 로 수신 여부를 보는 새 쿼리도.
+  - 수준은 상태 코드보다 사유가 먼저다(`iis.httperr_level`): 요청 보낸 쪽이 만들 수 있는 줄이 오류(2)가 되면 누구나 1000017 을 울린다.
+  - HTTPERR 는 접속 로그와 열 순서가 다르다: `iis.is_httperr`·`HTTPERR_LAYOUTS`, 폴더 열쇠는 `site_dir` 로만(섞으면 서로의 줄을 남의 순서로 읽는다). 모양 규칙은 `test_iis_context.py` 의 고정 목록과 함께. 사유의 우리말은 `iis.HTTPERR_REASONS` 와 `logviews.js` 둘 — 시험이 견준다.
+  - 로그인 줄은 `mssql.parse_login` 하나(ERRORLOG·Windows 응용 프로그램 로그). 로그인 실패 번호 목록은 `config/dashboards/mssql.json`·규칙 1000018·`logviews.js`·보고서가 같다. IIS '요청 수'처럼 접속 로그만 세는 위젯은 `-channel:IIS/HTTPERR`.
 - **Windows EventData 이름 (ADR-038):** 에이전트(Fluent Bit 4.0)는 EventData 를 보내지 않고 StringInserts 만 보낸다(LogonType 은 숫자). 서버가 `win_templates` 로 `raw.winevtlog.EventData` 를 붙이고, `f.EventData.X` 는 별칭(보낸 값 → 붙인 값)이다.
   - 별칭은 세 곳이 같아야 한다: `repository._raw_clause`(SQL COALESCE), `querylang.raw_field`, `web/js/querylang.js` 의 `rawField`(SYNC `raw_alias`). 케이스 표에 줄을 먼저.
   - Windows 시험 자료는 실제 에이전트 모양으로(`tests/fixtures/winevtlog/agent-fb4.0.14.jsonl`). EventData 맵을 넣은 레코드로만 시험하면 실제 PC 에서 안 맞는 규칙이 통과한다(실제로 그랬다). 시뮬레이터 기본값도 StringInserts 만.
@@ -386,6 +400,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - 개발 DB 의 관리자 비밀번호는 저장소에 없습니다. `python -m app.cli reset-password admin` 으로 임시 비밀번호를 받습니다.
 - `.env`·`.env.example` 에 `KEY=    # 설명` 처럼 빈 값 뒤 주석을 쓰지 않습니다. compose 가 설명문을 값으로 읽습니다(첫 관리자 비밀번호 사고 사례, docs/AIRGAP.md §13).
 - 컨테이너 이미지·의존성·포트·볼륨을 바꾸면 `deploy/airgap/` 스크립트와 docs/AIRGAP.md 도 확인합니다. 폐쇄망은 인터넷 없이 `--pull never` 로 기동합니다.
+  - 묶음의 `docker-compose.yml` 은 `make-bundle.sh` 가 이미지 줄을 `${WLM_API_IMAGE:?…}` 로 바꾼 것이다 — `.env.example` 의 값도 비운다. 묶음을 푼 폴더에서 `up` 하면 프로젝트 이름이 같아 돌고 있는 DB 컨테이너를 기본값으로 다시 만들었다. 저장소 파일의 기본값은 그대로 둔다(개발·CI 가 `.env` 없이 뜬다). 묶음 폴더에서 compose 를 부르는 새 코드는 `WLM_API_IMAGE` 를 직접 준다(`test_airgap_docker.sh` 가 install.sh·preflight.sh 를 본다).
   - `docker-compose.yml` 의 `pgdata` 볼륨 정의(이름·driver·driver_opts)는 바꾸지 않는다 — compose 는 자기가 만든 볼륨의 설정 해시를 기억해, 정의가 달라지면 기존 설치를 올릴 때 'Recreate (data will be lost)?' 를 묻는다. DB 위치는 `install.sh --pgdata`(기동 전에 만든 bind 볼륨, `deploy/airgap/pgdata.sh`, ADR-070)로. compose 프로젝트 이름(`name: log-monitor`)도 바꾸면 볼륨 이름이 바뀌어 새 빈 DB 가 생긴다.
   - `move-pgdata.sh` 는 나간 묶음의 설치 폴더에 있는 `pgdata.sh` 를 불러 쓴다(0.9.0 부터) — 그 함수들의 이름·뜻을 바꾸지 않는다. 순서(작업 폴더에서 견줌 → 이름 바꿈 → `.env` → 볼륨)를 바꾸면 전원이 나간 뒤 빈 DB 가 생길 수 있다 — `tools/ci/test_airgap_move.sh` 의 '서버가 꺼짐' 경우들과 systemd 컨테이너 리허설로 본다.
   - `deploy/airgap/install.sh` 의 자동 시험은 docker 흉내다(순서·문구·권한까지) — `--pgdata`(`tools/ci/test_airgap_pgdata.sh`)·`--install-docker`·`preflight.sh`(`tools/ci/test_airgap_docker.sh`)(`tools/ci/test_install_sh.sh` 는 에이전트 설치 스크립트). 고치면 Docker-in-Docker(`docker:27-dind` + bash, `--network none`, privileged)에 묶음을 풀어 실제로 설치해 본다. Docker 설치(`docker-offline.sh`)를 고치면 Docker 없는 systemd 컨테이너(Rocky 9 + systemd, `--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run`)에서 설치하고 재시작(재부팅 흉내) 뒤 다시 뜨는지까지(AIRGAP.md §13).
@@ -394,11 +409,14 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
   - `chown -R` 에 `-H` 를 붙이지 않는다 — api 가 `archive/` 에 심은 링크가 가리키는 호스트 파일의 소유자까지 바꾼다. 폴더 자체가 링크인 경우는 끝에 `/` 를 붙인다. api·backup 을 멈춘 뒤(`RESUME=1`) 끊기면 EXIT 트랩이 다시 띄운다 — 스스로 멈출 때는 `die` 로.
   - `.env` 에 쓰는 것은 `env_set` 으로만(비밀값을 명령줄 인자로 넘기지 않는다). `config/` 에 쓰는 새 코드는 `config_links` 확인 뒤에 둔다 — 멈추는 경우는 `files.sh` 함수로 두어 `preflight.sh` 도 함께 알게 한다.
   - install.sh 는 묶음의 최상위 이름을 root 소유·모두 읽기로 맞춘다(`deploy/airgap/files.sh` 의 `normalize_program_files`, ADR-073 — 일반 계정이 umask 027 로 풀면 api 가 `server/app` 을 읽지 못했다). 묶음에 비밀이 든 최상위 폴더를 넣거나 컨테이너가 쓰는 새 bind 마운트(uid 10001 소유여야 하는 곳)를 더하면 그 함수의 제외 목록에 넣는다. 시험은 `tools/ci/test_airgap_files.sh`(CI 는 sudo — 소유자까지).
+  - 기본 대시보드(`config/dashboards/*.json`)를 바꾸면 그 해시를 `deploy/airgap/dashboard-defaults.sha256` 에 **더한다**(지난 줄은 지우지 않는다 — 그 버전에서 올리는 서버를 알아보지 못한다). 업그레이드는 목록에 있는 파일만 '고친 적 없음'으로 보고 새것으로 바꾼다. 빠뜨리면 `tools/ci/test_airgap_files.sh` 가 명령과 함께 알린다.
   - 설치 판단은 `preflight.sh` 와 `install.sh` 가 같은 함수를 쓴다(`pgdata_decide`, `docker_offline_precheck`) — 새 '멈추는 경우'는 그 함수에 넣어 둘 다 알게 한다. 사전 점검만 따로 판단하면 '통과'인데 설치가 멈춘다.
   - 묶음의 Docker 설치 파일 해시는 `deploy/airgap/docker-installers/*.sha256` 에 고정(받은 파일은 `.gitignore`). `*.sha256` 은 `.gitattributes` 로 LF — RHEL 9 의 `sha256sum -c` 는 CRLF 줄을 '파일 없음'으로 실패한다(윈도 PC 에서 만든 묶음). 해시 파일을 읽는 새 코드도 `tr -d '\r'` 을 거친다. Docker 정적 묶음은 공식 해시가 없다 — `DOCKER_VERSION` 을 올리면 make-bundle 이 받은 파일로 만든 `.sha256` 을 검토해 커밋한다. Compose 최소 버전(`docker-offline.sh` 의 `COMPOSE_MIN`)은 compose 파일이 쓰는 기능을 따라 올린다(`env_file.required` = 2.24).
   - 실행 중에 인터넷에서 무언가를 내려받는 코드(CDN, 외부 글꼴, pip install 등)를 넣지 않습니다.
 - **syslog 수신기(Fluent Bit 5.2)와 에이전트(4.0.14)는 판이 다르다 (ADR-078).** 수신기의 이미지·`collector/collector.yaml` 을 바꾸면 `bash tools/ci/test_collector.sh`(compose 정의 그대로 띄워 보낸 줄이 한 번씩 오는지), 판이나 `net.*` 를 바꾸면 `CONNS=400 IDLE=75` 로도. 에이전트 틀의 시험(`test_fluentbit_mssql.sh`·dry-run)은 4.0 으로 둔다.
-- 이미지 점검(Trivy)은 compose 파일의 이미지 전부(matrix)와 매주 월요일. HIGH 는 작업 로그·요약에 기록만 한다 — 실패로 바꾸는 것은 B-84(ci.yml 의 TODO).
+- 이미지 점검(Trivy)은 compose 파일의 이미지 전부(matrix)와 매주 월요일. 고칠 수 있는 CRITICAL·HIGH 는 실패한다. 실패하면 먼저 올린다(파이썬은 `tools/lock_requirements.py`). 고친 이미지가 아직 없고 쓰지 않는 기능이면 `.github/trivyignore` 에 `CVE-… exp:YYYY-MM-DD` 와 이유를 적는다(CRITICAL 은 이 목록으로 뺄 수 없음, 실행하지 않는 `gosu` 만 늘 뺌, ADR-083).
+- **파이썬 의존성은 `.txt` 와 `.lock` 을 함께 커밋한다** — 이미지는 `.lock` 만 본다(`test_requirements_lock.py` 가 어긋남을 잡음). 운영 이미지에는 pip 이 없다: 컨테이너 안에서 `pip` 을 부르는 스크립트를 만들지 않는다.
+- **DB 를 쓰는 새 서비스는 compose 에 `networks: [db]`.** `db` 망은 `internal` 이라 밖으로 나가지 못하고 포트를 게시해도 열리지 않는다 — 밖으로도 나가야 하면 `[default, db]`(지금은 api 만). 바꾸면 `tools/ci/test_networks.sh` 의 기대 배치도.
 - CI(`.github/workflows/ci.yml`)는 개발 이미지 안에서 시험한다(시험이 `/app/...` 배치를 전제). 외부 action 은 커밋 해시로 고정하고, ruff 는 `requirements-dev.txt` 에 버전을 고정한다 — 올릴 때 새 규칙 위반을 함께 고친다(ADR-034).
 - 성능을 바꾸는 변경(인덱스, 쿼리 형태)은 `tools/bench/bench.py --skip-seed` 로 전후를 재고 docs/PERFORMANCE.md 에 기록합니다.
   - 예: 수신 시각 조건을 추가한 파티션 가지치기는 오히려 10배 느려져 기각했습니다(ADR-017).
