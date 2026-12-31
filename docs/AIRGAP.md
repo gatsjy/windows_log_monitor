@@ -95,7 +95,7 @@
 ```
 log-monitor-0.9.5-amd64.tar.gz          반입 파일
 log-monitor-0.9.5-amd64.tar.gz.sha256   반입 기록(신청서)에 적을 해시 — 서버에는 가져가지 않아도 됨
-  └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17-alpine, fluent-bit:5.2.2 — syslog 수신기)
+  └ 안에: images/images.tar.gz         컨테이너 이미지 3개 (api, postgres:17.12-alpine3.25, fluent-bit:5.2.2 — syslog 수신기)
           images/IMAGES.txt            이미지 ID·판 번호(PostgreSQL·Fluent Bit·Python)·받은 원본의 다이제스트
           images/PACKAGES.txt          이미지 안의 파이썬 패키지 버전 (소프트웨어 목록 증적)
           images/OS-PACKAGES.txt       API 이미지 안의 Debian 패키지 버전 (보안 수정 증적)
@@ -279,12 +279,14 @@ sudo ./deploy/airgap/install.sh --syslog        # 끝나면 http://<서버 IP>:8
 1. 사전 점검: Docker·**Compose 2.24 이상** 확인, **서버 CPU 와 묶음 CPU 일치** 확인, 중복 설치 방지
 2. 이미지 불러오기 (`docker load`)
 3. 프로그램 파일을 `/opt/log-monitor` 로 복사 — root 소유·모두 읽기로 맞춥니다(일반 계정이 umask 027·077 로 묶음을 풀었어도 컨테이너가 코드를 읽게, ADR-073). 설치 폴더 자체도 root 소유 755 (0.9.2 부터)
-4. `.env` 생성: 만들 때부터 소유자만 읽게(600) 하고 DB 비밀번호·수집 API 키·암호화 키(`WLM_SECRET_KEY`)를 **무작위로** 넣습니다. API 문서(`/docs`)는 숨김. 업그레이드 때는 이 값들이 비었거나 공개된 예시 값이면 이름만 알립니다(§12 '예시 비밀값 바꾸기')
+4. `.env` 생성: 만들 때부터 소유자만 읽게(600) 하고 DB 비밀번호·수집 API 키·암호화 키(`WLM_SECRET_KEY`)를 **무작위로** 넣습니다. API 문서(`/docs`)는 숨김. 업그레이드 때는 수집 API 키·암호화 키가 비었거나 공개된 예시 값이면 이름만 알립니다(§12 '예시 비밀값 바꾸기')
 5. (TLS) 인증서 준비: 자체 CA 로 만들거나(이미 있으면 갱신) 사내 인증서를 `tls/` 로 복사, api 계정으로 읽히는지 확인. 새 설치면 `WLM_TLS=on`·`WLM_INGEST_PLAIN=off`. 업그레이드면 인증서만 준비하고 켜지 않음 (§7.5)
 6. (`--pgdata`) DB 데이터 폴더를 만들고 그 폴더에 DB 볼륨을 잇습니다 — 안 되는 경우(폴더가 비어 있지 않음·같은 이름의 볼륨이 다른 곳을 가리킴)는 1단계에서 아무것도 바꾸기 전에 멈춤 (§7.6)
 7. api·backup 을 멈추고(수신기는 두어 그동안의 syslog 를 모음) 새 기본 설정을 `config/` 에 복사합니다 — 이미 있는데 내용이 다르면 `*.new` 로, 화면에서 고친 적 없는 대시보드는 새것으로 바꿉니다. `config/`·`archive/` 소유자를 컨테이너 사용자(uid 10001)로, `archive/`·`backups/`·`replica/` 는 소유자만(700), SELinux Enforcing 이면 레이블 지정
-8. 인터넷 없이 기동(`--no-build --pull never`): DB 를 먼저 띄워 준비될 때까지 기다리고(10분까지) → 앱 계정에서 DB 관리자 권한을 떼고 비밀번호 없는 접속을 막은 뒤(`deploy/db/harden.sh`, 실패하면 알리고 계속 — §12 'DB 계정 권한') → api·backup → 상태 확인(`python -m app.healthcheck` — TLS 면 https) → 마지막에 syslog 수신기
-9. 첫 관리자(`admin`) 임시 비밀번호를 한 번 보여 줍니다. TLS 면 인증서 이름·만료일(D-n)·CA 지문과 CA 배포 안내
+8. 인터넷 없이 기동(`--no-build --pull never`): DB 를 먼저 띄워 준비될 때까지 기다리고(10분까지) → DB 계정·접속 규칙·비밀번호를 맞추고(`deploy/db/harden.sh`, 실패하면 알리고 계속 — §12 'DB 계정 권한') → api 를 띄워 상태 확인(`python -m app.healthcheck` — TLS 면 https) → 감사 표를 잠그고 → backup → 마지막에 syslog 수신기.
+   업그레이드면 DB 비밀번호를 새로 만들어 `.env` 에 넣습니다
+9. DB 설정을 주요정보통신기반시설 DBMS 26개 항목으로 점검해 합계와 고칠 항목을 보여 줍니다([DB-SECURITY.md](DB-SECURITY.md))
+10. 첫 관리자(`admin`) 임시 비밀번호를 한 번 보여 줍니다. TLS 면 인증서 이름·만료일(D-n)·CA 지문과 CA 배포 안내
 
 `docker compose` 명령은 늘 **설치 폴더**(`--target`, 기본 `/opt/log-monitor`)에서 실행합니다. 묶음을 푼 폴더는 설치가 끝나면 쓰지 않습니다(다시 필요하면 `.tar.gz` 에서 풉니다).
 
@@ -299,7 +301,7 @@ sudo ./deploy/airgap/install.sh --syslog        # 끝나면 http://<서버 IP>:8
 3. **환경설정 > 메일 서버**: 사내 릴레이 입력 → 테스트 메일.
 4. **환경설정 > 수신자·수신 그룹**: 기본 그룹 '운영팀'에 담당자를 넣습니다(알림 규칙이 이 그룹으로 보냄).
 5. (선택) **환경설정 > 외부 연동**: Oracle(TNS/SID/서비스) 또는 사내 메신저 웹훅 → 테스트.
-6. `.env` 를 안전한 곳에 따로 백업합니다. 이 파일에는 암호화 키가 들어 있습니다.
+6. `.env` 를 안전한 곳에 따로 백업합니다. 이 파일에는 암호화 키가 들어 있습니다. 업그레이드하면 DB 비밀번호가 바뀌므로 그때마다 다시 백업합니다.
 
 ### 7.4 방화벽·SELinux
 
@@ -553,6 +555,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 | 8 | 감사 로그 | 감사 로그 화면 | 로그인·설정 변경 기록 |
 | 9 | 시각 | 이벤트의 발생 시각과 수신 시각 차이 | 수 초 이내 (NTP) |
 | 10 | 백업·복구 시험 | §11 의 `backup.sh backup` → `backup.sh verify` 1회 | 환경설정 > 로그 보관에 '백업과 복구 시험이 정상입니다', `backups/wlm-*.dump` 생성 |
+| 11 | DB 설정 점검 | 설치 화면의 9단계. 항목별 근거는 [DB-SECURITY.md](DB-SECURITY.md) §1 의 명령 | '취약 0' |
 
 ## 10. 업그레이드와 되돌리기
 
@@ -566,7 +569,9 @@ sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --tar
 - 업그레이드 전에 DB 를 `/opt/log-monitor/backups/before-<버전>-<시각>.dump` 로 자동 백업합니다(실패하면 중단). 이 파일은 자동으로 지우지 않습니다 — 새 버전이 며칠 문제없이 돌면 손으로 지웁니다(DB 전체가 든 파일이라 오래 두지 않음).
 - ssh 가 끊겨도 멈추지 않게 tmux·screen 안에서 실행하면 좋습니다. 중간에 끊기거나 Ctrl+C 로 멈추면 api·backup 을 다시 띄워 두고 끝나므로, 같은 명령으로 다시 실행합니다.
 - 업그레이드하는 동안 api 가 이전 버전보다 조금 일찍 멈춥니다(새 설정 복사·DB 권한 정리 동안). 에이전트 로그는 PC 에 모였다가 다시 옵니다. syslog 수신기는 계속 받다가 api 가 다시 뜬 뒤에 새 버전으로 바뀝니다. 다만 0.9.1 의 수신기는 못 보낸 syslog 를 메모리에만 두므로, 이번 업그레이드에 한해 api 가 멈춘 동안의 syslog 일부가 빠질 수 있습니다.
-- **DB 관리 계정이 바뀝니다(0.9.1 이전에서 올릴 때 한 번):** 앱이 쓰는 `wlm` 은 일반 계정이 되고 관리 작업은 `wlm_dba` 로 합니다(§12 'DB 계정 권한'). `.env` 는 그대로이고, 이전 버전으로 되돌려도 접속됩니다.
+- **DB 계정이 나뉩니다(0.9.5 이전에서 올릴 때 한 번, ADR-086):** 앱 `wlm` 은 읽고 쓰기만 하고, 백업은 `wlm_backup`, 관리 작업은 `wlm_dba` 로 합니다(§12 'DB 계정 권한'). 0.9.5 이하로 되돌리려면 먼저 권한을 되돌려야 합니다(아래 '되돌리기' 0단계).
+- **DB 비밀번호가 업그레이드할 때마다 바뀝니다:** 새 무작위 값을 `.env` 에 넣습니다. 앱과 백업만 쓰는 비밀번호라 할 일은 없습니다. 따로 보관하는 `.env` 사본만 바꿔 둡니다.
+- **DB 로그의 위치가 바뀝니다:** `docker compose logs db` 대신 DB 데이터 폴더의 `log/` 에 1년 동안 남습니다([DB-SECURITY.md](DB-SECURITY.md) §4).
 - **Docker 망이 하나 늘어납니다(0.9.4 이전에서 올릴 때 한 번, ADR-083):** 사설 대역을 하나 더 씁니다. 끝에 나오는 'Docker 내부 대역' 이 사내 PC·장비의 대역과 겹치는지 봅니다(§12 'Docker 내부 대역').
 - 컨테이너의 루트가 읽기 전용이 되어 `docker cp` 로 컨테이너 안에 파일을 넣을 수 없습니다. 급히 고칠 때는 서버의 `server/app`·`web` 폴더에서 파일을 고치고 api 를 다시 띄웁니다(예전과 같음).
 - `archive/` 는 이 버전부터 소유자(uid 10001)만 읽습니다(700). root 가 아닌 계정으로 이 폴더를 읽던 백업 프로그램이 있으면 root 로 돌게 바꾸거나 외부 저장소 복제(`WLM_REPLICA=on`, §11)를 씁니다.
@@ -604,6 +609,10 @@ sudo ./deploy/airgap/install.sh --upgrade        # 처음 설치와 같은 --tar
 **되돌리기:**
 
 ```bash
+# 0) 0.9.5 이하로 되돌릴 때만: DB 권한을 그 버전의 형식으로 (설치 폴더에서)
+cd /opt/log-monitor
+sudo docker compose -f docker-compose.yml stop api backup
+sudo docker compose -f docker-compose.yml exec -T db sh -s -- undo < deploy/db/harden.sh
 # 1) 이전 버전 묶음을 푼 폴더에서 업그레이드 명령을 그대로 (프로그램 파일·이미지가 함께 이전 버전으로)
 cd ~/log-monitor-<이전 버전>-amd64
 sudo ./deploy/airgap/install.sh --upgrade        # syslog 수신기를 쓰면 --syslog 도 (0.9.1 이전 묶음은 스스로 알아보지 못함)
@@ -616,16 +625,18 @@ sudo docker compose -f docker-compose.yml --profile syslog up -d --no-build --pu
 ```
 
 - 2)에는 업그레이드할 때 **맨 처음** 만든 `before-<새 버전>-<시각>.dump` 를 씁니다(파일 이름의 버전은 그때 실행한 묶음의 버전). 1)이 방금 만든 `before-<이전 버전>-…` 과, 업그레이드를 다시 돌려 생긴 나중 것은 이미 업그레이드한 뒤의 DB 입니다.
+- 2)로 DB 를 되돌려도 설치 폴더의 `server/migrations` 에는 새 버전의 파일이 남아 있어, 3)에서 api 가 뜰 때 새 마이그레이션을 다시 적용합니다. 추가만 하는 것이라 이전 버전도 그대로 동작합니다. 그 마이그레이션이 문제라서 되돌리는 것이면 3) 전에 새 버전에만 있는 번호의 파일을 지웁니다.
 - `.env` 의 `WLM_API_IMAGE` 만 이전 이미지로 바꾸면 되돌아가지 않습니다 — api 는 설치 폴더의 `server/app`·`web` 을 쓰므로 프로그램 파일도 이전 버전이어야 합니다. 그래서 **이전 버전 묶음은 새 버전이 자리 잡을 때까지 지우지 않습니다.**
 - 0.9.4 이전으로 되돌리면 새 버전이 만든 망이 남아 그 대역을 계속 차지합니다. 1)이 끝난 뒤 `sudo docker network rm log-monitor_db` 로 지웁니다.
-- DB 계정 권한(ADR-075)은 되돌리지 않아도 됩니다 — 0.9.1 은 나눈 권한에서 그대로 동작합니다(2026-12-22 예행연습).
+- 0)을 빠뜨리면 1)이 'DB 백업 실패'로 멈춥니다(0.9.5 이하의 설치 스크립트는 잠긴 감사 표를 읽지 못함). 바뀐 것은 없으므로 0)부터 다시 합니다. 나중에 다시 업그레이드하면 권한도 다시 나뉩니다.
+- 0.9.5 보다 새 버전끼리 되돌릴 때는 0)을 하지 않습니다. 2)의 복원은 §11 '장애 복구'처럼 DB 를 열고 한 뒤 다시 잠급니다.
 - 마이그레이션은 '추가만' 하므로(컬럼·테이블 추가) 대부분은 1)만으로 이전 버전이 동작합니다. 2)는 새 버전에서 데이터 문제가 생겼을 때만 합니다.
 - **019(해소 통지, B-35 2단계) 이전으로 1)만 되돌릴 때:** 옛 전송기는 해소 행을 알림으로 보낸다 — 되돌리기 **전에** 대기 중인 해소 행을 건너뜀으로 둡니다.
   `sudo docker compose -f docker-compose.yml exec db psql -U wlm -d wlm -c "UPDATE alert_deliveries SET status='skipped', last_error='되돌리기' WHERE action='resolve' AND status IN ('pending','failed')"`
 
 ## 11. 백업 (운영)
 
-`backup` 서비스(db 와 같은 `postgres:17-alpine` 이미지, `deploy/backup/backup.sh`)가 자동으로 합니다(ADR-031).
+`backup` 서비스(db 와 같은 `postgres:17.12-alpine3.25` 이미지, `deploy/backup/backup.sh`)가 자동으로 합니다(ADR-031). DB 에는 읽기만 하는 전용 계정(`wlm_backup`)으로 접속합니다(ADR-086).
 
 - **매일** `WLM_BACKUP_TIME`(기본 02:30)이 지나면 그날 한 번 `backups/wlm-<시각>.dump` + `.sha256` + 설정 묶음(`config/`)을 만들고, 최근 `WLM_BACKUP_KEEP`(기본 14, **1 이상**)개만 남깁니다.
   - 서버가 꺼져 있어 시각을 놓쳤으면 켜진 뒤 그날 바로 합니다. 마지막으로 한 날짜는 `backups/.last-run` 에 남아 같은 날 두 번 하지 않습니다.
@@ -642,13 +653,21 @@ sudo docker compose -f docker-compose.yml exec backup backup.sh verify        # 
 sudo docker compose -f docker-compose.yml exec backup backup.sh list          # 목록
 sudo docker compose -f docker-compose.yml exec backup backup.sh replicate     # 외부 저장소 복제 (WLM_REPLICA=on)
 sudo docker compose -f docker-compose.yml run --rm backup selftest            # 백업 스크립트 자체 시험 (시험용 DB 만 씀)
-# 장애 복구: 운영 DB 를 백업으로 되돌린다 (그 뒤 수집된 로그는 운영 DB 에서 빠짐)
-sudo docker compose -f docker-compose.yml stop api
-sudo docker compose -f docker-compose.yml run --rm backup restore wlm-<시각>.dump --yes
-sudo docker compose -f docker-compose.yml start api
 ```
 
-- 복원은 운영 DB 에 연결된 세션이 있으면 거부합니다(api 를 먼저 멈춤). 지금 DB 를 `backups/before-restore-<시각>.dump` 로 남긴 뒤, 임시 DB 에 복원이 끝나면 이름을 바꿔 끼웁니다. 복원이 실패하면 운영 DB 는 그대로입니다.
+**장애 복구:** 운영 DB 를 백업으로 되돌립니다. 그 뒤에 수집된 로그는 운영 DB 에서 빠집니다. 감사 표는 관리자만 바꿀 수 있어, 복원하는 동안만 DB 를 열고 끝나면 다시 잠급니다.
+
+```bash
+cd /opt/log-monitor
+sudo docker compose -f docker-compose.yml stop api collector
+sudo docker compose -f docker-compose.yml exec -T db sh -s -- open < deploy/db/harden.sh                     # 열기
+sudo docker compose -f docker-compose.yml run --rm backup restore wlm-<시각>.dump --yes                      # 복원
+sudo docker compose -f docker-compose.yml up -d --no-build --pull never                                      # 기동 (syslog 수신기를 쓰면 --profile syslog 도)
+sudo docker compose -f docker-compose.yml exec -T db sh -s < deploy/db/harden.sh                             # 화면이 열린 뒤 다시 잠그기
+```
+
+- 다시 잠그지 않으면 운영 준비도와 점검 보고서가 '앱의 DB 계정으로 감사 로그 표를 변경할 수 있습니다'로 알립니다.
+- 복원은 운영 DB 에 연결된 세션이 있거나 DB 가 잠겨 있으면 거부합니다(바뀐 것 없음). 지금 DB 를 `backups/before-restore-<시각>.dump` 로 남긴 뒤, 임시 DB 에 복원이 끝나면 이름을 바꿔 끼웁니다. 복원이 실패하면 운영 DB 는 그대로입니다.
   - 파일을 잘못 골랐으면 그 안전 사본으로 다시 `restore before-restore-<시각>.dump --yes` 합니다.
   - DB 가 망가져 지금 DB 를 덤프할 수 없을 때만 끝에 `--no-safety-dump` 를 붙입니다.
 - 백업·복구 시험 중에 `docker compose stop`·재부팅하면 만들던 파일(`*.part`)과 임시 DB 를 지우고 멈춥니다. 남은 것은 다음 기동 때 정리합니다.
@@ -693,14 +712,17 @@ sudo docker compose -f docker-compose.yml start api
 | `No such image: log-monitor-api:latest` 가 나오고 화면·수집이 끊김 (0.9.4 묶음까지) | **설치 폴더가 아닌 곳**(묶음을 푼 폴더)에서 `docker compose up`. `.env` 가 없어 기본값으로 DB 컨테이너를 다시 만들다 멈춤. 데이터는 그대로 | 설치 폴더에서 다시: `cd /opt/log-monitor && sudo docker compose -f docker-compose.yml up -d --no-build --pull never`(수신기를 쓰면 `--profile syslog` 도). 설치 폴더를 모르면: `sudo docker inspect log-monitor-api-1 --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'` |
 | `required variable WLM_API_IMAGE is missing a value: 여기는 설치 폴더가 아닙니다` | 위와 같은 실수를 시작 전에 막은 것. 바뀐 것은 없음 | 설치 폴더로 이동해 같은 명령을 다시 |
 | 기동 시 `pull access denied` / 인터넷 접속 시도 | `--pull never` 없이 수동으로 `docker compose up` | `up -d --no-build --pull never` 로 기동 |
-| api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의). 지금 install.sh 는 데이터가 든 옛 볼륨을 1단계에서 알리고 멈춥니다 |
+| 화면이 열리지 않고 `docker compose logs api` 에 `password authentication failed` | DB 비밀번호의 사용기간(기본 1년)이 지났거나, `.env` 의 비밀번호만 손으로 바꿈 | 설치 폴더에서 `sudo ./deploy/db/rotate-password.sh`. 데이터는 그대로이고 그동안의 로그는 PC 에 모였다가 들어옵니다 |
+| 새 설치에서 api 가 DB 인증 실패 | 예전 설치의 DB 볼륨(`log-monitor_pgdata`)이 남아 비밀번호가 다름 | 새 설치라면 `docker volume rm log-monitor_pgdata` 후 다시 (데이터 삭제됨, 주의). 지금 install.sh 는 데이터가 든 옛 볼륨을 1단계에서 알리고 멈춥니다 |
 | `--pgdata` 설치가 1단계에서 멈춤 | 폴더가 비어 있지 않음, 마운트 지점 자체(`lost+found`)를 줌, 같은 이름의 볼륨이 다른 곳을 가리킴 | 메시지대로 — 비어 있는 하위 폴더(예: `/appl/pgdata`)를 주거나, 필요 없는 옛 볼륨을 확인한 뒤 지우고 다시 (§7.6) |
 | `--pgdata` 설치인데 로그·사용자가 사라진 것처럼 빈 화면 | `docker compose down -v` 뒤 그냥 `up` → Docker 기본 위치에 **빈 볼륨**이 새로 생김. 데이터는 `/appl/pgdata` 에 그대로 | `docker compose down` → (그사이 받은 로그가 필요하면 먼저 `exec -T backup backup.sh backup`) → `docker volume rm log-monitor_pgdata` → `install.sh --upgrade` 로 다시 잇기 (§7.6) |
 | `move-pgdata.sh` 로 DB 를 옮기다 서버가 꺼졌고, 다시 켜도 화면이 열리지 않음 | 연결을 바꾸는 사이라 컨테이너가 지워진 상태 | **같은 `move-pgdata.sh` 명령을 다시** 실행 — 이어서 합니다. 그 전에 볼륨을 지우거나 `docker compose up` 을 하지 않습니다(§7.6) |
 | `--upgrade` 가 'DB 볼륨이 …가 아니라 …를 가리킵니다'로 멈춤 | 위와 같음(빈 볼륨이 새로 생김) 또는 볼륨을 손으로 바꿈 | 위와 같음. 덮어서 잃지 않게 일부러 멈춥니다 |
 | `config/ 에 심볼릭 링크 등 일반 파일이 아닌 것이 있습니다` 로 중단 | 설치가 root 로 링크를 따라가면 서버의 다른 파일을 덮어쓸 수 있어 멈춤 | 화면에 나온 항목이 직접 만든 것이면 실제 파일로 바꾸고, 모르는 것이면 `ls -l` 결과를 남긴 뒤 지우고 정보보호 담당자에게 알립니다(api 컨테이너만 그 폴더에 씁니다). 그다음 같은 명령으로 다시 |
-| `[확인 필요] DB 계정 권한을 나누지 못했습니다` | 아래 'DB 계정 권한' | 화면에 나온 'DB 권한 나누기 실패: …' 의 이유를 고치고 `install.sh --upgrade` 로 다시. DB 는 예전 권한 그대로 동작합니다 |
-| `DB 가 준비되지 않았습니다` 로 중단 | DB 가 복구 중이거나 뜨지 못함(디스크 부족, 데이터 폴더 소유자가 70:70 이 아님 등) | `sudo docker compose -f docker-compose.yml logs db` 로 확인. 복구 중(recovery)이면 끝나기를 기다렸다가, 오류면 고친 뒤 `install.sh --upgrade`. 그동안 api 는 멈춰 있습니다 |
+| `[확인 필요] DB 계정 권한을 나누지 못했습니다` | 아래 'DB 계정 권한' | 화면에 나온 'DB 권한 설정 실패: …' 의 이유를 고치고 `install.sh --upgrade` 로 다시. DB 는 예전 권한 그대로 동작합니다 |
+| `[확인 필요] DB 를 잠그지 못했습니다`, 또는 운영 준비도에 '앱의 DB 계정으로 감사 로그 표를 변경할 수 있습니다' | 백업이나 긴 조회가 표를 잡고 있었거나, 복원한 뒤 다시 잠그지 않음 | 로그 수집과 화면은 그대로 됩니다. 설치 폴더에서 `sudo docker compose -f docker-compose.yml exec -T db sh -s < deploy/db/harden.sh` |
+| `운영 DB 가 잠겨 있어 복원하지 않습니다` | 감사 표의 주인이 관리자라 백업 계정이 바꿔 끼울 수 없음. 바뀐 것은 없음 | §11 '장애 복구' 순서대로 DB 를 열고 복원한 뒤 다시 잠급니다 |
+| `DB 가 준비되지 않았습니다` 로 중단 | DB 가 복구 중이거나 뜨지 못함(디스크 부족, 데이터 폴더 소유자가 70:70 이 아님 등) | 화면에 나온 DB 로그를 봅니다(다시 보기: [DB-SECURITY.md](DB-SECURITY.md) §4 'DB 가 뜨지 않을 때'). 복구 중(recovery)이면 끝나기를 기다렸다가, 오류면 고친 뒤 `install.sh --upgrade`. 그동안 api 는 멈춰 있습니다 |
 | 특정 대역의 PC 만 접속·수집이 안 됨 | 그 대역이 Docker 가 서버 안에서 쓰는 대역과 겹침 | 아래 'Docker 내부 대역' |
 | 화면에서 대시보드·규칙 저장 실패 | `config/` 권한 또는 SELinux | §7.4, `sudo chown -R 10001:10001 config/ archive/` |
 | 첫 관리자 비밀번호를 모름 | 로그를 놓침 | §7.3 의 `reset-password admin` |
@@ -721,7 +743,7 @@ sudo docker compose -f docker-compose.yml start api
 | 로그인했는데 바로 로그인 화면 / 'HTTPS 주소로 접속하세요' | `WLM_COOKIE_SECURE=true` 인데 http 로 접속 | https 로 접속 (https 요청은 자동으로 Secure 쿠키라 보통 이 값은 false 로 둠) |
 | '감사 로그 만료 삭제 중지' (로그 보관 화면·점검 보고서) | 보관기간이 지난 감사로그 중 체인과 맞지 않는 행이 있음(누군가 고친 행의 시각을 과거로 돌림) | 지우지 않고 남겨 둡니다(증거 — 고쳐진 행은 되돌릴 수 없으므로 만료 삭제는 계속 멈춰 있습니다). 아래 '검증 실패'와 같이 조사하고, 감사로그가 법정 기간보다 오래 남는 것은 조사 기록과 함께 둡니다 |
 | 'DB 복원 기록 전에 남긴 앵커 n개를 대조하지 않았습니다' (노란 줄, 한 달) | 백업으로 DB 를 되돌림 — 그 사이에 남긴 앵커는 버려진 갈래 | 그 무렵 `backup.sh restore` 를 했다면 정상(감사로그 '백업으로 DB 복원'). 하지 않았다면 누군가 끝을 지우고 복원 기록을 꾸민 것 — '검증 실패'와 같이 조사 |
-| '감사 로그 위·변조 검증 실패' (로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대 DB 접속(서버 계정·`docker compose exec db` 사용 기록)을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
+| '감사 로그 위·변조 검증 실패' (로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대의 DB 로그([DB-SECURITY.md](DB-SECURITY.md) §4 — 관리자 `wlm_dba` 가 실행한 SQL 이 모두 남음)와 서버 접속 기록을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
 | 알림 메일이 안 옴 | 릴레이 주소·포트·인증 | 환경설정 > 메일 서버 > 테스트의 오류 문구 확인 |
 
 ### Docker 내부 대역
@@ -753,29 +775,24 @@ sudo systemctl restart docker
 sudo docker compose -f docker-compose.yml up -d --no-build --pull never      # syslog 수신기를 쓰면 --profile syslog 도
 ```
 
-### DB 계정 권한 (ADR-075)
+### DB 계정 권한 (ADR-086)
 
-앱과 백업이 쓰는 DB 계정(`.env` 의 `POSTGRES_USER`, 기본 `wlm`)은 일반 계정입니다. 관리 작업은 `<이름>_dba`(기본 `wlm_dba`)로 하고, 이 계정은 비밀번호가 없어 DB 컨테이너 안에서만 쓸 수 있습니다:
-`sudo docker compose -f docker-compose.yml exec db psql -U wlm_dba -d wlm`
+앱은 `wlm`, 백업은 `wlm_backup` 계정으로 DB 에 접속하고, 둘 다 감사 기록을 고치거나 지우지 못합니다. 관리 작업은 `wlm_dba` 로 하며, 이 계정은 비밀번호가 없어 DB 컨테이너 안에서만 쓸 수 있습니다.
+계정별로 할 수 있는 일, 점검 항목, DB 로그 보는 법은 [DB-SECURITY.md](DB-SECURITY.md)에 있습니다.
 
-install.sh 가 설치·업그레이드 때마다 `deploy/db/harden.sh` 로 맞춥니다. 손으로 다시 하려면(설치 폴더에서):
+install.sh 가 설치·업그레이드 때마다 `deploy/db/harden.sh` 로 맞춥니다. 손으로 다시 하려면 설치 폴더에서 실행합니다. 화면과 수집은 멈추지 않습니다:
 
 ```bash
-sudo docker compose -f docker-compose.yml stop api backup
 sudo docker compose -f docker-compose.yml exec -T db sh -s < deploy/db/harden.sh
-sudo docker compose -f docker-compose.yml up -d        # syslog 수신기를 쓰면 --profile syslog 도
 ```
+
+'감사 표에 모르는 것이 걸려 있어 잠그지 않습니다' 가 나오면 [DB-SECURITY.md](DB-SECURITY.md) §4 의 같은 제목을 봅니다.
 
 ### 예시 비밀값 바꾸기
 
-설치 화면에 '비었거나 저장소에 공개된 예시 값입니다', 운영 준비도에 '공개된 예시 값을 사용 중입니다' 가 나오면 이름이 나온 것만 아래대로 바꿉니다. 새 값은 `openssl rand -hex 24` 로 만듭니다(영문·숫자만). `.env` 를 먼저 다른 곳에 한 벌 복사해 둡니다. DB 비밀번호를 정기로 바꿀 때도 같은 순서입니다.
+설치 화면에 '비었거나 저장소에 공개된 예시 값입니다', 운영 준비도에 '공개된 예시 값을 사용 중입니다' 가 나오면 이름이 나온 것만 아래대로 바꿉니다. 새 값은 `openssl rand -hex 24` 로 만듭니다(영문·숫자만). `.env` 를 먼저 다른 곳에 한 벌 복사해 둡니다.
 
-- **`POSTGRES_PASSWORD`:** DB 안의 비밀번호와 `.env` 를 같이 바꿉니다.
-  1. `sudo docker compose -f docker-compose.yml exec db psql -U wlm_dba -d wlm`
-  2. `SET log_statement='none';` (비밀번호 해시가 로그에 남지 않게)
-  3. `\password wlm` 뒤 새 값을 두 번, `\q`
-  4. `.env` 의 `POSTGRES_PASSWORD` 를 같은 값으로
-  5. `sudo docker compose -f docker-compose.yml up -d` — 3과 5 사이에는 새 DB 연결이 실패하므로 이어서 합니다.
+- **`POSTGRES_PASSWORD`:** 설치 폴더에서 `sudo ./deploy/db/rotate-password.sh` 를 실행합니다. DB 와 `.env` 를 함께 바꾸고 화면은 1분 안팎 멈춥니다. 정기로 바꿀 때도 같습니다(업그레이드할 때는 저절로 바뀜). SQL 로 직접 바꾸지 않습니다.
 - **`WLM_INGEST_API_KEYS`·`WLM_COLLECTOR_API_KEY`:**
   1. `.env` 의 `WLM_INGEST_API_KEYS` 를 `<새키>,<예전키>` 로(쉼표로 둘 다) 두고 `WLM_COLLECTOR_API_KEY` 는 `<새키>` 로
   2. `sudo docker compose -f docker-compose.yml up -d` (syslog 수신기를 쓰면 `--profile syslog up -d`)
@@ -787,6 +804,20 @@ sudo docker compose -f docker-compose.yml up -d        # syslog 수신기를 쓰
   3. 환경설정에서 비밀값을 다시 입력하고 시험 전송 (웹훅은 주소와 추가 헤더를 함께 — 주소만 넣으면 예전 인증 헤더 없이 저장됩니다)
 
 ## 13. 검증 기록 (2026-10-04, 개발 PC 리허설)
+
+### 2026-12-31 DB 보안 설정 (ADR-086 — Rocky Linux 9 systemd 컨테이너, 인터넷 없음, 평문 HTTP)
+
+`--target /appl/log-monitor --pgdata /data/pgdata`. 새 버전은 0.9.5 다음 판의 리허설 묶음(`make-bundle.sh --no-docker`)입니다. 점검은 `deploy/db/check.sh`.
+- **새 설치**(`--syslog`): 15~27초, 취약 0. 가짜 PC 로그 18,300여 건과 syslog 350건 저장, 화면 API 89건, 백업·복구 시험 정상. 서버를 다시 시작한 뒤에도 네 컨테이너가 스스로 뜨고 권한은 잠긴 그대로, 취약 0.
+- **0.9.5 에서 업그레이드:** 20~25초, 취약 10 → 0. 로그 18,505건·점검과 결재 기록·감사로그 체인 그대로, 기동 로그와 DB 로그에 오류 없음. 감사 표가 열려 있던 시간은 4초.
+- **누가 손대 둔 0.9.5 에서 업그레이드:** 앱 계정으로 감사 표에 규칙·상속·색인 함수·조건 붙은 트리거와 같은 이름의 가짜 함수를 심어 둔 서버. 업그레이드는 끝나고 화면과 수집도 그대로지만, 잠금은 거부하고 걸린 것의 이름을 알림. 바뀐 트리거와 보호 함수는 마이그레이션이 되돌림. [DB-SECURITY.md](DB-SECURITY.md) §4 의 SQL 로 지우고 다시 잠그니 취약 0, 같은 공격은 모두 거부.
+- **비밀번호 바꾸기**(`rotate-password.sh`): 13초. 바꾸는 동안 보낸 syslog 300건 모두 저장. 새 비밀번호와 해시는 DB 로그·컨테이너 로그에 없음.
+- **백업으로 복원:** 잠긴 DB 에서는 거부하고 여는 명령을 알려 줌. 열기 → 복원 → 기동 → 잠그기(§11) 뒤 행 수와 체인 정상. 0.9.5 때의 백업을 복원하면 새 마이그레이션이 스스로 적용됨.
+- **0.9.5 로 되돌리기**(§10 의 0)~3)): 23~36초, 업그레이드 전 백업으로 DB 까지 되돌린 뒤 화면과 체인 정상, 다시 올려도 취약 0. 0)을 빠뜨리면 옛 설치 스크립트가 DB 백업 단계에서 멈추고 화면은 그대로 열려 있음.
+- **일부러 끊기:** 업그레이드 도중 TERM·Ctrl+C·ssh 끊김(HUP) → `.env` 와 DB 의 비밀번호가 맞고 api·backup 이 다시 떠 있음, 같은 명령으로 다시 하면 끝남. 다른 세션이 표를 50초 잡고 있으면 36초 뒤 바꾼 것 없이 끝나고 까닭을 알림.
+- **발견해 고친 것:** 감사 표의 주인만 관리자로 옮긴 첫 안은 앱 계정으로 뚫렸다. 가짜 `now()` 로 방금 남은 기록을 지우고, 체인 머리를 밀어 감사를 멈추고, 심어 둔 함수가 관리자 권한을 얻었다. 점검은 그때도 '취약 0'이었다. 보호 함수의 이름 찾기를 고정하고, 넘길 함수를 이름과 인자로 적고, 모르는 것이 걸려 있으면 잠그지 않게 한 뒤 점검 항목을 더했다(ADR-086 의 3).
+- **DB 로그 크기:** 쉬는 서버에서 하루 약 3MB.
+- **아직:** 실서버(SELinux Enforcing, 실제 firewalld), PC 수백 대가 보내는 서버의 DB 로그 크기.
 
 ### 2026-12-28 서비스 `/appl`, DB `/data` — 새 설치와 기존 서버의 DB 옮기기 (`move-pgdata.sh`, Rocky Linux 9 systemd 컨테이너, 인터넷 없음)
 

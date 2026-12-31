@@ -1,23 +1,24 @@
 #!/bin/sh
-# Log Monitor DB 백업·복구 시험 (BACKLOG B-16, ADR-031) — postgres:17-alpine 컨테이너(compose 의 backup 서비스) 안에서 돈다.
+# Log Monitor DB 백업·복구 시험 (BACKLOG B-16, ADR-031) — db 와 같은 postgres 이미지의 컨테이너(compose 의 backup 서비스) 안에서 돈다.
 #
 #   daemon         매일 WLM_BACKUP_TIME 이 지나면 그날 백업 한 번, WLM_BACKUP_VERIFY_WEEKDAY 요일에는 이어서 복구 시험 (서비스 기본 명령)
 #   backup         지금 백업 한 번
 #   verify [파일]  백업 파일을 임시 DB 에 복원해 확인 (기본: 가장 최근). 실제 DB 는 건드리지 않는다
 #   list           백업 목록
 #   restore 파일 --yes [--no-safety-dump]
-#                  운영 DB 를 이 백업으로 되돌린다 (장애 복구). 먼저 api 를 멈춘다: docker compose stop api
+#                  운영 DB 를 이 백업으로 되돌린다 (장애 복구). 먼저 api 를 멈추고 DB 를 연다 (순서: docs/AIRGAP.md §11)
 #                  연결된 세션이 있으면 거부하고, 지금 DB 를 before-restore-*.dump 로 남긴 뒤, 임시 DB 에 복원이 끝나면 이름을 바꿔 끼운다
 #   selftest       시험용 DB 로 백업 → 복구 시험 → 손상 감지 → 보관 개수 → 복원을 스스로 시험 (실제 DB·백업 폴더는 건드리지 않음)
 #
 # 예)  docker compose exec backup backup.sh backup
 #      docker compose exec backup backup.sh verify
 #      docker compose run --rm backup selftest
-#      docker compose stop api && docker compose run --rm backup restore wlm-20261016-023000.dump --yes && docker compose start api
+#      docker compose run --rm backup restore wlm-20261016-023000.dump --yes
 #
 # 결과는 DB 의 audit_log 에 남긴다 (backup.create / backup.verify / backup.failed / backup.restore)
 #   → 화면 '환경설정 > 로그 보관' 과 '감사 로그'에서 확인 (ISMS 2.9.3 백업·복구 시험 증적).
-# 접속 정보는 PGHOST·PGUSER·PGPASSWORD·PGDATABASE (compose 가 넣어 준다).
+# 접속 정보는 PGHOST·PGUSER·PGPASSWORD·PGDATABASE (compose 가 넣어 준다). 운영 서버에서는 읽기만 하는 백업 전용 계정(<앱>_backup)이다
+# (주요정보통신기반시설 D-06 공용 계정, ADR-086, deploy/db/harden.sh). 복원할 때만 관리자가 DB 를 열어 준다.
 # .env(암호화 키)는 일부러 묶지 않는다 — 키는 DB 백업과 따로 보관해야 백업만 빼 가도 비밀값을 못 푼다(ISMS 2.7.2).
 #
 # busybox sh 로 돈다. 함수 안에서 set -e 가 기대대로 동작하지 않아(if 조건 안에서는 꺼짐) 실패는 직접 확인한다.
@@ -99,6 +100,9 @@ maint_sql() { _q=$1; shift; printf '%s\n' "$_q" | psql_q -d "$MAINT_DB" "$@"; }
 
 db_exists() { [ "$(maint_sql "SELECT 1 FROM pg_database WHERE datname = :'d';" -v d="$1" 2>/dev/null)" = 1 ]; }
 
+# 임시 DB 만들기: <DB> [주인]. PostgreSQL 은 새 DB 에 누구나 접속할 수 있게 해 두므로 닫는다 (D-18 PUBLIC 권한)
+create_temp_db() { createdb ${2:+-O "$2"} "$1" && maint_sql "REVOKE ALL ON DATABASE :\"d\" FROM PUBLIC;" -v d="$1"; }
+
 allow_connections() { maint_sql "ALTER DATABASE :\"d\" ALLOW_CONNECTIONS $2;" -v d="$1" >/dev/null; }
 
 db_size_kb() { psql_q -d "$1" -c "SELECT pg_database_size(current_database()) / 1024"; }
@@ -149,7 +153,8 @@ do_backup() {
   log "백업 시작: $name (DB $PGDATABASE)"
 
   # 행 수·마이그레이션 버전을 pg_dump 와 같은 스냅숏에서 센다 — 복구 시험이 '백업에 든 행 수와 정확히 같은가'를 볼 수 있게.
-  # (따로 세면 그 사이 매시간 정리 작업이 지운 행 때문에 맞지 않는다.) 스냅숏을 내보낸 트랜잭션이 열려 있는 동안 \! 로 pg_dump 를 돌린다
+  # (따로 세면 그 사이 매시간 정리 작업이 지운 행 때문에 맞지 않는다.) 스냅숏을 내보낸 트랜잭션이 열려 있는 동안 \! 로 pg_dump 를 돌린다.
+  # 권한(GRANT)은 담지 않는다 — 계정 이름이 다른 서버에서도 되돌릴 수 있게. 권한은 앱의 시작과 harden.sh 가 다시 준다
   CURRENT_PART="$base.dump.part"
   work=$(mktemp -d)
   WLM_DUMP_PART="$CURRENT_PART" WLM_DUMP_ERR="$work/err" WLM_DUMP_RC="$work/rc"
@@ -160,7 +165,7 @@ SELECT pg_export_snapshot() AS snap \gset
 \setenv WLM_SNAPSHOT :snap
 SELECT coalesce(max(version), '') FROM schema_migrations;
 $q
-\! pg_dump --snapshot="\$WLM_SNAPSHOT" -Fc -Z 6 -f "\$WLM_DUMP_PART" "\$PGDATABASE" 2>"\$WLM_DUMP_ERR"; echo \$? > "\$WLM_DUMP_RC"
+\! pg_dump --snapshot="\$WLM_SNAPSHOT" --no-privileges -Fc -Z 6 -f "\$WLM_DUMP_PART" "\$PGDATABASE" 2>"\$WLM_DUMP_ERR"; echo \$? > "\$WLM_DUMP_RC"
 COMMIT;
 SQL
   psql_rc=$?
@@ -251,7 +256,7 @@ do_verify() {
 
   # 4) 임시 DB 에 실제로 복원
   drop_temp_db "$check_db" || { verify_fail "$name" "이전 임시 DB 를 지울 수 없습니다: $check_db"; return 1; }
-  if ! err=$(createdb "$check_db" 2>&1); then verify_fail "$name" "임시 DB 를 만들 수 없음: $err"; return 1; fi
+  if ! err=$(create_temp_db "$check_db" 2>&1); then verify_fail "$name" "임시 DB 를 만들 수 없음: $err"; return 1; fi
   CURRENT_TEMP_DB=$check_db
   if ! err=$(pg_restore --no-owner --no-privileges --exit-on-error -d "$check_db" "$file" 2>&1); then
     drop_temp_db "$check_db"
@@ -292,6 +297,16 @@ do_verify() {
 #   --yes 가 있어야 하고, 해시가 맞는 파일만 쓰고, 운영 DB 에 연결된 세션(api 등)이 있으면 거부한다.
 #   지금 DB 를 before-restore-*.dump 로 먼저 남기고(잘못 고른 파일이어도 되돌릴 수 있게),
 #   임시 DB 에 복원이 끝난 다음에만 이름을 바꿔 끼운다(복원이 실패해도 운영 DB 는 그대로).
+
+# 복원한 DB 와 표의 주인이 될 역할. 계정을 나눈 서버의 운영 DB 면 <앱>_owner, 아니면(개발·자체 시험) 빈 값 = 접속한 계정
+restore_owner() {
+  maint_sql "SELECT rolname FROM pg_roles WHERE rolname = :'o'
+              AND NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'d' AND pg_get_userbyid(datdba) = current_user);" \
+    -v o="${PGUSER%_backup}_owner" -v d="$PGDATABASE"
+}
+
+HARDEN="docker compose -f docker-compose.yml exec -T db sh -s"
+
 do_restore() {
   file=${1:-}
   [ -n "$file" ] || { echo "복원할 백업 파일을 지정하세요 (backup.sh list)" >&2; return 2; }
@@ -305,6 +320,12 @@ do_restore() {
   expected=$(cut -d' ' -f1 "$file.sha256" 2>/dev/null || true)
   [ -n "$expected" ] && [ "$expected" = "$(sha256sum "$file" | cut -d' ' -f1)" ] \
     || { log "해시가 맞지 않아 복원하지 않습니다 (파일 손상·변조 또는 .sha256 없음): $name"; return 1; }
+
+  # 평소에는 백업 계정이 운영 DB 를 바꿀 수 없다 → 관리자가 먼저 열어야 한다
+  owner=$(restore_owner) || { log "DB 에 접속할 수 없습니다"; return 1; }
+  if [ -n "$owner" ] && [ "$(maint_sql "SELECT pg_has_role(:'o', 'SET');" -v o="$owner")" != t ]; then
+    log "운영 DB 가 잠겨 있어 복원하지 않습니다. 설치 폴더에서 먼저 여세요: $HARDEN -- open < deploy/db/harden.sh"; return 1
+  fi
 
   exists=0
   db_exists "$PGDATABASE" && exists=1
@@ -321,7 +342,7 @@ do_restore() {
     safety_name="before-restore-$(date +%Y%m%d-%H%M%S).dump"
     CURRENT_PART="$BACKUP_DIR/$safety_name.part"
     log "복원 전 지금 DB 를 남깁니다: $safety_name"
-    if ! err=$(pg_dump -Fc -Z 6 -f "$CURRENT_PART" "$PGDATABASE" 2>&1); then
+    if ! err=$(pg_dump --no-privileges -Fc -Z 6 -f "$CURRENT_PART" "$PGDATABASE" 2>&1); then
       rm -f "$CURRENT_PART"; CURRENT_PART=""
       log "지금 DB 를 남기지 못해 복원하지 않습니다: $err (DB 가 망가져 덤프가 안 되면 --no-safety-dump)"; return 1
     fi
@@ -332,9 +353,13 @@ do_restore() {
   # 2) 임시 DB 에 복원
   log "복원 시작: $name → 임시 DB $restoring"
   drop_temp_db "$restoring" || return 1
-  createdb "$restoring" || { log "임시 DB 를 만들 수 없습니다: $restoring"; return 1; }
+  create_temp_db "$restoring" "$owner" || { log "임시 DB 를 만들 수 없습니다: $restoring"; return 1; }
   CURRENT_TEMP_DB=$restoring
-  if ! err=$(pg_restore --no-owner --exit-on-error -d "$restoring" "$file" 2>&1); then
+  # 되돌린 DB 에 앱과 백업 계정이 접속할 수 있게 — harden.sh open 이 해 둔 것과 같은 상태로
+  if [ -n "$owner" ] && ! maint_sql "GRANT CONNECT ON DATABASE :\"d\" TO :\"a\", :\"b\";" -v d="$restoring" -v a="${PGUSER%_backup}" -v b="$PGUSER"; then
+    drop_temp_db "$restoring"; log "임시 DB 의 접속 권한을 주지 못해 복원하지 않습니다"; return 1
+  fi
+  if ! err=$(pg_restore ${owner:+--role="$owner"} --no-owner --no-privileges --exit-on-error -d "$restoring" "$file" 2>&1); then
     drop_temp_db "$restoring"
     log "복원 실패 — 운영 DB 는 바뀌지 않았습니다: $err"
     return 1
@@ -366,7 +391,12 @@ do_restore() {
   # 복원한 DB 에 복원 사실을 남긴다 (백업 시점 이후의 감사로그는 이 복원으로 운영 DB 에서 빠지므로, 그 공백을 알 수 있게.
   # 빠진 기록은 안전 사본에 남아 있다)
   audit backup.restore "$name" "{\"file\": \"$name\", \"restored_at\": \"$(now_utc)\", \"safety_dump\": \"$safety_name\", \"counts\": $(counts_of "$PGDATABASE" 2>/dev/null || echo null)}"
-  log "복원 완료: $name${safety_name:+ (이전 DB: backups/$safety_name)} — 이제 docker compose start api"
+  log "복원 완료: $name${safety_name:+ (이전 DB: backups/$safety_name)}"
+  if [ -n "$owner" ]; then
+    log "이제 api 를 띄우고(docker compose -f docker-compose.yml up -d) DB 를 다시 잠그세요: $HARDEN < deploy/db/harden.sh"
+  else
+    log "이제 api 를 띄우세요: docker compose start api"
+  fi
   return 0
 }
 
@@ -382,11 +412,13 @@ do_list() {
 is_due() { [ "$1" -ge "$(echo "$AT" | tr -d :)" ] && [ "$2" != "$3" ]; }
 
 # 백업할 스키마가 다 있는가 — 처음 설치한 날이나 업그레이드로 api 가 마이그레이션을 적용하는 동안(server/app/db.py 의 잠금 727001) 차례가 오면
-# 빈 DB·반쯤 바뀐 DB 를 백업하다 실패하고 그날은 다시 하지 않았다. DB 가 꺼져 있어도 거짓 → 돌아올 때까지 백업·복제가 함께 미뤄진다
+# 빈 DB·반쯤 바뀐 DB 를 백업하다 실패하고 그날은 다시 하지 않았다. DB 가 꺼져 있어도 거짓 → 돌아올 때까지 백업·복제가 함께 미뤄진다.
+# 백업 계정이 읽을 수 있는지도 본다 — 권한은 api 가 마이그레이션을 마친 뒤에 준다. 까닭(psql 의 오류)은 READY 에
 schema_ready() {
-  [ "$(psql_q -d "$PGDATABASE" -c "SELECT to_regclass('schema_migrations') IS NOT NULL AND to_regclass('audit_log') IS NOT NULL
+  READY=$(psql_q -d "$PGDATABASE" -c "SELECT has_table_privilege(to_regclass('schema_migrations'), 'SELECT') AND has_table_privilege(to_regclass('audit_log'), 'INSERT')
         AND NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = 727001 AND objsubid = 1 AND granted
-                                                AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))" 2>/dev/null)" = t ]
+                                                AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))" 2>&1)
+  [ "$READY" = t ]
 }
 
 daemon() {
@@ -398,9 +430,16 @@ daemon() {
   rm -f "$BACKUP_DIR"/*.dump.part
   dropdb --if-exists "${PGDATABASE}_restore_check" >/dev/null 2>&1
   log "백업 대기: 매일 $AT 이후 한 번 (마지막 ${last:-없음}), 최근 ${KEEP}개 보관, 복구 시험 요일 $VERIFY_DAY (1=월 … 7=일, 0=안 함), 폴더 $BACKUP_DIR, 외부 복제 $REPLICA"
+  waiting=""
   while true; do
     today=$(date +%Y-%m-%d)
-    if is_due "$(date +%H%M)" "$today" "$last" && schema_ready; then   # 차례가 됐을 때만 DB 에 묻는다 (물을 때마다 접속 로그가 남는다)
+    if ! is_due "$(date +%H%M)" "$today" "$last"; then   # 차례가 됐을 때만 DB 에 묻는다 (물을 때마다 접속 로그가 남는다)
+      :
+    elif ! schema_ready; then
+      # 하루 한 번만 적는다. 비밀번호 사용기간이 지난 경우도 여기로 온다 (deploy/db/rotate-password.sh)
+      [ "$waiting" = "$today" ] || log "백업을 미룹니다. DB 가 준비되면 합니다: ${READY:-아직 빈 DB}"
+      waiting=$today
+    else
       dow=$(date +%u)   # 백업이 자정을 넘겨도 시작한 날의 요일로 복구 시험 여부를 정한다
       last=$today
       echo "$today" > "$state" || log "경고: $state 에 기록하지 못했습니다 (컨테이너가 다시 뜨면 오늘 백업을 한 번 더 할 수 있음)"

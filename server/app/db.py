@@ -63,6 +63,24 @@ async def connect_autocommit() -> psycopg.AsyncConnection:
     )
 
 
+# 표를 만들고 고치는 일은 로그인할 수 없는 주인 역할(<이름>_owner)로 바꿔 타고 한다 (ADR-086, deploy/db/harden.sh). 평소 역할은 읽고
+# 쓰기만 해서, 조회에 끼워 넣은 문장이 표를 지우거나 구조를 바꾸지 못한다. 역할을 나누지 않은 DB(개발·시험)에서는 아무것도 하지 않는다
+_BECOME_OWNER = """
+SELECT set_config('role', o.name, false) FROM (SELECT session_user || '_owner' AS name) o
+ WHERE current_setting('is_superuser') = 'off' AND pg_has_role(session_user, to_regrole(quote_ident(o.name))::oid, 'SET')"""
+
+
+async def connect_owner() -> psycopg.AsyncConnection:
+    """마이그레이션·파티션·색인처럼 표의 주인이어야 하는 일을 하는 단독 연결. 그 밖에는 connect_autocommit 이나 풀을 쓴다."""
+    conn = await connect_autocommit()
+    try:
+        await conn.execute(_BECOME_OWNER)
+    except BaseException:
+        await conn.close()
+        raise
+    return conn
+
+
 # 지금 작업의 쿼리마다 걸 시간 상한(초, 0 = 없음). 화면 조회 요청만 켠다(routers/query.search_time_limit).
 # 요청은 저마다 자기 작업(task)의 컨텍스트에서 돌아 다른 요청·알림 엔진·수집으로 번지지 않는다 (ADR-035)
 _statement_timeout: ContextVar[int] = ContextVar("wlm_statement_timeout", default=0)
@@ -169,15 +187,45 @@ async def audit(actor: str, action: str, target: str | None = None,
             raise AuditError(action) from exc
 
 
-async def role_is_superuser() -> bool:
-    """앱이 접속한 역할이 슈퍼유저인가. 그러면 SQL 주입 하나로 서버 파일 읽기·셸 실행까지 되고 감사로그 보호 트리거도 건너뛴다."""
-    row = await fetch_one("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
-    return bool(row and row["rolsuper"])
+# 평소 역할과 백업 역할에 앱 표의 권한을 준다 — 기동할 때마다 빠진 것만. 새 버전이 만든 표, 달마다 생기는 파티션, 백업에서 되돌린 DB 도 여기서
+# 맞춰진다. 주인이 관리자(<이름>_dba)인 감사 표는 건드리지 않는다(harden.sh 가 정한다). schema_migrations 는 읽기만 — 고치면 다음 기동이
+# 마이그레이션을 건너뛰거나 다시 적용한다. 권한은 aclexplode 로 직접 준 것만 본다: 열려 있는 동안(harden.sh open) 백업 역할은 주인의 권한을
+# 물려받고 있어 has_table_privilege 로 보면 '있다'가 나오고, 잠근 뒤에 사라진다
+_GRANT_RUNTIME = """
+DO $$
+DECLARE
+  app text := session_user;
+  bak text := CASE WHEN to_regrole(quote_ident(session_user || '_backup')) IS NOT NULL THEN session_user || '_backup' END;
+  r   record;
+BEGIN
+  EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', app);
+  EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON SEQUENCES TO %I', app);
+  IF bak IS NOT NULL THEN
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO %I', bak);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO %I', bak);
+  END IF;
+  FOR r IN
+    SELECT c.oid::regclass AS rel, c.relkind, w.who, p.privs
+      FROM pg_class c
+      JOIN (VALUES (app, false, ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']), (app, true, ARRAY['USAGE']),
+                   (bak, false, ARRAY['SELECT']), (bak, true, ARRAY['SELECT'])) AS w (who, seq, privs) ON w.seq = (c.relkind = 'S')
+     CROSS JOIN LATERAL (SELECT CASE WHEN c.relname = 'schema_migrations' THEN ARRAY['SELECT'] ELSE w.privs END AS privs) p
+     WHERE w.who IS NOT NULL AND c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
+       AND c.relowner = to_regrole(quote_ident(current_user))
+       AND EXISTS (SELECT 1 FROM unnest(p.privs) want
+                    WHERE NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a
+                                       WHERE a.grantee = to_regrole(quote_ident(w.who)) AND a.privilege_type = want))
+  LOOP
+    EXECUTE format('GRANT %s ON %s %s TO %I', array_to_string(r.privs, ', '), CASE WHEN r.relkind = 'S' THEN 'SEQUENCE' ELSE 'TABLE' END,
+                   r.rel, r.who);
+  END LOOP;
+END $$"""
 
 
 async def migrate() -> None:
-    """migrations/*.sql 중 아직 적용되지 않은 파일을 이름순으로 적용한다."""
-    async with await connect_autocommit() as conn:
+    """migrations/*.sql 중 아직 적용되지 않은 파일을 이름순으로 적용한다. 역할을 나눈 서버에서는 주인 역할로 — 감사 표를 고치는
+    마이그레이션은 관리자가 먼저 열어야 한다(install.sh 가 harden.sh open 을 부른다)."""
+    async with await connect_owner() as conn:
         await conn.execute("SELECT pg_advisory_lock(%s)", (_MIGRATION_LOCK_ID,))
         try:
             await conn.execute(
@@ -191,10 +239,19 @@ async def migrate() -> None:
                 if path.stem in applied:
                     continue
                 log.info("마이그레이션 적용: %s", path.name)
-                async with conn.transaction():
-                    await conn.execute(path.read_text(encoding="utf-8"))
-                    await conn.execute(
-                        "INSERT INTO schema_migrations (version) VALUES (%s)", (path.stem,)
-                    )
+                try:
+                    async with conn.transaction():
+                        await conn.execute(path.read_text(encoding="utf-8"))
+                        await conn.execute(
+                            "INSERT INTO schema_migrations (version) VALUES (%s)", (path.stem,)
+                        )
+                except psycopg.errors.InsufficientPrivilege:
+                    # 새 버전의 파일만 옮겨 놓고 띄운 경우 — 감사 표는 관리자 것이라 먼저 열어야 고칠 수 있다
+                    log.error("마이그레이션 %s 에 필요한 DB 권한이 없습니다. install.sh --upgrade 로 올리거나, 먼저 DB 를 여세요"
+                              " (deploy/db/harden.sh open, docs/DB-SECURITY.md)", path.name)
+                    raise
+            cur = await conn.execute("SELECT current_user <> session_user AS split")
+            if (await cur.fetchone())["split"]:
+                await conn.execute(_GRANT_RUNTIME)
         finally:
             await conn.execute("SELECT pg_advisory_unlock(%s)", (_MIGRATION_LOCK_ID,))

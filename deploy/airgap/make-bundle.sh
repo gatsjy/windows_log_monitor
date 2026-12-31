@@ -167,7 +167,8 @@ docker save --platform "$PLATFORM" "$API_IMAGE" $EXT_IMAGES | gzip -6 > "$STAGE/
   for image in "$API_IMAGE" $EXT_IMAGES; do
     echo "${image} $(docker image inspect --format '{{.Id}}' "$image")"
   done
-  # postgres:17-alpine 같은 태그는 그대로여도 안의 판은 바뀐다 — 폐쇄망에서 패치 수준을 보이고 견줄 수 있게 판 번호와 받은 원본의 다이제스트를 적는다
+  # 부판까지 적은 태그(postgres:17.12-alpine3.25)도 기반 패키지의 보안 수정이 나오면 다시 만들어진다 — 폐쇄망에서 패치 수준을 보이고 견줄 수 있게
+  # 판 번호와 받은 원본의 다이제스트를 적는다
   # (install.sh 가 이 파일을 화면에 보여 주므로 설치 기록에도 남는다)
   for image in "$API_IMAGE" $EXT_IMAGES; do
     docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" | grep -E '^(PG|FLUENT_BIT|PYTHON)_VERSION=' || true

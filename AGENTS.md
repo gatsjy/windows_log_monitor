@@ -127,7 +127,7 @@ tools/bench/         검색 성능 벤치마크 (별도 DB, docs/PERFORMANCE.md)
 tools/lock_requirements.py  server/requirements*.txt(범위) → requirements*.lock(정확한 버전 + 해시, 이미지는 이것으로만 설치, ADR-083)
 deploy/airgap/       폐쇄망 배포: make-bundle.sh(인터넷 PC) · preflight.sh(설치 전 점검, 읽기만) · install.sh(서버 설치·업그레이드) · pgdata.sh(--pgdata: DB 데이터를 다른 디스크에, ADR-070) · move-pgdata.sh(이미 설치한 서버의 DB 옮기기) · docker-offline.sh(--install-docker: 묶음의 Docker 정적 바이너리 설치, ADR-071) — docs/AIRGAP.md
 deploy/backup/       backup.sh — compose 의 backup 서비스(postgres 이미지): 매일 백업·주간 복구 시험·복원 (ADR-031)
-deploy/db/           harden.sh — DB 역할 나누기(앱 = 일반 역할)·비밀번호 없는 접속 막기. install.sh 가 설치·업그레이드 때마다 db 컨테이너 안에서 (ADR-075)
+deploy/db/           harden.sh(역할·권한·접속 규칙·비밀번호 기간: 인자 없음 = 잠그기, open = 마이그레이션·복원 동안 열기, undo = 0.9.5 이하로 되돌리기) · check.sh(주요정보통신기반시설 DBMS 26개 항목 점검, 읽기만) · rotate-password.sh(DB 비밀번호 바꾸기) · lib.sh(install.sh 와 공용) — 설정마다 `D-번호` 주석, docs/DB-SECURITY.md (ADR-075·ADR-086)
 ```
 
 ## 실행과 검증
@@ -146,7 +146,7 @@ bash tools/ci/test_airgap_docker.sh          # 서버 설치 --install-docker·p
 PYTHON_IMAGE=log-monitor-api:dev bash tools/ci/test_collector.sh   # syslog 수신기를 실제로 띄워: 빈 줄·연결 여럿·서버 장애 중 재시작에도 보낸 줄이 한 번씩
 bash tools/ci/test_networks.sh               # compose 망 나누기: 수신기의 망에서 DB 에 닿지 않는지 (운영 정의로 DB 만 띄움)
 MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/repo" python:3.13-slim python /repo/tools/lock_requirements.py   # requirements*.txt 를 고쳤거나 라이브러리를 올릴 때: 잠금 파일 다시 만들기 → 이미지 빌드 → 시험
-sh tools/ci/test_db_harden.sh                # DB 권한 나누기(deploy/db/harden.sh) — postgres 컨테이너 하나로
+sh tools/ci/test_db_harden.sh                # DB 권한·점검(deploy/db/harden.sh·check.sh) — postgres 컨테이너 둘로, 약 40초
 docker run --rm --network none --cap-add SYS_ADMIN --security-opt apparmor=unconfined -e REQUIRE_NS=1 -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" rockylinux/rockylinux:9 bash /repo/tools/ci/test_install_sh.sh   # install.sh·uninstall.sh 실행 시험 (네임스페이스 경우까지)
 docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/out:/render:ro" mcr.microsoft.com/powershell:lts-alpine-3.20 pwsh -File /repo/tools/ci/test_install_ps1.ps1 -RenderDir /render -CaSha256 $(python3 tools/ci/render_agent_configs.py --ca-sha256 tools/ci/fixtures/ci-ca.crt) -Work /tmp/w   # install.ps1 (CI 는 5.1)
 tools/ci/test_fluentbit_mssql.sh out/windows.yaml   # ERRORLOG 묶음(multiline)을 Fluent Bit 컨테이너로 실제 실행 (기대값 다시 만들기: --update)
@@ -277,7 +277,16 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - **저장된 비밀값은 넣을 때의 보내는 곳으로만 (`alerts/targets.py`, ADR-076):** 주소·계정이 바뀌는 저장·시험은 비밀값을 다시 받는다(422). 비밀값을 쓰는 새 연동 종류·시험 API 를 만들면 `_check_secret_stays`·`probe_conn` 처럼 보내는 곳을 먼저 견주고, `settings.js` 는 `askSecretAgain` 으로 미리 알린다. Oracle 접속 칸을 더하면 `OracleConn.destination` 과 화면의 `destination` 을 함께.
   - 받는 곳의 주소·계정과 전송 오류 문구는 `visibility.sees_targets(user)` 일 때만 보인다. 알림을 돌려주는 새 API 는 `scrub_entities` 를 거치면 되고, `health.assess` 의 문제 문장에 오류 문구를 넣을 때는 `add(…, error=오류)` 로 넘겨야 `scrub_problems` 와 점검 보고서가 가린다.
 - `agents` 를 고치는 수집 SQL 에서 syslog 만 온 PC 는 하트비트가 있으면 `last_seen`·`up_since`·`last_ip` 를 바꾸지 않는다(`repository._SYSLOG_ONLY`) — 인증 없는 syslog 가 끊김 알림을 막지 못하게.
-- **DB 역할·컨테이너 권한 (ADR-075):** 앱의 DB 역할은 슈퍼유저가 아니다 — 마이그레이션에 슈퍼유저가 필요한 문장(신뢰되지 않은 확장, `ALTER EXTENSION`, `ALTER SYSTEM`, 서버 파일 COPY, `session_replication_role`)을 넣지 않는다. 시험 DB 는 슈퍼유저라 pytest 로는 드러나지 않는다: `deploy/db/harden.sh` 나 마이그레이션의 권한을 바꾸면 `sh tools/ci/test_db_harden.sh`.
+- **DB 역할 (ADR-075·ADR-086, docs/DB-SECURITY.md):** 운영에서 앱의 DB 역할은 읽고 쓰기만 한다. 표를 만들고 고치는 코드(파티션 등)는 `db.connect_owner()`(로그인할 수 없는 `<앱>_owner` 로 바꿔 탄 연결)로 한다. 새 표의 앱 권한은 `db.migrate()` 가 끝날 때 준다(`_GRANT_RUNTIME`).
+  - 마이그레이션에 슈퍼유저가 필요한 문장(신뢰되지 않은 확장, `ALTER EXTENSION`, `ALTER SYSTEM`, 서버 파일 COPY, `session_replication_role`)을 넣지 않는다. 감사 표 여섯과 그 함수의 주인은 관리자라, 그것을 고치는 마이그레이션은 DB 가 열린 동안(`harden.sh open`, install.sh 가 함)만 된다.
+  - pytest 의 앱도 운영과 같은 권한으로 돈다(`tests/dbroles.py` 가 열기 → 마이그레이션 → 잠그기를 흉내 냄). 시험이 직접 여는 연결은 관리자다. **`harden.sh` 의 권한·감사 표 목록·닫는 카탈로그를 바꾸면 `dbroles.py` 도 같이** 바꾸고 `sh tools/ci/test_db_harden.sh` 를 돌린다.
+  - **감사 표를 지키는 함수**는 `SET search_path = pg_catalog, pg_temp` 로 못 박고 우리 표와 함수는 `public.` 을 붙여 부른다. 트리거는 부르는 계정의 설정으로 돌아서, 못 박지 않으면 앱 쪽이 만든 같은 이름의 `now()` 에 속는다(재현). 함수를 더하거나 이름·인자를 바꾸면 `harden.sh`·`check.sh` 의 `guards` 와 `dbroles.GUARDS`, 트리거를 더하면 `check.sh` 의 트리거 표도 고친다.
+    목록에 없는 함수, 규칙, 상속, 다른 표를 가리키는 외래 키가 감사 표에 걸려 있으면 `harden.sh` 가 잠그지 않는다. 함수에 `SECURITY DEFINER` 를 쓰지 않는다.
+  - 관리자(`wlm_dba`)의 `search_path` 는 `pg_catalog` 뿐이라 관리자로 도는 SQL 은 `public.` 을 붙인다. 관리자로 앱 표를 고치지 않는다(앱이 건 트리거가 관리자 권한으로 돈다).
+  - DB 설정을 바꾸면 `D-번호` 주석, `check.sh` 의 판정, docs/DB-SECURITY.md §2 를 함께 고친다. `check.sh` 는 설정 파일이 아니라 적용된 값을 보고, 시험은 항목마다 망가뜨려 '취약'이 나오는지 본다.
+  - PostgreSQL 이미지 태그는 패치 판까지 고정한다. 릴리스할 때 최신 17.x 를 확인해 `docker-compose.yml`·CI·`check.sh` 의 `MIN_VERSION` 을 함께 올린다(`test_db_harden.sh` 가 대조).
+  - DB 비밀번호는 SQL 로 바꾸지 않는다 — `.env` 와 함께 바꾸는 `rotate-password.sh` 만. 개발 PC 의 compose 프로젝트 이름도 `log-monitor` 라 개발 서버가 있는 PC 에서 install.sh·rotate-password.sh 를 그냥 돌리면 개발 DB 를 건드린다(따로 도는 Docker 안에서 시험).
+- **컨테이너 권한 (ADR-075):**
   - 운영 컨테이너는 루트가 읽기 전용이고 특권이 없다 — 새로 쓰는 경로는 `volumes`·`tmpfs` 에. 개발 override 는 api 의 읽기 전용을 풀어 두므로 개발에서만 되는 코드가 생길 수 있다(운영 compose 로도 띄워 본다). `compose run --user 0` 으로 남의 파일을 쓰려면 `--cap-add CHOWN --cap-add DAC_OVERRIDE`.
   - `collector/collector.yaml` 은 `--dry-run` 만 믿지 않는다(모르는 `net.*` 키를 통과시키고 실제로는 뜨지 않는다) — CI 가 실제로 띄운다.
 - UI 디자인 값은 `web/css/tokens.css` 의 토큰(`:root` = 다크 기본, `[data-theme="light"]`)만 쓴다. 다른 CSS 파일에 색·글자 크기·모서리 값을 적으면 `design.test.mjs` 가 막는다. 규격은 ADR-082(수준 색·막대·'정상은 조용하게'는 ADR-081):
@@ -404,7 +413,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
   - `docker-compose.yml` 의 `pgdata` 볼륨 정의(이름·driver·driver_opts)는 바꾸지 않는다 — compose 는 자기가 만든 볼륨의 설정 해시를 기억해, 정의가 달라지면 기존 설치를 올릴 때 'Recreate (data will be lost)?' 를 묻는다. DB 위치는 `install.sh --pgdata`(기동 전에 만든 bind 볼륨, `deploy/airgap/pgdata.sh`, ADR-070)로. compose 프로젝트 이름(`name: log-monitor`)도 바꾸면 볼륨 이름이 바뀌어 새 빈 DB 가 생긴다.
   - `move-pgdata.sh` 는 나간 묶음의 설치 폴더에 있는 `pgdata.sh` 를 불러 쓴다(0.9.0 부터) — 그 함수들의 이름·뜻을 바꾸지 않는다. 순서(작업 폴더에서 견줌 → 이름 바꿈 → `.env` → 볼륨)를 바꾸면 전원이 나간 뒤 빈 DB 가 생길 수 있다 — `tools/ci/test_airgap_move.sh` 의 '서버가 꺼짐' 경우들과 systemd 컨테이너 리허설로 본다.
   - `deploy/airgap/install.sh` 의 자동 시험은 docker 흉내다(순서·문구·권한까지) — `--pgdata`(`tools/ci/test_airgap_pgdata.sh`)·`--install-docker`·`preflight.sh`(`tools/ci/test_airgap_docker.sh`)(`tools/ci/test_install_sh.sh` 는 에이전트 설치 스크립트). 고치면 Docker-in-Docker(`docker:27-dind` + bash, `--network none`, privileged)에 묶음을 풀어 실제로 설치해 본다. Docker 설치(`docker-offline.sh`)를 고치면 Docker 없는 systemd 컨테이너(Rocky 9 + systemd, `--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run`)에서 설치하고 재시작(재부팅 흉내) 뒤 다시 뜨는지까지(AIRGAP.md §13).
-  - install.sh 의 순서를 지킨다: api·backup 멈춤 → config 링크 다시 확인 → 새 기본 설정 복사 → DB 만 기동 → `deploy/db/harden.sh` → 나머지 → api 정상 뒤 수신기. 설정 복사를 앞으로 옮기면 도는 api 가 심은 링크를 root 가 따라가고, 수신기를 api 와 함께 올리면 모아 둔 syslog 를 버린다.
+  - install.sh 의 순서를 지킨다: api·backup 멈춤 → config 링크 다시 확인 → 새 기본 설정 복사 → DB 만 기동 → `harden.sh open`(DB 비밀번호도 새로) → api → 정상 뒤 `harden.sh`(잠그기) → backup → 수신기 → `check.sh summary`. backup 을 잠그기보다 먼저 올리면 덤프가 표를 잡아 잠그지 못한다. 설정 복사를 앞으로 옮기면 도는 api 가 심은 링크를 root 가 따라가고, 수신기를 api 와 함께 올리면 모아 둔 syslog 를 버린다.
   - 파일 하나를 마운트한 컨테이너(수신기의 collector.yaml, backup.sh)는 호스트 파일을 바꿔 끼워도 다시 시작할 때까지 옛 파일을 본다.
   - `chown -R` 에 `-H` 를 붙이지 않는다 — api 가 `archive/` 에 심은 링크가 가리키는 호스트 파일의 소유자까지 바꾼다. 폴더 자체가 링크인 경우는 끝에 `/` 를 붙인다. api·backup 을 멈춘 뒤(`RESUME=1`) 끊기면 EXIT 트랩이 다시 띄운다 — 스스로 멈출 때는 `die` 로.
   - `.env` 에 쓰는 것은 `env_set` 으로만(비밀값을 명령줄 인자로 넘기지 않는다). `config/` 에 쓰는 새 코드는 `config_links` 확인 뒤에 둔다 — 멈추는 경우는 `files.sh` 함수로 두어 `preflight.sh` 도 함께 알게 한다.

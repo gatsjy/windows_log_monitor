@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 30
     services:
       db:
-        image: postgres:17-alpine
+        image: postgres:17.12-alpine3.25
         env: { POSTGRES_USER: wlm, POSTGRES_PASSWORD: wlm, POSTGRES_DB: wlm }
         ports: ["5432:5432"]
         options: >-
@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 15
     services:
       db:
-        image: postgres:17-alpine
+        image: postgres:17.12-alpine3.25
         env: { POSTGRES_USER: wlm, POSTGRES_PASSWORD: wlm, POSTGRES_DB: wlm }
         ports: ["5432:5432"]
         options: >-
@@ -66,7 +66,7 @@ jobs:
           docker run --rm --network host
           -e PGHOST=127.0.0.1 -e PGUSER=wlm -e PGPASSWORD=wlm -e PGDATABASE=wlm
           -v "$PWD/deploy/backup/backup.sh:/usr/local/bin/backup.sh:ro" -v /tmp/pgdata:/pgdata:ro
-          --entrypoint /bin/sh postgres:17-alpine /usr/local/bin/backup.sh selftest
+          --entrypoint /bin/sh postgres:17.12-alpine3.25 /usr/local/bin/backup.sh selftest
       # install.sh 가 기동 전에 돌리는 역할 나누기·접속 규칙 — 자기 컨테이너 하나 안에서 실제 DB 로 (위 services 의 DB 는 쓰지 않는다)
       - name: DB 권한 나누기(deploy/db/harden.sh) 시험
         run: sh tools/ci/test_db_harden.sh

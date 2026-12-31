@@ -336,7 +336,7 @@ async def build_account_indexes() -> int:
     마이그레이션 트랜잭션에서 한꺼번에 만들면 행 1억 개에 기동이 몇십 분 멈춰 설치 스크립트의 기동 대기를 넘었다. 다 붙으면 부모 색인이 유효해진다.
     중간에 멈춰 남은 INVALID 조각은 지우고 다시 만든다. 붙인 파티션 수를 돌려준다."""
     built = 0
-    async with await db.connect_autocommit() as conn:
+    async with await db.connect_owner() as conn:
         cur = await conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (_INDEX_LOCK_ID,))
         if not (await cur.fetchone())["ok"]:
             return 0
@@ -447,7 +447,7 @@ async def compact_closed_partitions(now: datetime | None = None, *, any_hour: bo
     now = now or datetime.now(UTC)
     if not any_hour and now.astimezone(display_zone()).hour not in COMPACT_HOURS:
         return []
-    async with await db.connect_autocommit() as conn:
+    async with await db.connect_owner() as conn:
         cur = await conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (_INDEX_LOCK_ID,))   # 계정 색인 만들기와 차례로
         if not (await cur.fetchone())["ok"]:
             return []
@@ -501,7 +501,7 @@ async def account_index_loop() -> None:
 async def run_maintenance(with_integrity: bool = True) -> None:
     """with_integrity=False: 기동 중(수집·화면을 열기 전)이나 수집 요청 안(새 달 파티션)에서 부를 때 — 감사로그 전체 검증·앵커(B-71)는
     건너뛰고 다음 정기 실행에서 한다(행이 많으면 기동이 그만큼 늦어 설치 스크립트의 기동 대기를 넘었다 — 검토에서 측정)."""
-    async with await db.connect_autocommit() as conn:
+    async with await db.connect_owner() as conn:
         cur = await conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (_LOCK_ID,))
         if not (await cur.fetchone())["ok"]:
             return  # 다른 인스턴스가 실행 중

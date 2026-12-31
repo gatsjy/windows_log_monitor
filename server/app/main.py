@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import __version__, db, fieldstats, partitions, rejects, tlsutil
+from . import __version__, db, dbaccount, fieldstats, partitions, rejects, tlsutil
 from .alerts import health as alert_health
 from .alerts.dispatcher import dispatcher as alert_dispatcher
 from .alerts.engine import engine as alert_engine
@@ -57,17 +57,33 @@ def log_tls_problems() -> None:
         (log.error if level == "error" else log.warning)("TLS: %s", text)
 
 
+async def log_db_account(starting: bool = False) -> None:
+    """앱이 관리자(슈퍼유저)로 접속하는지, DB 비밀번호가 곧 만료되는지, 감사 표가 열려 있는지를 로그로 (기동 때, 그리고 하루 한 번).
+    기동 때는 감사 표를 말하지 않는다 — 설치 스크립트는 앱이 뜬 뒤에 DB 를 잠그므로, 끝난 뒤 로그를 보는 사람에게 틀린 말이 된다."""
+    facts = await dbaccount.facts()
+    if facts["superuser"]:
+        # SQL 주입 하나로 서버 파일 읽기·셸 실행까지 되고 감사로그 보호 트리거도 건너뛴다
+        log.warning("앱이 DB 관리자(슈퍼유저) 역할로 접속합니다 — 운영 서버면 install.sh --upgrade 가 일반 역할로 나눕니다"
+                    " (docs/AIRGAP.md, 개발 스택은 그대로 두어도 됩니다)")
+    for a in dbaccount.attention(facts | {"audit_sealed": facts["audit_sealed"] or starting}):
+        (log.error if a["level"] == "bad" else log.warning)("DB 계정: %s", a["text"])
+
+
 async def _maintenance_loop() -> None:
-    tls_checked = None
+    checked = None
     while True:
         await asyncio.sleep(MAINTENANCE_INTERVAL_SEC)
         try:
             await partitions.run_maintenance()
         except Exception:
             log.exception("파티션 유지보수 실패")
-        if settings.tls and tls_checked != (today := datetime.now(UTC).date()):
-            tls_checked = today
+        if checked != (today := datetime.now(UTC).date()):
+            checked = today
             log_tls_problems()
+            try:
+                await log_db_account()
+            except Exception:
+                log.exception("DB 계정 상태 확인 실패")
 
 
 @asynccontextmanager
@@ -86,9 +102,7 @@ async def lifespan(_: FastAPI):
     if settings.example_secrets:
         log.error("저장소에 공개된 예시 비밀값을 그대로 쓰고 있습니다: %s — 운영 서버면 무작위 값으로 바꾸세요"
                   " (순서: docs/AIRGAP.md §12, 개발 스택은 그대로 두어도 됩니다)", ", ".join(settings.example_secrets))
-    if await db.role_is_superuser():
-        log.warning("앱이 DB 관리자(슈퍼유저) 역할로 접속합니다 — 운영 서버면 install.sh --upgrade 가 일반 역할로 나눕니다"
-                    " (docs/AIRGAP.md, 개발 스택은 그대로 두어도 됩니다)")
+    await log_db_account(starting=True)
     task = asyncio.create_task(_maintenance_loop())
     # 전송기를 먼저 — 엔진이 첫 주기에 넣은 알림을 바로 보낸다 (ADR-045). 끄는 것은 시험(conftest)뿐
     alert_dispatcher.task = asyncio.create_task(alert_dispatcher.run_forever()) if settings.alert_dispatcher else None

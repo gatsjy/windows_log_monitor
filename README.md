@@ -236,6 +236,7 @@ docker compose down                                        # 중지 (데이터�
 | [PROJECT.md](docs/PROJECT.md) | 전체 명세: 데이터 흐름, 분류, API, 알림, 인증, 운영 |
 | [AIRGAP.md](docs/AIRGAP.md) | 인터넷이 없는 서버의 설치, 업그레이드, 되돌리기 |
 | [ISMS.md](docs/ISMS.md) | ISMS-P 통제 항목 대응과 심사 증적 |
+| [DB-SECURITY.md](docs/DB-SECURITY.md) | PostgreSQL 보안 설정: 주요정보통신기반시설 DBMS 항목별 점검 결과와 운영 방법 |
 | [PERFORMANCE.md](docs/PERFORMANCE.md) | 500만 건 검색 성능과 서버 사양 |
 | [COMPARISON.md](docs/COMPARISON.md) | 다른 모니터링 시스템과 비교 |
 | [DECISIONS.md](docs/DECISIONS.md) | 설계 결정과 이유 |

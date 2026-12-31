@@ -34,7 +34,7 @@ case "$1 $2" in
   "compose version") if [ "${3:-}" = --short ]; then echo "2.33.0"; else echo "Docker Compose version v2.33.0"; fi ;;
   "compose -f")
     # docker compose -f docker-compose.yml config
-    printf 'name: log-monitor\nservices:\n  db:\n    image: postgres:17-alpine\nnetworks:\n  default:\n    name: log-monitor_default\nvolumes:\n  collector-buffer:\n    name: log-monitor_collector-buffer\n  pgdata:\n    name: log-monitor_pgdata\nx-logging:\n  driver: json-file\n' ;;
+    printf 'name: log-monitor\nservices:\n  db:\n    image: postgres:17.12-alpine3.25\nnetworks:\n  default:\n    name: log-monitor_default\nvolumes:\n  collector-buffer:\n    name: log-monitor_collector-buffer\n  pgdata:\n    name: log-monitor_pgdata\nx-logging:\n  driver: json-file\n' ;;
   "info "*|"info") exit 0 ;;
   "version --format") echo "27.5.1" ;;
   *) echo "fake docker: $*" >&2; exit 1 ;;
@@ -116,7 +116,8 @@ pgdata_create "$V" "$D" || fail "pgdata_create twice"
 
 echo "== install.sh: 안 되는 경우는 파일을 쓰기 전에 멈춘다"
 B="$WORK/bundle"
-mkdir -p "$B/deploy/airgap" "$B/images"
+mkdir -p "$B/deploy/airgap" "$B/deploy/db" "$B/images"
+cp "$REPO/deploy/db/lib.sh" "$B/deploy/db/"
 cp "$REPO/deploy/airgap/install.sh" "$REPO/deploy/airgap/pgdata.sh" "$REPO/deploy/airgap/docker-offline.sh" "$REPO/deploy/airgap/files.sh" "$B/deploy/airgap/"
 cp "$REPO/docker-compose.yml" "$B/"
 case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) arch=$(uname -m) ;; esac

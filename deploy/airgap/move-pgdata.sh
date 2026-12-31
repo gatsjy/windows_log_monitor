@@ -191,6 +191,13 @@ start_db() {   # 준비될 때까지(복구가 길 수 있어 10분), 다시 뜨
   done
   return 1
 }
+# DB 로그의 끝: 뜨기 시작할 때까지는 docker 로그, 그 뒤는 데이터 폴더의 log/ 에만 있다 (ADR-086). 0.9.5 까지의 서버에는 log/ 가 없다
+db_logs() {
+  local f
+  compose logs --tail 15 db 2>&1 | sed 's/^/    /' || true
+  f=$(ls -t -- "$1"/log/*.log 2>/dev/null | head -n 1) || true
+  [ -z "$f" ] || tail -n 15 -- "$f" | sed 's/^/    /' || true
+}
 stop_all() {   # 볼륨을 놓게 컨테이너를 지운다 — 데이터는 볼륨에 있다. DB 가 다 쓰고 끝나게 2분까지 기다린다
   compose stop -t 120 api backup db >/dev/null 2>&1 && compose rm -f api backup db >/dev/null 2>&1
 }
@@ -232,7 +239,7 @@ if [ "$DONE_ALREADY$RESUMING" = 00 ]; then
   for s in db backup; do
     compose ps --status running --services 2>/dev/null | grep -qx "$s" && continue
     echo "  $s 가 꺼져 있어 띄웁니다"
-    start_db || die "DB 가 뜨지 않습니다 — 먼저 고치세요: (cd $TARGET && docker compose -f docker-compose.yml logs db)"
+    start_db || { db_logs "$SRC"; die "DB 가 뜨지 않습니다 (위 로그) — 먼저 고치세요"; }
     compose up -d --no-build --pull never backup >/dev/null 2>&1 || die "backup 컨테이너를 띄우지 못했습니다"
   done
   compose exec -T backup backup.sh backup || die "DB 백업에 실패했습니다 — 옮기지 않았습니다 (디스크 공간 확인: $TARGET/backups)"
@@ -295,7 +302,7 @@ step "6. 기동"
 O=$(old_dir)
 if [ "$DONE_ALREADY$RESUMING" = 00 ]; then ROLLBACK=1; elif [ -n "$O" ] && same_control "$O" "$DEST"; then ROLLBACK=1; fi
 if ! start_db; then
-  compose logs --tail 15 db 2>&1 | sed 's/^/    /' || true
+  db_logs "$DEST"
   [ "$ROLLBACK" = 1 ] || die "DB 가 뜨지 않습니다 (위 로그) — 고친 뒤 같은 명령으로 다시 실행하세요. 데이터는 $DEST 에 있습니다${O:+ (옮기기 직전의 옛 데이터: $O)}"
   echo "  새 위치에서 DB 가 뜨지 않아(위 로그) 예전 위치로 되돌립니다"
   trap '' HUP INT TERM
@@ -312,7 +319,7 @@ if ! start_db; then
   env_set WLM_PGDATA_DIR "$DEV"
   mv -T -- "$DEST" "$DEST.failed-$STAMP" || true
   rm -f -- "$FROM"
-  start_db && compose up -d --no-build --pull never >/dev/null 2>&1 || die "예전 위치에서도 뜨지 않습니다 — (cd $TARGET && docker compose -f docker-compose.yml logs db)"
+  start_db && compose up -d --no-build --pull never >/dev/null 2>&1 || { db_logs "${DEV:-$SRC}"; die "예전 위치에서도 뜨지 않습니다 (위 로그)"; }
   die "옮기지 못했습니다 — 예전 위치로 되돌려 다시 띄웠습니다. 새 위치에 복사했던 것은 $DEST.failed-$STAMP 에 있습니다"
 fi
 [ -f "$DEST/postmaster.pid" ] || die "DB 가 $DEST 가 아닌 곳에서 떴습니다 — docker volume inspect $VOL 로 확인하세요"

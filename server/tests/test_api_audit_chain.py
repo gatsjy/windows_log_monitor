@@ -171,6 +171,34 @@ def test_trigger_sets_the_time_and_guards_the_head(client):
     assert verify(client)["ok"]
 
 
+def test_lookalike_functions_do_not_fool_the_guards(client):
+    """트리거는 기록을 넣고 지우는 계정의 설정으로 돈다. 앱 쪽이 public 에 now()·> 와 이름이 같은 것을 만들어 앞세우면 '1년' 검사가 그것을 불러,
+    방금 남은 기록을 지우고 머리까지 되돌릴 수 있었다(재현). 이제 이름을 pg_catalog 에서만 찾는다 (마이그레이션 049)."""
+    from app.config import settings
+
+    with psycopg.connect(settings.database_url) as conn:   # 운영 서버와 같은 권한의 앱 계정 (dbroles.py)
+        with pytest.raises(psycopg.Error), conn.transaction():   # 번호를 받지 않은 연결은 머리를 옮기지 못한다
+            conn.execute("UPDATE audit_chain SET last_id = last_id + 1")
+        conn.execute("SELECT set_config('role', session_user || '_owner', false)")
+        for st in ("CREATE FUNCTION public.now() RETURNS timestamptz LANGUAGE sql AS $$ SELECT pg_catalog.now() + interval '10 years' $$",
+                   "CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$ SELECT timestamptz '2020-01-01 00:00Z' $$",
+                   "CREATE FUNCTION public.yes(bigint, bigint) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$",
+                   "CREATE OPERATOR public.> (LEFTARG = bigint, RIGHTARG = bigint, FUNCTION = public.yes)",
+                   "CREATE TEMP TABLE audit_chain (id int, last_id bigint, last_hash text)",
+                   "INSERT INTO audit_chain VALUES (1, 0, 'x')", "GRANT ALL ON audit_chain TO PUBLIC", "RESET ROLE"):
+            conn.execute(st)
+        conn.execute("SET search_path = public, pg_catalog")
+        [at, prev] = conn.execute("INSERT INTO public.audit_log (actor, action) VALUES ('kim', 'lookalike') RETURNING at, prev_hash").fetchone()
+        assert abs(at - datetime.now(UTC)) < timedelta(minutes=1) and prev != "x"
+        conn.execute("SET wlm.audit_purge = 'on'")
+        for bad in ("DELETE FROM public.audit_log WHERE action = 'lookalike'", "UPDATE public.audit_chain SET last_id = 1",
+                    "UPDATE public.audit_chain SET last_id = 9223372036854775807"):   # 끝까지 밀면 그 뒤의 기록이 모두 실패했다
+            with pytest.raises(psycopg.errors.RaiseException), conn.transaction():
+                conn.execute(bad)
+        conn.rollback()
+    assert verify(client)["ok"]
+
+
 def test_missing_head_stops_audit_writes_and_is_reported(client):
     """머리를 지우면 예전에는 체인 없이 조용히 쌓이고 검증이 KeyError 로 멈춰 화면에서 카드가 사라졌다(검토에서 재현)."""
     from app import integrity

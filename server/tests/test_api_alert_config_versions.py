@@ -442,14 +442,27 @@ def test_scoped_users_do_not_see_config_alerts(client):
     assert "알림 설정 변경" in {a["rule"] for a in client.get("/api/alerts", params={"since": "1d"}, headers=CSRF).json()["items"]}
 
 
-def test_versions_are_append_only_and_purge_keeps_the_last(client):
-    from app import integrity, repository
+def test_versions_are_append_only_and_purge_keeps_the_last(client, rechain):
+    from app import integrity, partitions, repository
 
     with pytest.raises(psycopg.errors.RaiseException):
         sql("UPDATE alert_config_versions SET actor = 'x'")
     with pytest.raises(psycopg.errors.RaiseException):
         sql("DELETE FROM alert_config_versions")
-    last = sql("SELECT max(id) FROM alert_config_versions")[0][0]
+    # 보관기간 정리 스위치는 앱 계정이 스스로 켤 수 있다 — 그래도 1년이 안 된 기록은 지우지 못한다 (마이그레이션 049)
+    for table in ("audit_log", "alert_config_versions"):
+        with psycopg.connect(os.environ["WLM_DATABASE_URL"]) as conn, pytest.raises(psycopg.errors.RaiseException, match="1년이 안 된"):
+            conn.execute("SET LOCAL wlm.audit_purge = 'on'")
+            conn.execute(f"DELETE FROM {table}")
     check = client.portal.call(integrity.purge_check)
-    client.portal.call(repository.purge_audit, datetime.now(UTC) + timedelta(days=1), 1095, check)
+    with pytest.raises(psycopg.errors.RaiseException, match="1년이 안 된"):
+        client.portal.call(repository.purge_audit, datetime.now(UTC) + timedelta(days=1), 1095, check)
+
+    last = sql("SELECT max(id) FROM alert_config_versions")[0][0]
+    with psycopg.connect(os.environ["WLM_DATABASE_URL"], autocommit=True) as conn:   # 3년이 지난 것처럼
+        conn.execute("SET session_replication_role = replica")
+        conn.execute("UPDATE alert_config_versions SET applied_at = now() - interval '1200 days'")
+        conn.execute("UPDATE audit_log SET at = now() - interval '1200 days' WHERE id = (SELECT min(id) FROM audit_log)")
+    rechain()
+    client.portal.call(partitions.purge_audit)
     assert sql("SELECT id FROM alert_config_versions") == [(last,)]
