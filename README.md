@@ -205,13 +205,13 @@ docker compose -f docker-compose.yml --profile syslog up -d --build
 
 ```mermaid
 flowchart LR
-    win["Windows 서버·PC<br/>IIS, SQL Server"] -- "6976" --> api
+    win["Windows PC<br/>IIS, SQL Server"] -- "6976" --> api
     lin["Linux 서버"] -- "6976" --> api
-    net["네트워크 장비"] -- "syslog 514" --> col["syslog 수신기 (선택)"] --> api
+    net["네트워크 장비"] -- "syslog 514" --> col["syslog 수신기<br/>(선택)"] --> api
     web["사용자 브라우저"] -- "8080" --> api
     api["API 서버<br/>수집, 검색, 알림"] --> db[("PostgreSQL 17")]
     db --> bak["백업"]
-    api --> out["메일, 웹훅, Oracle"]
+    api --> out["메일, 웹훅<br/>Oracle"]
 ```
 
 - 수집 포트와 화면 포트가 나뉘어 있어 방화벽 정책을 따로 정할 수 있습니다. TLS를 켜면 수집은 6977을 씁니다.
