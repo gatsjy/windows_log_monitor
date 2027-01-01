@@ -16,14 +16,14 @@ test('스타일 파일: 토큰이 먼저, css 폴더의 파일은 모두 싣는�
   assert.deepEqual(SHEETS.map(([f]) => f.slice(4)).sort(), readdirSync(new URL('css/', WEB)).filter((f) => f.endsWith('.css')).sort());
   // 토큰은 tokens.css 에서만 정한다. 다른 파일의 :root 는 좁은 화면·손가락 화면에서 크기를 바꿀 때뿐
   for (const [f, src] of SHEETS.slice(1)) {
-    for (const [, body] of src.matchAll(/:root[^{]*\{([^}]*)\}/g)) for (const [, name] of body.matchAll(/(--[\w-]+)\s*:/g)) assert.match(name, /^--(gutter|pad|ctl|ctl-sm|row|bar|mast-h)$/, `${f}: ${name}`);
+    for (const [, body] of src.matchAll(/:root[^{]*\{([^}]*)\}/g)) for (const [, name] of body.matchAll(/(--[\w-]+)\s*:/g)) assert.match(name, /^--(gutter|pad|edge|ctl|ctl-sm|row|bar|top-h|sub-h)$/, `${f}: ${name}`);
   }
 });
 
-test('모서리는 4px·6px 토큰 (동그란 점·이어 붙인 칸의 안쪽만 예외)', () => {
+test('모서리는 토큰으로만: 체크 4 · 누르는 것 6 · 칸 10 · 알약 (동그란 점·이어 붙인 칸의 안쪽만 예외)', () => {
   for (const [f, src] of SHEETS) {
     for (const [, v] of src.matchAll(/border(?:-[a-z]+)*-radius:\s*([^;}]+)/g)) {
-      for (const part of v.trim().split(/\s+/)) assert.match(part, /^(var\(--radius(-sm)?\)|0|2px|50%|5px)$/, `${f}: ${v}`);   // 5px = 스크롤 막대
+      for (const part of v.trim().split(/\s+/)) assert.match(part, /^(var\(--radius(-sm|-xs|-pill)?\)|0|2px|50%|5px)$/, `${f}: ${v}`);   // 5px = 스크롤 막대
     }
   }
 });
@@ -89,20 +89,32 @@ for (const [theme, start] of [['다크', '\n:root {'], ['밝은 테마', '\n:roo
   });
 }
 
-// ---- 한 장의 콘솔 (ADR-085): 카드 상자·브랜드 색·알약이 하나씩 돌아오면 다시 어디서 본 관리자 화면이 된다
+// ---- 밝고 넉넉한 서비스 화면 (ADR-086): 파랑은 누르는 것·고른 것에만, 빨강·주황은 문제에만 — 두 뜻이 섞이면 급한 것이 묻힌다
 const rule = (selector) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel]) => sel.split(',').some((x) => x.trim() === selector)).map(([, , body]) => body).join(';');
-test('구역은 상자가 아니라 틀에 붙은 칸이다', () => {
-  assert.ok(rule('.card').includes('border-top'));
-  for (const sel of ['.card', '.grid > .card']) assert.doesNotMatch(rule(sel), /border-radius|(?:^|[;\s])border:\s*1px|background:\s*var\(--surface/, sel);
-  assert.doesNotMatch(rule('.grid'), /(?:^|[;\s])gap:\s*[1-9v]/);
+test('나란히 놓인 칸만 둥근 상자이고 구역은 여백으로 나눈다', () => {
+  assert.match(rule('.grid > .card'), /border: 1px solid var\(--border\).*border-radius: var\(--radius\)/);
+  assert.doesNotMatch(rule('.card'), /border|background|box-shadow/);
+  for (const sel of ['.card', '.grid > .card']) assert.doesNotMatch(rule(sel), /box-shadow/, sel);   // 그림자는 떠 있는 것에만
 });
-test('강조·고름·정보에는 색이 없다: 색은 문제에만', () => {
-  const chroma = (hex) => { const [, a, b] = oklab(linear(hex)); return 100 * Math.hypot(a, b); };
-  for (const start of ['\n:root {', '\n:root[data-theme="light"] {']) {
-    const from = css.indexOf(start);
-    const block = css.slice(from, css.indexOf('\n}', from));
-    for (const name of ['--accent', '--select', '--focus', '--switch-on', '--icon', '--data', '--lvl-4', '--lvl-5']) assert.ok(chroma(token(block, name)) < 3, `${name} ${chroma(token(block, name)).toFixed(1)}`);
-    for (const name of ['--lvl-1', '--lvl-2', '--lvl-3', '--critical', '--warning']) assert.ok(chroma(token(block, name)) > 10, name);
+const blocks = () => ['\n:root {', '\n:root[data-theme="light"] {'].map((start) => { const from = css.indexOf(start); return css.slice(from, css.indexOf('\n}', from)); });
+const polar = (hex) => { const [, a, b] = oklab(linear(hex)); return { chroma: 100 * Math.hypot(a, b), hue: (Math.atan2(b, a) * 180 / Math.PI + 360) % 360 }; };
+test('파랑은 누르는 것·고른 것, 빨강·주황은 문제: 같은 색을 나눠 쓰지 않는다', () => {
+  for (const block of blocks()) {
+    for (const name of ['--accent', '--link', '--select', '--focus', '--switch-on', '--data', '--pick-ink']) {
+      const { chroma, hue } = polar(token(block, name));
+      assert.ok(chroma > 6 && hue > 230 && hue < 270, `${name} ${chroma.toFixed(1)} ${hue.toFixed(0)}`);
+    }
+    for (const name of ['--lvl-1', '--lvl-2', '--lvl-3', '--critical', '--warning']) {
+      const { chroma, hue } = polar(token(block, name));
+      assert.ok(chroma > 10 && (hue < 95 || hue > 340), `${name} ${chroma.toFixed(1)} ${hue.toFixed(0)}`);
+    }
+    for (const name of ['--icon', '--muted', '--lvl-4', '--lvl-5']) assert.ok(polar(token(block, name)).chroma < 3, name);
+  }
+});
+test('글자로 쓰는 색은 바탕과 4.5:1 이 넘는다', () => {
+  for (const block of blocks()) {
+    for (const name of ['--ink', '--ink-2', '--muted', '--link']) for (const on of ['--page', '--surface', '--surface-2']) assert.ok(contrast(token(block, name), token(block, on)) >= 4.5, `${name} / ${on} ${contrast(token(block, name), token(block, on)).toFixed(2)}`);
+    assert.ok(contrast(token(block, '--on-accent'), token(block, '--accent')) >= 4.5, `단추 글자 ${contrast(token(block, '--on-accent'), token(block, '--accent')).toFixed(2)}`);
   }
 });
 test('메뉴의 수는 바탕 없는 글자다', () => {

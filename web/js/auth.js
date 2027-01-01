@@ -32,7 +32,7 @@ let opener = null;   // 앱 안에서 연 화면(비밀번호 변경·2단계 �
 
 let passed = [];   // 앱이 열릴 때까지 이번에 마친 단계 (비밀번호 확인 → 인증 코드 …). 로그인 화면으로 돌아오면 비운다
 
-/** 로그인한 뒤와 같은 틀: 왼쪽 사이드바 자리에 제품 이름·접속한 서버·단계, 위 막대에 화면 이름, 본문의 왼쪽 선에 양식.
+/** 가운데 한 줄: 제품 이름 · 단계 · 화면 이름과 양식 · 접속한 서버와 연결 방식 · 안내.
  *  @param {{title: string, now?: string, next?: string[], foot?: unknown}} page now·next = 지금 단계와 남은 단계 (하나뿐이면 보이지 않는다), foot = 사이드바 맨 아래 */
 function shell({ title, now = title, next = [], foot = who() }, content) {
   const tls = location.protocol === 'https:';

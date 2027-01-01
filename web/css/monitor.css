@@ -24,12 +24,11 @@
 tr:hover .cell-link { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 
 /* ----------------------------------------------------------------- 탭과 도구가 한 줄인 머리 (대시보드·수집 PC) */
-.dash-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; padding-right: var(--gutter); }
+.dash-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-bottom: 8px; padding-right: var(--gutter); }
 .dash-bar > .tabs { flex: 1 1 auto; min-width: 0; }
 .dash-bar > .toolbar { flex: none; }
 .dash-tools [hidden], .dash-bar > [hidden] { display: none; }
 .dash-tools [data-bulk-count] { margin-right: 6px; font-weight: 600; }
-.dash-bar + .card { border-top: 1px solid var(--border); }
 .dash-var { display: inline-flex; align-items: center; flex: none; height: var(--ctl); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--page); }
 .dash-var > span { padding: 0 8px; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .dash-var > .input { width: 128px; height: 100%; padding: 0 6px 0 8px; border-width: 0 0 0 1px; border-radius: 0; border-color: var(--border); background: transparent; }
@@ -119,7 +118,7 @@ button.stat:focus-visible::after { outline: 2px solid var(--focus); outline-offs
 .host-col { min-width: 0; padding: 0 var(--pad); }
 .host-col + .host-col { border-left: 1px solid var(--border); }
 .host-col ul { margin: 0; padding: 0; list-style: none; }
-.host-col li, .host-head { display: grid; grid-template-columns: minmax(0, 1fr) 42px 42px; align-items: center; height: 24px; }
+.host-col li, .host-head { display: grid; grid-template-columns: minmax(0, 1fr) 46px 54px; align-items: center; height: 26px; }
 .host-head { color: var(--muted); font-size: var(--fs-cap); }
 .host-head > :nth-child(n + 2), .hc-n { text-align: right; }
 .host-col .host-name { height: 24px; }
@@ -270,7 +269,7 @@ body.docked .dash-vars { order: 1; padding: 0 0 8px var(--gutter); }
   .pkg, .asset-form { grid-template-columns: minmax(0, 1fr); }
   .pkg-info { border-left: 0; border-top: 1px solid var(--border); }
   .dash-bar { padding-right: 0; }
-  .dash-bar > .tabs { flex: 1 1 100%; box-shadow: inset 0 -1px 0 var(--border); }
+  .dash-bar > .tabs { flex: 1 1 100%; }
   .dash-bar > .toolbar { padding: 8px var(--gutter); }
   .dash-bar > .dash-vars { padding-top: 0; }
 }

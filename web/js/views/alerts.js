@@ -64,8 +64,7 @@ export async function mount(root, params, sub) {
     <div data-problems></div>
     <div data-tab><div class="skeleton"></div></div>`;
   const pane = root.querySelector('[data-tab]');
-  // 메뉴에 없는 탭은 헤더 제목도 그 탭 이름으로 (이력·규칙은 메뉴 이름 그대로)
-  if (['targets', 'silences', 'exceptions'].includes(tab)) setPage({ title: tabs.find(([k]) => k === tab)[1] });
+  menuLinks();
 
   root.querySelectorAll('[data-seg] button').forEach((b) => b.addEventListener('click', () => {
     since = b.dataset.v;
@@ -78,6 +77,12 @@ export async function mount(root, params, sub) {
   function moved() {
     replaceParams(`alerts${tab ? `/${tab}` : ''}`, tab ? { since } : historyParams());
     root.querySelectorAll('.tabs a').forEach((a, i) => { a.href = tabHref(tabs[i][0]); });
+    menuLinks();
+  }
+
+  /** 넓은 화면의 탭은 헤더의 세부 메뉴다 — 거기로 옮겨 다녀도 고른 기간이 이어진다 */
+  function menuLinks() {
+    tabs.forEach(([k]) => { if (k) document.querySelector(`[data-nav="alerts/${k}"]`)?.setAttribute('href', tabHref(k)); });
   }
 
   // ----------------------------------------------------------- 상단 공통

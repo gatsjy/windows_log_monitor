@@ -1,13 +1,12 @@
 /* =========================================================================
-   Log Monitor — 디자인 토큰 (ADR-082·085). 화면의 색·선·글자·크기는 전부 여기서만 정한다.
+   Log Monitor — 디자인 토큰 (ADR-086, 크기·수준 색은 ADR-081·082). 화면의 색·선·글자·크기는 전부 여기서만 정한다.
    원칙
-     1) 한 장의 콘솔: 바탕 위에 떠 있는 카드가 없다. 구역은 틀(헤더·사이드바)과 옆 구역에 붙고 1px 선 하나를 나눠 쓴다.
-     2) 색은 문제에만: 심각·오류·경고, 실패·끊김. 정상·정보는 무채색이고 브랜드 색은 없다. 고른 것은 밝기로 알린다.
-        예외는 뜻이 정해진 셋 — MITRE·ISMS 태그, 전송 암호화, 원문의 구문.
+     1) 밝고 넉넉한 서비스 화면: 흰 바탕, 굵은 메뉴 두 줄, 옅은 선과 둥근 칸. 구역은 여백과 굵은 제목으로 나눈다.
+     2) 파랑은 누르는 것·고른 것·링크에만. 빨강·주황은 심각·오류·경고와 실패에만 — 두 뜻이 섞이지 않는다.
      3) 수준은 그림이 아니라 글자로. 아이콘은 누르는 것에만.
-     4) 관제 화면의 밀도: 본문 12.5px, 로그 한 줄 24px, 누르는 것 28·24px.
-     5) 기계가 남긴 글(시각·이벤트 ID·IP·사용자·SID·규칙 문장·원본·해시)만 고정폭. 사람이 세는 수(건수·대수)는 본문 글꼴의 같은 폭 숫자.
-   기본은 다크, 밝은 화면은 헤더에서 고른 사람만([data-theme="light"]).
+     4) 로그 표만 촘촘하게: 한 줄 24px. 나머지는 읽기 편한 크기(본문 14px, 누르는 것 36·30px).
+     5) 기계가 남긴 글(시각·이벤트 ID·IP·사용자·SID·규칙 문장·원본·해시)만 고정폭. 사람이 세는 수는 본문 글꼴의 같은 폭 숫자.
+   처음에는 밝은 화면, 어두운 화면은 헤더에서 고른 사람만. 값은 :root = 다크, [data-theme="light"] = 라이트 (theme-init.js 가 정한다).
    파일 순서: tokens → app(뼈대·공용 부품) → logs · detect · monitor · ops(화면 묶음)
    ========================================================================= */
 
@@ -39,9 +38,11 @@
   --surface-3: #2a2c33;      /* 스크롤 막대·눌린 것 */
   --raised: #191a1f;         /* 뜨는 창 (메뉴·고르기·확인 창) */
   --hover: rgba(255, 255, 255, 0.035);
-  --fill: rgba(255, 255, 255, 0.05);     /* 안쪽 상자·칩의 바탕 */
+  --fill: rgba(255, 255, 255, 0.055);     /* 안쪽 상자·칩의 바탕 */
   --fill-2: rgba(255, 255, 255, 0.09);   /* 단추의 바탕·고른 메뉴 */
-  --pick: rgba(255, 255, 255, 0.17);     /* 고른 칸(기간·보기·PC·조건) — 옆의 안 고른 것과 밝기로 갈린다 */
+  --fill-3: rgba(255, 255, 255, 0.15);   /* 단추에 올렸을 때 */
+  --pick: rgba(70, 150, 255, 0.17);      /* 고른 칸(기간·보기·PC·조건)의 바탕과 글자 */
+  --pick-ink: #7db8ff;
   --overlay: rgba(3, 4, 5, 0.62);
 
   /* ---- 글자 */
@@ -56,15 +57,16 @@
   --grid: rgba(255, 255, 255, 0.05);
   --baseline: rgba(255, 255, 255, 0.16);
 
-  /* ---- 강조: 화면에 하나뿐인 주 단추와 체크는 오프화이트. 고른 자리는 색이 아니라 밝기로 */
-  --accent: #e6e7ea;
-  --accent-strong: #ffffff;
-  --on-accent: #0b0c0e;
-  --select: #ececef;         /* 고른 탭의 밑줄·고른 줄의 선 */
-  --accent-wash: rgba(255, 255, 255, 0.1);   /* 고른 줄의 면 */
-  --focus: #ececef;
+  /* ---- 강조: 주 단추·체크·고른 것·링크는 파랑 하나. 글자에는 바탕과 4.5:1 이 넘는 --link 를 쓴다 */
+  --link: #6bb0ff;
+  --accent: #1d72db;
+  --accent-strong: #3a8bef;
+  --on-accent: #ffffff;
+  --select: #4c9aff;         /* 고른 탭의 밑줄·고른 줄의 선 */
+  --accent-wash: rgba(70, 150, 255, 0.12);   /* 고른 줄의 면 */
+  --focus: #6bb0ff;
   --knob: #ffffff;
-  --switch-on: #6d727d;      /* 켠 스위치: 규칙 표에서 스물여섯 개가 한꺼번에 켜져 있다 — 데이터보다 밝으면 안 된다 */
+  --switch-on: #1d72db;      
   --danger: #c4303a;         /* 되돌릴 수 없는 일의 단추 바탕 */
   --danger-strong: #ab2630;
   --on-danger: #ffffff;
@@ -114,8 +116,8 @@
   --term-act: #f3867f;
   --term-op: #7f8591;
 
-  /* ---- 그래프: 계열이 하나면 무채색 — 색은 수준의 몫 */
-  --data: #7f848f;
+  /* ---- 그래프: 계열이 하나면 파랑 */
+  --data: #4a86cc;
   /* 범주(categorical) 색 — 순서 고정, 순환 금지. 이웃한 색끼리 색각 이상에서도 갈리는지 계산해 고른 순서다 */
   --s1: #4a93cf; --s2: #d9702f; --s3: #2aa38b; --s4: #c79a2a;
   --s5: #c9609a; --s6: #6f9a3a; --s7: #9aa3b2; --s8: #b0604a;
@@ -123,7 +125,7 @@
 
   /* ---- 뜨는 것에만 그림자 */
   --shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 10px 28px rgba(0, 0, 0, 0.45);
-  --selection: rgba(236, 236, 239, 0.26);
+  --selection: rgba(70, 150, 255, 0.34);
   --tooltip-bad: #f3867f;      /* 알림 토스트의 표시 — 바탕이 두 테마 모두 어둡다 */
   --tooltip-warn: #e6ad4b;
   --tooltip-good: #5cc29b;
@@ -132,30 +134,35 @@
   --tooltip-line: rgba(255, 255, 255, 0.14);
   --paper: #ffffff;          /* 인쇄용 문서(점검 보고서) 바탕 — 다크에서도 종이처럼 흰색 그대로 */
 
-  /* ---- 글자 크기: 꼬리표 11 · 보조 12 · 본문 12.5 · 창·패널 제목 14 · 화면 제목 16 · 큰 숫자 26 */
-  --fs-cap: 11px;
-  --fs-sm: 12px;
-  --fs-base: 12.5px;
-  --fs-md: 14px;
-  --fs-lg: 16px;
-  --fs-xl: 26px;
+  /* ---- 글자 크기: 꼬리표 12 · 보조와 로그 표 13 · 본문 14 · 세부 메뉴·창 제목 16 · 큰 메뉴·구역 제목 18 · 큰 숫자 28 */
+  --fs-cap: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 16px;
+  --fs-lg: 18px;
+  --fs-xl: 28px;
   --font: "Pretendard Variable", "Segoe UI", "Malgun Gothic", sans-serif;
   /* 고정폭 글꼴에는 한글이 없다 — 한글 글꼴을 적어 두지 않으면 윈도가 도트 글꼴(굴림체)로 그린다 */
   --mono: "JetBrains Mono", Consolas, Menlo, "Pretendard Variable", "Malgun Gothic", monospace;
 
-  /* ---- 크기: 누르는 것 28·24, 로그 한 줄 24, 헤더 44, 사이드바 210 (손가락 화면은 app.css 끝에서 키운다) */
-  --ctl: 28px;
-  --ctl-sm: 24px;
+  /* ---- 크기: 누르는 것 36·30, 로그 한 줄 24, 헤더 56 + 세부 메뉴 42 (좁은 화면·손가락 화면은 app.css 끝에서 바꾼다) */
+  --top-h: 56px;
+  --sub-h: 42px;
+  --ctl: 36px;
+  --ctl-sm: 30px;
   --row: 24px;
-  --bar: 38px;               /* 탭 줄 — 어느 화면에서나 같은 높이 */
-  --mast-h: 44px;
-  --side-w: 210px;
-  --dock-w: 448px;
-  --gutter: 16px;            /* 본문의 좌우 여백 — 헤더의 제목부터 표의 첫 칸까지 글자가 이 선에서 시작한다 */
+  --bar: 44px;               /* 탭 줄 — 어느 화면에서나 같은 높이 */
+  --mast-h: calc(var(--top-h) + var(--sub-h));
+  --side-w: 240px;
+  --dock-w: 460px;
+  --edge: 36px;              /* 화면 좌우 여백 — 로고·메뉴부터 표의 첫 칸까지 글자가 이 선에서 시작한다 */
+  --gutter: 16px;            /* 본문 구역의 안쪽 여백 (줄의 바탕은 글자보다 이만큼 넓다) */
   --pad: 16px;               /* 구역 안쪽 여백 (같은 선) */
 
-  --radius: 6px;             /* 뜨는 창. 본문의 구역은 모서리가 없다 — 옆 구역과 붙어 있다 */
-  --radius-sm: 4px;          /* 누르는 것·입력 칸·배지 */
+  --radius: 10px;             /* 칸·뜨는 창 */
+  --radius-sm: 6px;          /* 누르는 것·입력 칸·배지 */
+  --radius-xs: 4px;          /* 체크 상자 */
+  --radius-pill: 999px;      /* 검색 칸 */
 
   --fade-x: linear-gradient(90deg, #000 calc(100% - 24px), transparent);   /* 옆으로 미는 줄의 오른쪽 끝 */
   --fade-y: linear-gradient(#000 calc(100% - 20px), transparent);          /* 위아래로 미는 곳의 아래 끝 */
@@ -164,31 +171,31 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --page: #fafafa;
+  --page: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f5f5f6;
-  --surface-3: #d6d8dd;
+  --surface-2: #f7f9fa;
+  --surface-3: #d5dbe0;
   --raised: #ffffff;
-  --hover: rgba(17, 18, 22, 0.035);
-  --fill: rgba(17, 18, 22, 0.045);
-  --fill-2: rgba(17, 18, 22, 0.075);
-  --pick: rgba(17, 18, 22, 0.15);
-  --overlay: rgba(17, 18, 22, 0.34);
-  --ink: #131417;
-  --ink-2: #3d4049;
-  --muted: #5f636d;
-  --icon: #6b6f79;
-  --border: rgba(17, 18, 22, 0.12);
-  --border-strong: rgba(17, 18, 22, 0.26);
-  --grid: rgba(17, 18, 22, 0.06);
-  --baseline: rgba(17, 18, 22, 0.24);
-  --accent: #1a1b1f;
-  --accent-strong: #000000;
+  --hover: #f7f9fa;
+  --fill: rgba(47, 62, 76, 0.05);
+  --fill-2: rgba(47, 62, 76, 0.075);
+  --pick: #e6f2fe;
+  --overlay: rgba(20, 26, 32, 0.45);
+  --ink: #2f3438;
+  --ink-2: #49525a;
+  --muted: #68717a;
+  --icon: #6f7982;
+  --border: #eaedef;
+  --border-strong: #cfd6db;
+  --grid: #f0f2f4;
+  --baseline: #c4ccd2;
+  --accent: #0a74dc;
+  --accent-strong: #0862be;
   --on-accent: #ffffff;
-  --select: #1a1b1f;
-  --accent-wash: rgba(17, 18, 22, 0.075);
-  --focus: #1a1b1f;
-  --switch-on: #474b55;      /* 밝은 바탕에서는 더 짙어야 꺼진 단추로 보이지 않는다 */
+  --select: #1a8cff;
+  --accent-wash: #eff7ff;
+  --focus: #0a74dc;
+  --switch-on: #0a74dc;
   --good: #16805c;
   --good-ink: #0b6b4c;
   --good-line: rgba(11, 107, 76, 0.42);
@@ -215,11 +222,14 @@
   --syn-bool: #7a2f8f;
   --syn-neg: #b42a22;
   --syn-op: #6b6f7a;
-  --data: #7b7f89;
+  --data: #73b2f2;
   --s1: #2b7cb8; --s2: #dd6a2c; --s3: #1f9d86; --s4: #c08c08;
   --s5: #cf5a93; --s6: #4c7f24; --s7: #8b95a6; --s8: #8a4b34;
   --s-other: #9ba0aa;
-  --selection: rgba(17, 18, 22, 0.18);
-  --shadow: 0 10px 28px rgba(17, 18, 22, 0.14), 0 1px 3px rgba(17, 18, 22, 0.08);
-  --tooltip-bg: #1b1c21;
+  --selection: rgba(26, 140, 255, 0.22);
+  --shadow: 0 8px 24px rgba(47, 62, 76, 0.16), 0 1px 3px rgba(47, 62, 76, 0.1);
+  --tooltip-bg: #2f3438;
+  --fill-3: rgba(47, 62, 76, 0.13);
+  --pick-ink: #0862be;
+  --link: #0965c4;
 }

@@ -69,6 +69,7 @@ async function route() {
   });
   const current = links.find((a) => a.dataset.nav === navKey);
   resetPage();
+  markMenu();
   setPage({ title: current?.querySelector('span').textContent ?? VIEW_TITLES[name] ?? '' });   // 화면이 더 자세한 이름(대시보드 제목 등)·건수를 이어서 준다
   setNavOpen(false);
   setAccountOpen(false);
@@ -125,10 +126,29 @@ function renderUser(me) {
   const version = document.getElementById('app-version');
   version.hidden = !me.server?.version;
   version.textContent = `v${me.server?.version ?? ''}`;
-  document.querySelectorAll('[data-nav-section]').forEach((nav) => { nav.hidden = ![...nav.querySelectorAll('[data-nav]')].some((el) => !el.hidden); });
+  navs.forEach((nav) => { nav.hidden = ![...nav.querySelectorAll('[data-nav]')].some((el) => !el.hidden); });
+  // 큰 메뉴는 묶음의 이름. 누르면 그 묶음에서 이 사람이 볼 수 있는 첫 화면
+  document.getElementById('gnb').innerHTML = html`${navs.filter((nav) => !nav.hidden).map((nav) => html`<a href="${nav.querySelector('[data-nav]:not([hidden])').getAttribute('href')}" data-group="${nav.getAttribute('aria-label')}">${nav.getAttribute('aria-label')}</a>`)}`;
 }
 
-// ------------------------------------------------- 계정 메뉴 (사이드바 아래 이름을 누르면 위로 펼침)
+// ------------------------------------------------- 메뉴 자리: 넓은 화면은 위의 두 줄(큰 메뉴 · 세부 메뉴), 좁은 화면은 왼쪽에서 밀어 여는 목록 하나
+// 메뉴·계정·상태를 두 벌 그리지 않고 같은 것을 옮긴다 — 번호와 고른 표시가 어긋날 일이 없다
+const wide = matchMedia('(min-width: 1000px)');
+const navs = [...document.querySelectorAll('[data-nav-section]')];
+function placeMenu() {
+  const el = (id) => document.getElementById(id);
+  (wide.matches ? el('lnb') : el('nav-home')).append(...navs);
+  (wide.matches ? el('topbar') : el('sidebar-foot')).append(el('account'));
+  if (wide.matches) el('subbar').append(el('topbar-page'), el('topbar-live')); else el('nav-toggle').after(el('topbar-page'), el('topbar-live'));
+}
+function markMenu() {
+  const now = navs.find((nav) => nav.querySelector('.active'));
+  navs.forEach((nav) => nav.classList.toggle('now', nav === now));
+  document.querySelectorAll('#gnb a').forEach((a) => { const on = a.dataset.group === now?.getAttribute('aria-label'); a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+}
+placeMenu();
+
+// ------------------------------------------------- 계정 메뉴 (헤더 오른쪽 끝, 좁은 화면에서는 메뉴 아래)
 function setAccountOpen(open) {
   document.getElementById('account').classList.toggle('open', open);
   accountToggle.setAttribute('aria-expanded', String(open));
@@ -152,7 +172,7 @@ function setNavOpen(open) {
   navToggle.setAttribute('aria-label', open ? '메뉴 닫기' : '메뉴 열기');
   // 메뉴가 덮은 화면으로 탭 이동하지 않게
   root.inert = open;
-  if (open) sidebar.querySelector('.nav a.active, .nav a')?.focus({ preventScroll: true });
+  if (open) (sidebar.querySelector('.nav a.active') ?? sidebar.querySelector('.nav a'))?.focus({ preventScroll: true });
 }
 navToggle.addEventListener('click', () => setNavOpen(!document.body.classList.contains('nav-open')));
 // 지금 화면의 메뉴를 다시 누르면 주소가 그대로라 route() 가 돌지 않는다 — 여기서 닫는다
@@ -172,18 +192,18 @@ document.addEventListener('keydown', (e) => {
   if (accountToggle.getAttribute('aria-expanded') === 'true') { setAccountOpen(false); accountToggle.focus(); }
 });
 // 넓은 화면으로 돌아가면 열린 상태를 정리
-matchMedia('(min-width: 1000px)').addEventListener('change', (e) => { if (e.matches) setNavOpen(false); });
+wide.addEventListener('change', (e) => { placeMenu(); if (e.matches) setNavOpen(false); });
 
 // ----------------------------------------------------------------- 테마
 const isLight = () => document.documentElement.dataset.theme === 'light';
 function applyTheme(theme) {
-  if (theme === 'light') document.documentElement.dataset.theme = 'light';
-  else delete document.documentElement.dataset.theme;   // 기본 = 다크
+  if (theme === 'dark') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = 'light';   // 처음에는 밝은 화면 (theme-init.js 와 같은 판단)
   const next = isLight() ? '어두운 화면으로' : '밝은 화면으로';
   const btn = document.getElementById('theme-toggle');
   btn.title = next;
   btn.setAttribute('aria-label', next);
-  document.querySelector('meta[name="theme-color"]').content = isLight() ? '#fafafa' : '#08090a';
+  document.querySelector('meta[name="theme-color"]').content = isLight() ? '#ffffff' : '#08090a';
 }
 
 document.getElementById('theme-toggle').addEventListener('click', () => {

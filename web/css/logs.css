@@ -8,11 +8,11 @@ body.ws-open .view > * { max-width: none; }
 .ws { display: flex; flex-direction: column; min-width: 0; }
 /* 상세가 옆에 붙으면 화면 폭은 그대로인데 이 띠만 좁아진다 — 화면 폭이 아니라 띠의 폭으로 접는다.
    z-index: 자동완성·도움말이 아래 표의 머리줄에 가리지 않게 */
-.filterbar { container: fb / inline-size; position: relative; z-index: 5; min-width: 0; }
+.filterbar { --ctl: 32px; --ctl-sm: 26px; container: fb / inline-size; position: relative; z-index: 5; min-width: 0; }
 .filterbar .ico { color: var(--muted); }
 
 /* 무엇을: 문장·기간·도구 */
-.fb-top { display: flex; align-items: flex-start; gap: 10px; padding: 4px var(--gutter) 0; --ctl-sm: 32px; }
+.fb-top { display: flex; align-items: flex-start; gap: 10px; padding: 10px var(--gutter) 2px; --ctl-sm: 32px; }
 .fb-query { flex: 1; min-width: 0; }
 .fb-tools { display: flex; align-items: center; gap: 10px; flex: none; margin-right: -7px; }   /* 글자 없는 단추는 그림이 오른쪽 선에 닿게 여백만큼 내민다 */
 .fb-actions { display: flex; align-items: center; flex: none; }
@@ -31,7 +31,7 @@ body.ws-open .view > * { max-width: none; }
 .fb-ids, .srv-tabs { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding-right: 24px; scroll-padding-right: 24px; -webkit-mask-image: var(--fade-x); mask-image: var(--fade-x); }
 :is(.srv-tab, .fb-q, .lh-view) { display: inline-flex; align-items: center; gap: 6px; flex: none; height: var(--ctl-sm); padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; transition: background-color 0.12s, color 0.12s; }
 :is(.srv-tab, .fb-q, .lh-view):hover:not(:disabled) { background: var(--fill); color: var(--ink); }
-:is(.srv-tab, .fb-q, .lh-view)[aria-pressed="true"] { background: var(--pick); color: var(--ink); font-weight: 500; }
+:is(.srv-tab, .fb-q, .lh-view)[aria-pressed="true"] { background: var(--pick); color: var(--pick-ink); font-weight: 500; }
 :is(.srv-tab, .fb-q, .lh-view):focus-visible { outline-offset: -2px; }
 :is(.fb-q, .lh-view):disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -63,7 +63,7 @@ body.ws-open .view > * { max-width: none; }
 .lv-n { margin-left: auto; color: var(--ink); font-weight: 500; }
 .lv-n.none { color: var(--muted); font-weight: 400; }
 .lv-b:hover:not(:disabled) { background: var(--fill); color: var(--ink); }
-.lv-b[aria-pressed="true"] { background: var(--pick); color: var(--ink); font-weight: 600; }
+.lv-b[aria-pressed="true"] { background: var(--pick); color: var(--pick-ink); font-weight: 600; }
 .lv-b[aria-pressed="true"] .lv-n { font-weight: 600; }
 .lv-b:disabled { cursor: not-allowed; }
 .lv-b:focus-visible { outline-offset: -2px; }
@@ -88,7 +88,7 @@ body.ws-open .view > * { max-width: none; }
 .fb-views { display: flex; gap: 16px; flex: none; }
 .fb-views button { height: 29px; padding: 1px 0 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--fs-base); cursor: pointer; transition: color 0.12s; }
 .fb-views button:hover { color: var(--ink); }
-.fb-views button[aria-pressed="true"] { border-bottom-color: var(--select); color: var(--ink); font-weight: 600; }
+.fb-views button[aria-pressed="true"] { border-bottom-color: var(--select); color: var(--link); font-weight: 700; }
 .fb-views button:focus-visible { outline-offset: -2px; }
 /* 화면을 바꾸는 탭과 조건을 거는 단추는 다른 것이다 — 선으로 나눈다 */
 .fb-views ~ .fb-ids:not([hidden]) { margin-left: 6px; padding-left: 8px; background: linear-gradient(var(--border), var(--border)) 0 50% / 1px 16px no-repeat; }
@@ -101,7 +101,7 @@ body.ws-open .view > * { max-width: none; }
 .fb-selects { display: flex; gap: 2px; flex: none; }
 .fb-selects .select { width: auto; max-width: 132px; height: var(--ctl-sm); padding-left: 8px; background-color: transparent; color: var(--ink-2); font-size: var(--fs-sm); field-sizing: content; text-overflow: ellipsis; }
 .fb-selects .select:hover { background-color: var(--fill); }
-.fb-selects .select:not(:has(> option[value=""]:not([data-x]):checked)) { background-color: var(--pick); color: var(--ink); font-weight: 500; }
+.fb-selects .select:not(:has(> option[value=""]:not([data-x]):checked)) { background-color: var(--pick); color: var(--pick-ink); font-weight: 500; }
 .fb-bar .fb-actions { margin-right: -7px; }
 .fb-active { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px var(--gutter) 5px; }
 
@@ -268,8 +268,10 @@ button.ins-val:is(:hover, [aria-expanded="true"]) { background: var(--fill-2); }
 .ins-row:is(:hover, :focus-within) .ins-act { opacity: 1; }
 .ins-act .btn.icon { width: 24px; height: 22px; }
 /* 구역 단추는 붙어 있고 내용이 그 아래로 지나간다 */
-.ins-tabs.tabs { position: sticky; top: 0; z-index: 3; padding: 0 16px; border-block: 1px solid var(--border); background: var(--surface); }
-.ins-tabs.tabs button { height: 32px; margin-bottom: -1px; padding-top: 1px; font-size: var(--fs-sm); }
+.ins-tabs.tabs { position: sticky; top: 0; z-index: 3; gap: 18px; padding: 0 16px; border-block: 1px solid var(--border); background: var(--surface); }
+.ins-tabs.tabs button { height: 34px; margin-bottom: -1px; padding: 1px 0 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); }
+.ins-tabs.tabs button:hover { color: var(--ink); }
+.ins-tabs.tabs button.on { border-bottom-color: var(--select); color: var(--link); }
 .ins-pane { padding: 10px 16px 14px; }
 .ins-pane + .ins-pane { border-top: 1px solid var(--border); }
 .ins-pane h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; line-height: 24px; }

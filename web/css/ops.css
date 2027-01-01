@@ -4,15 +4,15 @@
 
 /* ------------------------------------------------------------ 함께 쓰는 조각 */
 /* 탭 줄: 왼쪽 탭, 오른쪽 끝에 그 탭의 단추 */
-.tabbar { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px; padding-right: var(--gutter); border-bottom: 1px solid var(--border); }
-.tabbar > .tabs { min-width: 0; margin-bottom: -1px; }
+.tabbar { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px; margin-bottom: 6px; padding-right: var(--gutter); }
+.tabbar > .tabs { min-width: 0; }
 .tabbar > .toolbar { flex: none; }
 
 /* 구역: 왼쪽에 이름과 설명, 오른쪽에 내용. 표·양식·이름:값이 모두 같은 세로선에서 시작한다 */
 .sec { display: grid; grid-template-columns: 208px minmax(0, 880px); gap: 8px 32px; padding: 16px var(--gutter) 22px; border-top: 1px solid var(--border); }
 :is([data-body], [data-retention]) > .sec:first-child { border-top: 0; }   /* 바로 위가 탭 줄의 선 */
 .sec-side { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: var(--fs-sm); }
-.sec-side h2 { margin: 0; font-size: var(--fs-base); font-weight: 600; line-height: 20px; }
+.sec-side h2 { margin: 0; font-size: var(--fs-md); font-weight: 700; letter-spacing: -0.015em; line-height: 22px; }
 .sec-side p { margin: 0; color: var(--muted); line-height: 1.6; }
 .sec-side .btn { margin-top: 4px; }
 .sec-body { display: grid; gap: 12px; align-content: start; min-width: 0; }
@@ -104,7 +104,7 @@
 .doc-sec { padding: 16px var(--gutter) 18px; }
 .doc-sec + .doc-sec { border-top: 1px solid var(--border); }
 .doc-sec.flush { padding: 16px 0 0; }
-.doc-sec > h2 { margin: 0 0 8px; font-size: var(--fs-base); font-weight: 600; line-height: 20px; }
+.doc-sec > h2 { margin: 0 0 8px; font-size: var(--fs-md); font-weight: 700; letter-spacing: -0.015em; line-height: 22px; }
 .doc-sec.flush > h2 { padding-inline: var(--gutter); margin-bottom: 2px; }
 :is(.doc-sec, .ready) h2 .n { margin-left: 4px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .doc-wait { list-style: none; margin: 0 calc(-1 * var(--gutter)); padding: 0; }
@@ -154,7 +154,7 @@
 .evidence li { display: flex; gap: 12px; padding: 2px 0; }
 
 /* ------------------------------------------------------------- 심사 대응 */
-.isms-todo { display: flex; flex-wrap: wrap; gap: 2px 24px; margin: 0; padding: 4px var(--gutter) 12px; color: var(--ink-2); }
+.isms-todo { display: flex; flex-wrap: wrap; gap: 2px 24px; margin: 0; color: var(--ink-2); }
 .isms-todo b { color: var(--ink); font-weight: 600; }
 .isms-todo b.warn { color: var(--warn-ink); }
 .isms-table :is(.r) { padding-right: 16px; }
@@ -166,7 +166,7 @@
 
 /* ------------------------------------------------------------- 운영 준비도: 급한 것이 크고 위에, 정상은 접혀 아래에 */
 .ready { padding: 16px var(--gutter) 10px; border-top: 1px solid var(--border); }
-.ready h2 { margin: 0; font-size: var(--fs-base); font-weight: 600; line-height: 20px; }
+.ready h2 { margin: 0; font-size: var(--fs-md); font-weight: 700; letter-spacing: -0.015em; line-height: 22px; }
 .ready ul { list-style: none; margin: 6px calc(-1 * var(--gutter)) 0; padding: 0; }
 .ready li { display: grid; grid-template-columns: 208px minmax(0, 760px) auto; gap: 4px 32px; justify-content: start; padding: 9px var(--gutter); border-top: 1px solid var(--grid); }
 .ready li > b { font-weight: 500; line-height: 20px; }
@@ -245,34 +245,35 @@
 .life small { color: var(--muted); font-size: var(--fs-sm); }
 
 /* ------------------------------------------------------------------ 로그인 */
-/* 로그인한 뒤와 같은 자리: 사이드바 · 위 막대 · 본문의 왼쪽 선. 들어가도 화면이 바뀌지 않고 채워진다 */
+/* 가운데 한 줄: 이름 · 단계 · 양식 · 접속한 서버와 연결 방식. 할 일이 하나라 다른 것을 두지 않는다 */
 body.auth-open .app { visibility: hidden; }
-.auth-screen { --ctl: 32px; position: fixed; inset: 0; z-index: 200; display: grid; grid-template: minmax(0, 1fr) auto / var(--side-w) minmax(0, 1fr); overflow: auto; background: var(--surface); }
-.auth-rail, .auth-foot { grid-column: 1; background: var(--page); border-right: 1px solid var(--border); }
-.auth-rail { display: flex; flex-direction: column; }
-.auth-host { display: grid; gap: 7px; padding: 14px var(--gutter); overflow-wrap: anywhere; }
-.auth-link { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--fs-sm); }
-.auth-link.plain { color: var(--ink-2); }
-.auth-path { list-style: none; counter-reset: step; display: grid; gap: 7px; margin: 0; padding: 14px var(--gutter); border-top: 1px solid var(--border); color: var(--muted); }
-.auth-path li { counter-increment: step; display: flex; gap: 9px; }
+.auth-screen { --ctl: 46px; position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; padding: clamp(32px, 13vh, 132px) 24px 28px; overflow: auto; background: var(--surface); }
+.auth-screen > * { flex: none; }
+.auth-rail { display: contents; }
+.auth-rail .wordmark { order: 1; margin: 0 0 22px; font-size: var(--fs-xl); }
+.auth-path { order: 2; list-style: none; counter-reset: step; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin: 0 0 14px; padding: 0; color: var(--muted); font-size: var(--fs-sm); }
+.auth-path li { counter-increment: step; display: flex; gap: 5px; }
 .auth-path li::before { content: counter(step); font-variant-numeric: tabular-nums; }
-.auth-path .now { color: var(--ink); font-weight: 600; }
-.auth-foot { padding: 12px var(--gutter) 16px; color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
+.auth-path .now { color: var(--link); font-weight: 700; }
+.auth-main { order: 3; width: min(400px, 100%); }
+.auth-title { margin: 0; text-align: center; font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.02em; }
+.auth-body { display: grid; gap: 20px; padding: 22px 0 26px; }
+.auth-host { order: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.auth-link { display: flex; align-items: center; gap: 7px; }
+.auth-link.plain { color: var(--ink-2); }
+.auth-foot { order: 5; margin-top: auto; padding-top: 24px; max-width: 60ch; color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; text-align: center; word-break: keep-all; overflow-wrap: anywhere; }
 .auth-foot b { color: var(--ink); font-weight: 500; }
-.auth-main { grid-area: 1 / 2 / span 2; min-width: 0; }
-.auth-title { display: flex; align-items: center; height: var(--mast-h); margin: 0; padding: 0 var(--gutter); border-bottom: 1px solid var(--border); background: var(--page); font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.015em; }
-.auth-body { display: grid; gap: 18px; width: min(440px, 100%); padding: clamp(24px, 9vh, 88px) var(--gutter) 40px; }
 .auth-body > * { min-width: 0; }
 .auth-text { margin: 0; color: var(--ink-2); }
 .auth-text b { color: var(--ink); font-weight: 600; }
 /* 이름 위, 칸 아래로 쌓는 양식 */
-.auth-form { display: flex; flex-direction: column; gap: 14px; width: min(300px, 100%); }
-.auth-form label { display: flex; flex-direction: column; gap: 5px; color: var(--ink-2); font-size: var(--fs-sm); }
+.auth-form { display: flex; flex-direction: column; gap: 14px; }
+.auth-form label { display: flex; flex-direction: column; gap: 6px; color: var(--ink); font-size: var(--fs-base); font-weight: 600; }
 .auth-form .input { width: 100%; }
 .auth-form > [data-error]:empty { display: none; }
-.auth-form .auth-code { width: 168px; font-size: var(--fs-md); letter-spacing: 0.12em; }
-.auth-actions { display: flex; gap: 6px; }
-.auth-actions .btn.primary { min-width: 84px; }
+.auth-form .auth-code { font-size: var(--fs-md); letter-spacing: 0.12em; }
+.auth-actions { display: grid; gap: 6px; }
+.auth-actions .btn { font-size: var(--fs-md); }
 .auth-side { padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-sm); word-break: keep-all; }
 .auth-side h2 { margin: 0 0 6px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }
 .auth-side ul { display: grid; gap: 4px; margin: 0; padding-left: 15px; line-height: 1.6; }
@@ -285,13 +286,13 @@ body.auth-open .app { visibility: hidden; }
 .auth-steps code { font-size: var(--fs-sm); overflow-wrap: anywhere; word-break: break-all; }
 .auth-secret { margin: 10px 0 8px; color: var(--ink); font-size: var(--fs-lg); letter-spacing: 0.02em; line-height: 1.5; user-select: all; }
 .auth-codes { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 36px; padding: 12px 0; border-block: 1px solid var(--border); font-size: var(--fs-md); user-select: text; }
-.auth-acts { list-style: none; display: grid; margin: 0; padding: 0; width: min(440px, calc(100vw - 2 * var(--gutter))); }
+.auth-acts { list-style: none; display: grid; margin: 0; padding: 0; }
 .auth-acts li { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: 4px 14px; padding: 9px 0; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-sm); word-break: keep-all; }
 
 /* ---- 좁은 화면·손가락 화면 */
 @media (max-width: 999px) {
-  .tabbar { flex-wrap: wrap; border-bottom: 0; }
-  .tabbar > .tabs { flex: 1 1 100%; margin: 0; box-shadow: inset 0 -1px 0 var(--border); }
+  .tabbar { flex-wrap: wrap; }
+  .tabbar > .tabs { flex: 1 1 100%; }
   .tabbar > .toolbar { padding: 0 0 6px var(--gutter); }
   .tabbar > .toolbar:empty { display: none; }
   .sec { grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -354,17 +355,6 @@ body.auth-open .app { visibility: hidden; }
   .doc-view .steps span { white-space: normal; }
   .ready li { grid-template-columns: minmax(0, 1fr) auto; }
   .ready .ready-detail { grid-column: 1 / -1; grid-row: 2; }
-  /* 로그인: 사이드바가 위 막대로, 안내문은 맨 아래로 */
-  .auth-screen { grid-template: auto 1fr auto / minmax(0, 1fr); }
-  .auth-rail { border-right: 0; }
-  .auth-host { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-block: 10px; border-bottom: 1px solid var(--border); }
-  .auth-path { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-block: 10px; border-top: 0; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
-  .auth-path li { gap: 5px; }
-  .auth-main { grid-area: auto; }
-  .auth-title { height: auto; padding-top: 20px; border: 0; background: none; }
-  .auth-body { padding-top: 16px; }
-  .auth-form { width: 100%; }
-  .auth-foot { border-right: 0; border-top: 1px solid var(--border); }
 }
 @media (max-width: 599px) {
   .audit-actor { flex: 1 1 130px; }
