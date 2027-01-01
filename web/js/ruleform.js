@@ -4,7 +4,7 @@ import * as api from './api.js';
 import { GROUP_LABELS, matchText } from './alertdetail.js';
 import { closeDrawer, openDrawer } from './drawer.js';
 import { icon } from './icons.js';
-import { CATEGORY_LABELS, LEVELS, SEVERITIES, categoryLabel, levelIcon, severityBadge } from './levels.js';
+import { CATEGORY_LABELS, LEVELS, SEVERITIES, categoryLabel, severityBadge } from './levels.js';
 import { queryBox } from './querybox.js';
 import { runTest } from './ruletest.js';
 import { confirmModal, errorBox, fmtDuration, fmtNum, html, raw, ruleTag, toast, ts } from './util.js';
@@ -303,7 +303,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
         <div class="field"><span>분류</span><div class="chips">${categories.map((c) => html`
           <button type="button" class="chip ${cats.has(c) ? 'on' : ''}" aria-pressed="${cats.has(c)}" data-cat="${c}">${categoryLabel(c)}</button>`)}</div></div>
         <div class="field"><span>수준</span><div class="chips">${Object.entries(LEVELS).map(([lv, m]) => html`
-          <button type="button" class="chip ${lvls.has(lv) ? 'on' : ''}" aria-pressed="${lvls.has(lv)}" data-lvl="${lv}">${levelIcon(Number(lv))}${m.label}</button>`)}</div></div>
+          <button type="button" class="chip ${lvls.has(lv) ? 'on' : ''}" aria-pressed="${lvls.has(lv)}" data-lvl="${lv}">${m.label}</button>`)}</div></div>
         <div class="fs-grid">
           <label class="field"><span>이벤트 ID</span><input class="input mono" data-m="event_id" value="${r.match.event_id ?? ''}" placeholder="예: 4625,4771"></label>
           <label class="field"><span>PC</span><input class="input mono" data-m="host" value="${r.match.host ?? ''}" placeholder="예: WEB-01,WEB-02"></label>

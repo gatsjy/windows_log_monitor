@@ -6,7 +6,7 @@
 import * as api from './api.js';
 import { hostList, loadHosts } from './hostpicker.js';
 import { icon } from './icons.js';
-import { LEVELS, categoryLabel, levelIcon, sourceLabel } from './levels.js';
+import { LEVELS, categoryLabel, sourceLabel } from './levels.js';
 import { closePopover, openPopover } from './popover.js';
 import { sinceDate } from './livefilter.js';
 import { KEY_LABELS, queryBox } from './querybox.js';
@@ -252,7 +252,7 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
     const sel = (key) => (terms ? selectOf(terms, key) : { value: '', excluded: 0 });
     part('levels').innerHTML = html`${Object.entries(LEVELS).map(([lv, m]) => {
       const on = Boolean(levels?.includes(Number(lv)));
-      return html`<button type="button" class="chip lvl-chip ${m.key} ${on ? 'on' : ''}" data-level="${lv}" aria-pressed="${on}" ${locked ? 'disabled' : ''} title="${lockTitle || m.label}">${levelIcon(Number(lv))}<span class="fb-lv">${m.label}</span><span class="chip-n num" data-lv-n="${lv}"></span></button>`;
+      return html`<button type="button" class="chip lvl-chip ${m.key} ${on ? 'on' : ''}" data-level="${lv}" aria-pressed="${on}" ${locked ? 'disabled' : ''} title="${lockTitle || m.label}"><span class="fb-lv">${m.label}</span><span class="chip-n num" data-lv-n="${lv}"></span></button>`;
     })}${levels && !levels.length ? html`<span class="muted small">일치하는 수준이 없습니다.</span>` : ''}`;
     part('ids').innerHTML = html`${QUICK_IDS.map(([id, label]) => html`<button type="button" class="chip ${idOn(id) ? 'on' : ''}" data-event-id="${id}" aria-pressed="${idOn(id)}" ${locked ? 'disabled' : ''} title="${lockTitle || `이벤트 ID ${id}`}"><span class="mono">${id}</span>${label}</button>`)}`;
     part('selects').innerHTML = html`<select class="select" data-sel="category" aria-label="분류" ${locked ? 'disabled' : ''} title="${lockTitle || '분류'}">${options('category', sel('category'), '전체 분류', categoryLabel)}</select>

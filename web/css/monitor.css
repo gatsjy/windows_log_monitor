@@ -168,7 +168,7 @@ tr:hover .cell-link { text-decoration: underline; text-decoration-color: var(--b
 .dw-save { flex-wrap: wrap; z-index: 3; }   /* 조건 칸의 돋보기가 저장 줄 위로 비치지 않게 */
 .dw-save > div { flex: 1 0 100%; min-width: 0; }
 .dw-save > div:empty { display: none; }
-.dw-problems { padding: 8px 12px; border: 1px solid var(--bad-line); border-radius: var(--radius-sm); background: var(--lvl-2-bg); color: var(--bad-ink); }
+.dw-problems { padding: 8px 12px; border: 1px solid var(--bad-line); border-radius: var(--radius-sm); background: var(--bad-bg); color: var(--bad-ink); }
 .dw-problems ul { margin: 4px 0 0; padding-left: 18px; }
 .dw-cond { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--page); overflow-wrap: anywhere; }
 .dw-note { margin: 0; }
@@ -199,7 +199,7 @@ tr:hover .cell-link { text-decoration: underline; text-decoration-color: var(--b
 .asset-help code { color: var(--ink-2); }
 
 /* ------------------------------------------------------------------ 에이전트 설치 */
-.pkg { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.pkg { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
 .pkg-form { display: flex; flex-direction: column; gap: 14px; }
 .pkg-form p { margin: 0; }
 .pkg-form > [data-msg]:empty { display: none; }
@@ -232,8 +232,8 @@ tr:hover .cell-link { text-decoration: underline; text-decoration-color: var(--b
 .pkg-manual:not([open]) > .card-head { border-bottom: 0; }
 
 /* ------------------------------------------------------------------ 필드 탐색 */
-.split { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
-.sticky-card { position: sticky; top: calc(var(--mast-h) + var(--gap)); max-height: calc(100vh - var(--mast-h) - 2 * var(--gap)); overflow: auto; scroll-margin-top: calc(var(--mast-h) + var(--gap)); }
+.split { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; }
+.sticky-card { position: sticky; top: var(--mast-h); max-height: calc(100vh - var(--mast-h)); overflow: auto; scroll-margin-top: var(--mast-h); }
 .field-search { width: 200px; height: var(--ctl-sm); }
 .field-name { min-width: 300px; overflow-wrap: anywhere; }   /* 긴 경로 하나가 표를 늘려 타입·건수·예시가 화면 밖으로 나갔다 */
 .packed .type-tag { padding: 0; border: 0; background: none; color: var(--muted); }   /* 줄마다 테두리 상자가 늘어서지 않게 */

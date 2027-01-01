@@ -3,10 +3,9 @@
 
 /* ------------------------------------------------------------ 함께 쓰는 조각 */
 /* 탭 줄: 왼쪽 탭, 오른쪽 끝에 그 탭의 단추 */
-.tabbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px 20px; margin-bottom: 10px; box-shadow: inset 0 -1px 0 var(--border); }
-.tabbar > .tabs { min-width: 0; margin: 0; box-shadow: none; }
-.tabbar > .toolbar { flex: none; min-height: var(--ctl-sm); padding-bottom: 5px; }
-.tabbar + .card, .tabbar ~ [data-body] > .card:first-child { margin-top: 0; }
+.tabbar { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px; padding-right: var(--gutter); }
+.tabbar > .tabs { min-width: 0; }
+.tabbar > .toolbar { flex: none; }
 
 /* 카드 머리의 사실 줄(이름 값 · 이름 값)과 카드 바닥 */
 .facts { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; color: var(--muted); font-size: var(--fs-sm); }

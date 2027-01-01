@@ -13,7 +13,7 @@ import {
 import { closeDrawer, openDrawer } from '../drawer.js';
 import { exportCsv } from '../exportcsv.js';
 import { icon } from '../icons.js';
-import { SEVERITIES, levelIcon, severityBadge } from '../levels.js';
+import { SEVERITIES, severityBadge } from '../levels.js';
 import { setPage } from '../pagebar.js';
 import { keepFocus, openRuleEditor, qualityText } from '../ruleform.js';
 import { confirmModal, errorBox, fmtDuration, fmtNum, fmtRelative, fmtTime, html, replaceParams, ruleTag, store, toast, ts } from '../util.js';
@@ -103,7 +103,7 @@ export async function mount(root, params, sub) {
         ${config.silences_active ? html`<a class="tag dashed" data-silences href="#/alerts/silences?since=${since}">${icon('bellOff')}무음 ${config.silences_active}개 적용 중</a>` : ''}
         ${PERIOD_TABS.has(tab) ? html`<span class="det-sev" title="선택한 기간에 발생한 알림">${Object.entries(SEVERITIES).map(([key, s]) => {
           const n = config.by_severity[key] || 0;
-          return html`<span class="${n ? '' : 'zero'}">${levelIcon(s.level)}${s.label} <b class="mono">${fmtNum(n)}</b></span>`;
+          return html`<span class="${n ? '' : 'zero'}">${s.label} <b class="mono">${fmtNum(n)}</b></span>`;
         })}</span>` : ''}
       </div>`;
     });

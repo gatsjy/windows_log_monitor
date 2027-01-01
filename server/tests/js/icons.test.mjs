@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { PATHS, icon } from '../../../web/js/icons.js';
-import { levelIcon } from '../../../web/js/levels.js';
+import { eventBadge, levelBadge, severityBadge } from '../../../web/js/levels.js';
 
 const WEB = new URL('../../../web/', import.meta.url);
 const read = (path) => readFileSync(new URL(path, WEB), 'utf8').replaceAll('\r', '');
@@ -18,7 +18,6 @@ test('icon(): 선 1.5 · currentColor · 채우지 않음 · 화면 읽기에서
     assert.match(svg, new RegExp(`^<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" `));
     assert.match(svg, /aria-hidden="true"/);
   }
-  for (const lv of [1, 2, 3, 4, 5]) assert.match(String(levelIcon(lv)), /^<svg class="ico lvl-icon i\d" width="16" height="16"[^>]* stroke-width="1\.5"/);
 });
 
 test('그림은 24칸 안에 있고 이름마다 다르다', () => {
@@ -45,9 +44,6 @@ test('부르는 곳: 있는 이름만, 크기는 16·18 만', () => {
 const TABLES = {
   'alertdetail.js': ['icon(mark)', /const DELIVERY = \{([\s\S]*?)\n\};/, /\['([^']+)'/g],
   'dialog.js': ["icon(TOAST_ICONS[type] ?? 'info')", /const TOAST_ICONS = \{(.*?)\};/, /: '([^']+)'/g],
-  'levels.js': ['icon(ICONS[lv], 16, `lvl-icon i${lv}`)', /const ICONS = \{(.*?)\};/, /: '([^']+)'/g],
-  'levels.js#audit': ['icon(a.icon)', /const AUDIT = \{([\s\S]*?)\n\};/, /icon: '([^']+)'/g],
-  'sidebar.js': ['icon(glyph)', /const CHANNELS = \[(.*)\];/, /, '([^']+)'\]/g],
   'views/readiness.js': ['icon(MARK[i.status][0])', /const MARK = \{(.*?)\};/, /\['([^']+)'/g],
   'views/reports.js': ['icon(mark)', /const DELIVERY = \{(.*?)\};/, /\['([^']+)'/g],
 };
@@ -67,12 +63,9 @@ test('표에서 고르는 아이콘도 있는 이름만', () => {
 test('index.html 의 아이콘은 icons.js 와 같다', () => {
   const known = new Set(Object.keys(PATHS).flatMap((n) => [String(icon(n)), String(icon(n, 18))]));
   const found = INDEX.match(/<svg[\s\S]*?<\/svg>/g);
-  assert.ok(found.length >= 15);
+  assert.ok(found.length >= 6);
   for (const svg of found) assert.ok(known.has(svg), svg);
-  // 사이드바는 메뉴 — 모두 16px (18px 는 좁은 화면의 위 막대 단추 하나)
-  const side = INDEX.slice(INDEX.indexOf('<nav'), INDEX.lastIndexOf('</nav>'));
-  assert.ok(side.match(/<svg/g).length >= 6);
-  assert.doesNotMatch(side, /<svg[^>]* width="18"/);
+  // 18px 는 좁은 화면의 위 막대 단추 하나
   assert.equal(found.filter((svg) => svg.includes('width="18"')).length, 1);
 });
 
@@ -84,10 +77,18 @@ test('아이콘을 따로 그리지 않는다 — <svg> 는 icons.js·charts.js�
 test('CSS 는 아이콘의 크기·굵기를 덮지 않는다', () => {
   for (const [, selector, body] of CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (/\.kpi-spark svg|\.spark svg/.test(selector)) continue;   // 작은 막대그래프
-    if (!/\.ico\b|\.lvl-icon|\bsvg\b/.test(selector)) continue;
+    if (!/\.ico\b|\bsvg\b/.test(selector)) continue;
     assert.doesNotMatch(body, /(^|[\s;])(width|height|stroke-width|zoom|font-size)\s*:|scale\(/, selector.trim());
   }
-  assert.match(CSS, /--icon:\s*#64748b/i);
   assert.match(CSS, /\.ico\s*\{[^}]*color:\s*var\(--icon\)/);
   assert.match(CSS, /\.ico > \*\s*\{[^}]*vector-effect:\s*non-scaling-stroke/);   // 빼면 16px 아이콘의 선이 1px 로 가늘어진다
+});
+
+test('아이콘은 누르는 것에만: 메뉴와 수준은 글자로 읽는다 (ADR-085)', () => {
+  // 메뉴마다 그림이 서면 어느 것도 눈에 걸리지 않는다 — 접는 단추의 화살표만 남긴다
+  for (const [a] of INDEX.matchAll(/<(?:a|button)[^>]*(?:data-nav|class="account-item")[\s\S]*?<\/(?:a|button)>/g)) assert.doesNotMatch(a, /<svg/, a.slice(0, 80));
+  for (const lv of [1, 2, 3, 4, 5]) assert.doesNotMatch(String(levelBadge(lv)), /<svg/);
+  for (const s of ['critical', 'error', 'warning', 'info']) assert.doesNotMatch(String(severityBadge(s)), /<svg/);
+  assert.match(String(levelBadge(2)), /class="lvl error"[^>]*>오류</);   // 색을 못 보아도 글자가 남는다
+  assert.match(String(eventBadge({ channel: 'Security', provider: 'Microsoft-Windows-Security-Auditing', level: 3 })), />감사 실패</);
 });

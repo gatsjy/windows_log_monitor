@@ -10,7 +10,6 @@ import { can } from '../auth.js';
 import { applyVars, varValues } from '../dashvars.js';
 import { openDashboardEditor } from '../dasheditor.js';
 import { icon } from '../icons.js';
-import { levelIcon } from '../levels.js';
 import { matchesQuery } from '../livefilter.js';
 import { setLive, setPage } from '../pagebar.js';
 import { WIDGETS } from '../widgets/index.js';
@@ -19,12 +18,6 @@ import { TIME_RANGES, errorBox, html, navigate, replaceParams, store } from '../
 
 const FLUSH_MS = 1000; // 실시간 이벤트를 모아서 화면에 반영하는 주기
 const RATE_MS = 5000;  // 헤더의 분당 속도를 다시 세는 주기 — 로그가 끊기면 0 으로 내려가게
-
-function iconFor(cfg) {
-  // 범위의 시작 수준: '경고 이상'은 경고, '심각+오류'는 오류. 가장 센 것을 고르면 모두 심각으로 보인다
-  const level = cfg.icon_level ?? Math.max(...String(cfg.query?.level || '').split(',').filter(Boolean).map(Number));
-  return Number.isFinite(level) && level <= 3 ? levelIcon(level) : '';
-}
 
 export async function mount(root, params, sub) {
   const name = sub || 'overview';
@@ -163,7 +156,7 @@ export async function mount(root, params, sub) {
       </div>
       <div class="grid">${(doc.widgets || []).map((w, i) => html`
         <section class="card ${w.type === 'stat' ? 'stat-card' : ''}" style="grid-column: span ${Math.min(12, Math.max(1, Number(w.w) || 12))}">
-          ${w.title ? html`<div class="card-head"><h2 class="card-title" title="${w.title}">${iconFor(w)}<span>${w.title}</span></h2><div class="card-side" data-side></div></div>` : ''}
+          ${w.title ? html`<div class="card-head"><h2 class="card-title" title="${w.title}"><span>${w.title}</span></h2><div class="card-side" data-side></div></div>` : ''}
           <div class="card-body ${WIDGETS[w.type]?.flush ? 'flush' : ''}" data-w="${i}"><div class="skeleton ${w.type === 'stat' ? 'short' : ''}"></div></div>
         </section>`)}
       </div>`;

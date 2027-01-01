@@ -34,7 +34,7 @@ export async function mount(root, params, sub) {
   let recent = [];   // 최근 로그 표의 행 — 클릭 처리는 한 번만 붙이고 이 값만 바꾼다
 
   // 이름은 헤더에 (관제 / PC / WEB-01). 이 화면은 메뉴에 없어 main.js 는 '개체'까지만 안다
-  const showTitle = (v) => setPage({ group: `관제 / ${ENTITY_LABELS[kind]}`, title: v });
+  const showTitle = (v) => setPage({ title: v, count: ENTITY_LABELS[kind] });
   showTitle(value);
   root.innerHTML = html`
     <div class="page-head">

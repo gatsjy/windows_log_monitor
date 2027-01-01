@@ -26,7 +26,7 @@ import * as users from './views/users.js';
 
 const VIEWS = { dashboard, live, events, alerts, agents, fields, users, audit, reports, compliance, readiness, entity, settings: settingsView };
 // 메뉴에 없는 화면의 헤더 제목 (개체 페이지는 알림·로그 상세의 링크로만 연다, B-67)
-const VIEW_TITLES = { entity: ['관제', '개체'] };
+const VIEW_TITLES = { entity: '개체' };
 // 화면별 필요한 권한 ('admin' = 관리자만). 서버도 같은 권한으로 API 를 막는다
 const VIEW_PERMS = { users: 'admin', readiness: 'admin', audit: 'audit.view', reports: 'reports.view', compliance: 'reports.view', settings: 'settings.manage' };
 const allowedView = (name) => !VIEW_PERMS[name] || (VIEW_PERMS[name] === 'admin' ? auth.isAdmin() : auth.can(VIEW_PERMS[name]));
@@ -68,9 +68,8 @@ async function route() {
     if (a.dataset.nav === navKey) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   const current = links.find((a) => a.dataset.nav === navKey);
-  const [group, title] = current ? [current.closest('nav').querySelector('.sb-label').textContent, current.querySelector('span').textContent] : VIEW_TITLES[name] ?? ['', ''];
   resetPage();
-  setPage({ group, title });   // 화면이 더 자세한 이름(대시보드 제목 등)·건수를 이어서 준다
+  setPage({ title: current?.querySelector('span').textContent ?? VIEW_TITLES[name] ?? '' });   // 화면이 더 자세한 이름(대시보드 제목 등)·건수를 이어서 준다
   setNavOpen(false);
   setAccountOpen(false);
   // 화면마다 새 그릇 — 첫 불러오기가 늦게 끝난 앞 화면(정리 함수를 아직 돌려주지 않음)이 새 화면을 덮어 그렸다(검토에서 재현).
@@ -88,18 +87,12 @@ async function route() {
 
 // ------------------------------------------------------------ 상태 표시
 async function refreshStatus() {
-  const show = (content) => document.querySelectorAll('[data-ingest]').forEach((el) => { el.innerHTML = content; });
   try {
     const s = await api.get('/api/stats/summary');
     const flowing = s.ingest_per_min > 0;
     // 조회 범위가 있으면 전체 수집 속도는 오지 않는다(B-27) — 범위 안 PC 수만
-    const pcs = html`PC ${s.agents.online}/${s.agents.total}`;
     setIngest(s.scoped ? { kind: s.agents.online ? '' : 'off', label: `PC ${s.agents.online}/${s.agents.total}`, hint: '조회 범위의 온라인 PC / 전체' }
       : { kind: flowing ? '' : 'off', label: flowing ? '수집 중' : '수집 대기', rate: `${fmtNum(Math.round(s.ingest_per_min))}건/분`, hint: '최근 1분 수집 건수' });
-    show(s.scoped
-      ? html`<div class="row" title="조회 범위의 온라인 PC / 전체"><span class="pulse ${s.agents.online ? '' : 'off'}"></span>${pcs}</div>`
-      : html`<div class="row" title="최근 1분 수집 건수, 온라인 PC / 전체"><span class="pulse ${flowing ? '' : 'off'}"></span>${flowing ? '수집 중' : '대기 중'}
-        <span class="num">${fmtNum(Math.round(s.ingest_per_min))}건/분</span><span class="ingest-pcs num">${pcs}</span></div>`);
     // 확인하지 않은 알림 수 (누가 '확인'하면 줄어든다). 메뉴와 헤더의 종은 그 목록(처리 안 됨)으로 연다
     for (const id of ['alert-badge', 'topbar-alert-count']) {
       const badge = document.getElementById(id);
@@ -109,7 +102,6 @@ async function refreshStatus() {
     document.getElementById('topbar-alerts').setAttribute('aria-label', s.alerts_open ? `미확인 알림 ${s.alerts_open}건` : '미확인 알림 없음');
   } catch (err) {
     if (err.status !== 401 && err.status !== 403) {
-      show(html`<div class="row"><span class="pulse bad"></span>서버 연결 끊김</div>`);
       setIngest({ kind: 'bad', label: '서버 연결 끊김' });
     }
   }
