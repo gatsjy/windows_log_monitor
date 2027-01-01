@@ -2,7 +2,6 @@
 // 서버(EventFilter.explain)가 엔진과 같은 조건(저장한 검색·걸린 예외 포함)으로 판단하고, 화면은 표로 그리기만 한다.
 // 건수·기간·묶음은 보지 않는다(그것은 '미리보기').
 import * as api from './api.js';
-import { icon } from './icons.js';
 import { categoryLabel, levelLabel } from './levels.js';
 import { KEY_LABELS } from './querybox.js';
 import { errorBox, html } from './util.js';
@@ -51,7 +50,7 @@ function actual(c) {
 export function renderTest(res) {
   const failed = res.checks.filter((c) => !c.ok);
   return html`
-    <div class="callout ${res.matched ? 'good' : 'warn'}">${icon(res.matched ? 'check' : 'close')} ${res.matched
+    <div class="callout ${res.matched ? '' : 'warn'}">${res.matched
       ? html`이 로그는 <b>${res.rule}</b> 조건에 맞습니다${res.checks.length ? '' : ' (조건 없음, 모든 로그)'}. ${res.kind === 'new_terms'
         ? '최근에 없던 값 조합이면 알림이 발생합니다. 학습 기간에는 발생하지 않습니다.' : '건수·기간 기준을 충족하면 알림이 발생합니다.'}`
       : html`이 로그는 <b>${res.rule}</b> 조건에 맞지 않습니다. 조건 ${res.checks.length}개 중 ${failed.length}개 불일치.`}
@@ -59,7 +58,7 @@ export function renderTest(res) {
     ${res.checks.length ? html`<div class="table-wrap"><table class="table rule-test">
       <thead><tr><th>판정</th><th>조건</th><th>기대 값</th><th>로그 값</th></tr></thead>
       <tbody>${res.checks.map((c) => html`<tr class="${c.ok ? '' : 'off'}">
-        <td class="nowrap ${c.ok ? 'tag-good' : 'tag-bad'}">${icon(c.ok ? 'check' : 'close')} ${c.ok ? '일치' : '불일치'}</td>
+        <td class="nowrap ${c.ok ? 'muted' : 'tag-bad'}">${c.ok ? '일치' : '불일치'}</td>
         <td>${label(c.key)}${c.op === 'group_key' ? ' (묶음 기준)' : c.op === 'term_field' ? ' (볼 값)' : ''}${c.exception ? html`<div class="muted">규칙 예외 <span class="mono">${c.exception}</span></div>` : ''}</td>
         <td class="mono">${expected(c)}</td>
         <td class="mono">${actual(c)}</td></tr>`)}</tbody></table></div>` : ''}`;

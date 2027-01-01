@@ -278,7 +278,7 @@ textarea.input { height: auto; padding: 7px 9px; line-height: 1.55; }
 .seg button:focus-visible { outline-offset: -2px; }
 .seg-count { margin-left: 6px; font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
 /* 수준 이름이 든 칸(심각도): 고른 것만 색을 띤다 */
-.seg button .lvl { height: auto; padding: 0; background: none; line-height: inherit; vertical-align: top; }
+.seg button .lvl { height: auto; margin-left: 0; padding: 0; background: none; line-height: inherit; vertical-align: top; }
 .seg button .lvl.critical { color: var(--lvl-2-ink); }
 .seg button:not(.on) .lvl { color: inherit; font-weight: inherit; }
 .field > .seg, .form-section > .seg, .page-head .toolbar .seg { height: var(--ctl); }
