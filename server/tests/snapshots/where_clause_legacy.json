@@ -523,7 +523,7 @@
   ]
  },
  {
-  "name": "dashboard: errors[3] 시간대별 오류 (PC별)",
+  "name": "dashboard: errors[3] 시간대별 오류 (수준별)",
   "params": {
    "query": "level:심각,오류"
   },
@@ -816,37 +816,7 @@
   ]
  },
  {
-  "name": "dashboard: mssql[5] 로그인 실패 계정",
-  "params": {
-   "source": "winevtlog",
-   "category": "mssql",
-   "event_id": "18456,18470,18486,18487,18488"
-  },
-  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), Composed([Identifier('source'), SQL(' = ANY(%s::text[])')]), SQL(' AND '), Composed([Identifier('category'), SQL(' = ANY(%s::text[])')]), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
-  "args": [
-   "2026-10-02 05:00:00+00:00",
-   "['winevtlog']",
-   "['mssql']",
-   "[18456, 18470, 18486, 18487, 18488]"
-  ]
- },
- {
-  "name": "dashboard: mssql[6] 로그인 실패 출발지 IP",
-  "params": {
-   "source": "winevtlog",
-   "category": "mssql",
-   "event_id": "18456,18470,18486,18487,18488"
-  },
-  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), Composed([Identifier('source'), SQL(' = ANY(%s::text[])')]), SQL(' AND '), Composed([Identifier('category'), SQL(' = ANY(%s::text[])')]), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
-  "args": [
-   "2026-10-02 05:00:00+00:00",
-   "['winevtlog']",
-   "['mssql']",
-   "[18456, 18470, 18486, 18487, 18488]"
-  ]
- },
- {
-  "name": "dashboard: mssql[7] 자주 발생한 오류 번호",
+  "name": "dashboard: mssql[5] 자주 발생한 오류 번호",
   "params": {
    "category": "mssql",
    "level": "1,2,3"
@@ -856,6 +826,36 @@
    "2026-10-02 05:00:00+00:00",
    "['mssql']",
    "[1, 2, 3]"
+  ]
+ },
+ {
+  "name": "dashboard: mssql[6] 로그인 실패 계정",
+  "params": {
+   "source": "winevtlog",
+   "category": "mssql",
+   "event_id": "18456,18470,18486,18487,18488"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), Composed([Identifier('source'), SQL(' = ANY(%s::text[])')]), SQL(' AND '), Composed([Identifier('category'), SQL(' = ANY(%s::text[])')]), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "['winevtlog']",
+   "['mssql']",
+   "[18456, 18470, 18486, 18487, 18488]"
+  ]
+ },
+ {
+  "name": "dashboard: mssql[7] 로그인 실패 출발지 IP",
+  "params": {
+   "source": "winevtlog",
+   "category": "mssql",
+   "event_id": "18456,18470,18486,18487,18488"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), Composed([Identifier('source'), SQL(' = ANY(%s::text[])')]), SQL(' AND '), Composed([Identifier('category'), SQL(' = ANY(%s::text[])')]), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "['winevtlog']",
+   "['mssql']",
+   "[18456, 18470, 18486, 18487, 18488]"
   ]
  },
  {
@@ -907,7 +907,7 @@
   ]
  },
  {
-  "name": "dashboard: overview[7] 오류가 많은 PC",
+  "name": "dashboard: overview[5] 오류가 많은 PC",
   "params": {
    "level": "1,2"
   },
@@ -997,7 +997,29 @@
   ]
  },
  {
-  "name": "dashboard: security[5] 원격 데스크톱 로그온 실패 출발지",
+  "name": "dashboard: security[5] 로그온 실패 대상 계정",
+  "params": {
+   "event_id": "4625"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[4625]"
+  ]
+ },
+ {
+  "name": "dashboard: security[6] 로그온 실패 출발지 IP",
+  "params": {
+   "event_id": "4625"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[4625]"
+  ]
+ },
+ {
+  "name": "dashboard: security[7] 원격 데스크톱 로그온 실패 출발지",
   "params": {
    "event_id": "4625",
    "f.EventData.LogonType": "10"
@@ -1012,7 +1034,18 @@
   ]
  },
  {
-  "name": "dashboard: security[6] 분류별 경고 이상",
+  "name": "dashboard: security[8] 로그온 실패가 많은 PC",
+  "params": {
+   "event_id": "4625"
+  },
+  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
+  "args": [
+   "2026-10-02 05:00:00+00:00",
+   "[4625]"
+  ]
+ },
+ {
+  "name": "dashboard: security[9] 분류별 경고 이상",
   "params": {
    "level": "1,2,3"
   },
@@ -1020,39 +1053,6 @@
   "args": [
    "2026-10-02 05:00:00+00:00",
    "[1, 2, 3]"
-  ]
- },
- {
-  "name": "dashboard: security[7] 로그온 실패 대상 계정",
-  "params": {
-   "event_id": "4625"
-  },
-  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
-  "args": [
-   "2026-10-02 05:00:00+00:00",
-   "[4625]"
-  ]
- },
- {
-  "name": "dashboard: security[8] 로그온 실패 출발지 IP",
-  "params": {
-   "event_id": "4625"
-  },
-  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
-  "args": [
-   "2026-10-02 05:00:00+00:00",
-   "[4625]"
-  ]
- },
- {
-  "name": "dashboard: security[9] 로그온 실패가 많은 PC",
-  "params": {
-   "event_id": "4625"
-  },
-  "sql": "Composed([SQL('ts >= %s'), SQL(' AND '), SQL('event_id = ANY(%s::int[])')])",
-  "args": [
-   "2026-10-02 05:00:00+00:00",
-   "[4625]"
   ]
  },
  {

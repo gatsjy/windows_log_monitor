@@ -142,7 +142,7 @@ def judge(f: dict[str, Any]) -> list[Item]:
     if d["days"] <= 0:
         status, detail = "warn", "장기 미사용 계정의 자동 비활성화가 꺼져 있습니다 (WLM_DORMANT_DAYS=0). 퇴직·이동한 사용자의 계정을 직접 확인하세요"
     elif d["kept"]:
-        status, detail = "warn", (f"{d['days']}일 넘게 사용하지 않은 마지막 관리자 {_names(d['kept'])} 은(는) 비활성화하지 않았습니다. "
+        status, detail = "warn", (f"{d['days']}일 넘게 사용하지 않았지만 마지막 관리자라 비활성화하지 않은 계정: {_names(d['kept'])}. "
                                   "담당자별 관리자 계정을 만들고 로그인하세요")
     elif d["soon"]:
         status, detail = "warn", f"14일 안에 비활성화될 장기 미사용 계정: {_names(d['soon'])}"
@@ -199,7 +199,7 @@ def judge(f: dict[str, Any]) -> list[Item]:
         if f["unknown_targets"]:
             problems.append(("bad", f"규칙에 지정되었으나 등록되지 않은 받는 곳: {_names(f['unknown_targets'])}"))
         for name, error in sorted(f["broken_targets"].items()):
-            problems.append(("bad", f"'{name}' 을(를) 사용할 수 없습니다: {error[:120]}"))
+            problems.append(("bad", f"사용할 수 없는 받는 곳 '{name}': {error[:120]}"))
         failed = sorted(n for n, t in f["tests"].items() if not t["ok"])
         never = sorted(n for n in f["used_targets"] if n not in f["tests"])
         if failed:
@@ -241,7 +241,7 @@ def judge(f: dict[str, Any]) -> list[Item]:
     add(Item("tls", "수집", "전송 구간 암호화 (TLS)", status, detail, "#/agents", "AIRGAP.md §7.5, ISMS 2.7.1"))
     gaps = f["coverage_gaps"]
     add(Item("coverage", "수집", "규칙에 필요한 데이터", "warn" if gaps else "ok",
-             "; ".join(f"{g['channel']} 을(를) 보내지 않는 PC {g['total']}대 ({_names(g['hosts'], 3)})" for g in gaps[:3])
+             "; ".join(f"{g['channel']} 로그가 없는 PC {g['total']}대: {_names(g['hosts'], 3)}" for g in gaps[:3])
              or "모든 대상 PC에서 규칙에 필요한 채널을 수신하고 있습니다", "#/alerts/rules", "ISMS.md '수집 측 권장 설정'"))
     agent_problems = []
     if f["offline_pcs"]:

@@ -8,9 +8,8 @@ let live = null;
 
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 
-/** @param {{group?: string, title?: string, count?: string}} page 준 것만 바꾼다. count = 제목 옆의 작은 수('1,204건') */
-export function setPage({ group, title, count }) {
-  if (group !== undefined) put($('crumb-group'), group);
+/** @param {{title?: string, count?: string}} page 준 것만 바꾼다. count = 제목 옆의 작은 수('1,204건') */
+export function setPage({ title, count }) {
   if (title !== undefined) { put($('crumb-title'), title); $('crumb-title').title = title; document.title = title ? `${title} | Log Monitor` : 'Log Monitor'; }
   if (count !== undefined) { put($('crumb-count'), count ?? ''); readCount(count); }
 }
@@ -36,11 +35,10 @@ function paint() {
   const now = live ?? ingest;
   say(live?.kind);
   const box = $('topbar-live');
-  box.classList.toggle('plain', !now.toggle);
   box.title = now.hint ?? '';
   box.querySelector('.pulse').className = `pulse ${now.kind}`;
   put(box.querySelector('.tb-state'), now.label);
-  put(box.querySelector('.tb-rate'), now.rate ?? '');
+  put(box.querySelector('.tb-rate'), now.rate ?? ingest.rate ?? '');   // 실시간 화면에서도 수집 속도는 여기 한 곳에서 본다
   const btn = $('live-toggle');
   btn.hidden = !now.toggle;
   if (!now.toggle) return;
@@ -62,11 +60,11 @@ function paint() {
 export function setLive(next) { live = next; paint(); }
 
 /** 수집 상태 (main.js 가 15초마다) */
-export function setIngest(next) { ingest = next; if (!live) paint(); }
+export function setIngest(next) { ingest = next; paint(); }
 
 export function resetPage() {
   live = null;
-  setPage({ group: '', title: '', count: '' });
+  setPage({ title: '', count: '' });
   paint();
 }
 

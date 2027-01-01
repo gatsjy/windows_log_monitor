@@ -8,7 +8,7 @@ import { eventDoc } from '../catalog.js';
 import { fieldValue } from '../livefilter.js';
 import { categoryLabel, levelBadge, levelColor, sourceLabel } from '../levels.js';
 import { valueNote } from '../logviews.js';
-import { html } from '../util.js';
+import { html, visible } from '../util.js';
 import { redraw } from './redraw.js';
 
 const COLUMNS = new Set(['host', 'channel', 'provider', 'source', 'event_id', 'level', 'category', 'user', 'account', 'ip']);
@@ -24,20 +24,19 @@ function draw(body, cfg, ctx, st) {
     const doc = field === 'event_id' ? eventDoc(it.value, docSource) : valueNote(field, it.value);
     return {
       value: it.n,
-      raw: it.value,
+      raw: it.value ?? null,   // null 이면 누를 수 없는 줄
       key: it.value ?? '',
       label: it.value == null ? '(없음)'
         : field === 'level' ? levelBadge(Number(it.value))
           : field === 'source' ? sourceLabel(it.value)
             : field === 'category' ? categoryLabel(it.value)
-              : isMono(field) ? html`<span class="mono">${it.value}</span>` : it.value,
+              : isMono(field) ? html`<span class="mono">${visible(it.value)}</span>` : visible(it.value),
       sub: doc,
       title: [it.value, doc].filter(Boolean).join(' '),
       color: field === 'level' ? levelColor(Number(it.value)) : cfg.color || 'var(--data)',
     };
   });
   barList(body, rows, (row) => {
-    if (row.raw == null) return;
     const key = COLUMNS.has(field) ? field : `f.${field.replace(/^f\./, '')}`;
     ctx.drill(cfg.query || {}, { [key]: row.raw });
   });
@@ -52,7 +51,6 @@ export default {
     const data = await api.get('/api/stats/top', { ...ctx.query(cfg), field, limit: limit * 3 });
     const st = { field, limit, items: data.items.map((it) => ({ value: it.value, n: it.n })) };
     body._live = st;
-    ctx.side(body, html`<span class="card-unit">건수</span>`);
     redraw(body, () => draw(body, cfg, ctx, st));
   },
 

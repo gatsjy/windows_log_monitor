@@ -51,29 +51,11 @@
     {
       "type": "timeseries",
       "title": "로그온 실패 추이 (PC별)",
-      "w": 12,
+      "w": 8,
+      "height": 176,
       "group": "host",
       "query": {
         "event_id": "4625"
-      }
-    },
-    {
-      "type": "top",
-      "title": "원격 데스크톱 로그온 실패 출발지",
-      "w": 6,
-      "field": "ip",
-      "query": {
-        "event_id": "4625",
-        "f.EventData.LogonType": "10"
-      }
-    },
-    {
-      "type": "top",
-      "title": "분류별 경고 이상",
-      "w": 6,
-      "field": "category",
-      "query": {
-        "level": "1,2,3"
       }
     },
     {
@@ -88,7 +70,7 @@
     {
       "type": "top",
       "title": "로그온 실패 출발지 IP",
-      "w": 4,
+      "w": 3,
       "field": "ip",
       "query": {
         "event_id": "4625"
@@ -96,11 +78,30 @@
     },
     {
       "type": "top",
+      "title": "원격 데스크톱 로그온 실패 출발지",
+      "w": 3,
+      "field": "ip",
+      "query": {
+        "event_id": "4625",
+        "f.EventData.LogonType": "10"
+      }
+    },
+    {
+      "type": "top",
       "title": "로그온 실패가 많은 PC",
-      "w": 4,
+      "w": 3,
       "field": "host",
       "query": {
         "event_id": "4625"
+      }
+    },
+    {
+      "type": "top",
+      "title": "분류별 경고 이상",
+      "w": 3,
+      "field": "category",
+      "query": {
+        "level": "1,2,3"
       }
     },
     {

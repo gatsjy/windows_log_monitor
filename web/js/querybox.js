@@ -230,16 +230,19 @@ function marked(text, start, end) {
   return html`<code class="qb-src">${before}<mark class="qb-mark">${bad || '▏'}</mark>${after}</code>`;
 }
 
-function helpCard() {
+function helpCard(keys) {
   return html`<div class="qb-help-body">
     <dl class="qb-syntax"><dt><code>A B</code></dt><dd>모두 포함</dd><dt><code>host:A,B</code></dt><dd>둘 중 하나</dd><dt><code>-user:svc</code></dt><dd>제외</dd>
       <dt><code>"잘못된 암호"</code></dt><dd>구문</dd><dt><code>"Error:"</code></dt><dd>콜론이 포함된 단어</dd><dt><code>"a""b"</code></dt><dd>구문 안의 따옴표</dd></dl>
-    <div class="qb-keys">${Object.entries(KEY_LABELS).map(([k, l]) => html`<button type="button" class="chip" data-insert="${k === 'f' ? 'f.' : `${k}:`}">${l} <code>${k === 'f' ? 'f.경로' : k}</code></button>`)}</div>
-    <div class="qb-examples">${EXAMPLES.map(([q, d]) => html`<button type="button" class="qb-example" data-example="${q}"><code>${q}</code><span class="muted">${d}</span></button>`)}</div>
+    <h4>조건</h4>
+    <div class="qb-keys">${Object.entries(KEY_LABELS).map(([k, l]) => html`<button type="button" data-insert="${k === 'f' ? 'f.' : `${k}:`}"><code>${k === 'f' ? 'f.경로' : k}</code><span class="muted">${l}</span></button>`)}</div>
+    <h4>예시</h4>
+    <div class="qb-examples">${EXAMPLES.map(([q, d]) => html`<button type="button" data-example="${q}"><code>${q}</code><span class="muted">${d}</span></button>`)}</div>
     <ul class="muted">
       <li>제외 조건은 해당 값이 없는 로그를 제외하지 않습니다.</li>
       <li>PC·사용자·IP는 대소문자를 구분하고, 메시지는 구분하지 않습니다.</li>
       <li>와일드카드(*)와 괄호는 지원하지 않습니다.</li>
+      ${keys ? html`<li class="qb-shortcuts">목록 이동 <kbd>↑</kbd> <kbd>↓</kbd> <span>상세 열기</span> <kbd>Enter</kbd> <span>닫기</span> <kbd>Esc</kbd></li>` : ''}
     </ul>
   </div>`;
 }
@@ -278,7 +281,7 @@ export function queryBox(el, opt) {
     </div>
     <ul class="qb-ac" role="listbox" hidden></ul>
     <div class="qb-line" aria-live="polite"></div>
-    <div class="qb-help" hidden>${helpCard()}</div>
+    <div class="qb-help" hidden>${helpCard(opt.slashShortcut)}</div>
   </div>`;
   const input = el.querySelector('.qb-input');
   const line = el.querySelector('.qb-line');

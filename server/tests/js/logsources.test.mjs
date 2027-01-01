@@ -38,8 +38,8 @@ test('짧은 목록은 서버가 준 순서대로 모두, 단추 없이', () => 
 });
 
 test('받던 로그가 끊긴 것은 \'받은 로그 없음\'이라고 하지 않는다 (옆 칸에 마지막 수신이 있다)', () => {
-  assert.match(String(logSourcesHtml([row('A', 'quiet', 'iis', ago(72))])), /<span class="dot"><\/span>24시간 수신 없음</);
-  assert.match(String(logSourcesHtml([row('A', 'quiet')])), /<span class="dot"><\/span>받은 로그 없음</);
+  assert.match(String(logSourcesHtml([row('A', 'quiet', 'iis', ago(72))])), /<span class="tag-warn">24시간 수신 없음</);
+  assert.match(String(logSourcesHtml([row('A', 'quiet')])), /<span class="tag-warn">받은 로그 없음</);
 });
 
 test('긴 목록: 고칠 것은 보이고 정상은 접는다. 접은 수를 알리고 펼칠 수 있다', () => {

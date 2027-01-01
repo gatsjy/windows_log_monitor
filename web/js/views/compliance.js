@@ -16,10 +16,21 @@ const ITEM_NAMES = {
   '2.11.1': '사고 예방 및 대응체계 구축', '2.11.2': '취약점 점검 및 조치', '2.11.3': '이상행위 분석 및 모니터링', '2.11.4': '사고 대응 훈련 및 개선', '2.11.5': '사고 대응 및 복구',
 };
 
+const quiet = (r) => !r.enabled || r.mode === 'observe';
 /** 켜지지 않은 규칙은 줄을 긋지 않고 상태를 글로 — 색이나 취소선만으로는 '왜 빠졌는지' 알 수 없다 */
-const ruleName = (r) => html`<span class="${r.enabled && r.mode !== 'observe' ? '' : 'muted'}">${r.name}${r.enabled ? (r.mode === 'observe' ? ' (관찰)' : '') : ' (꺼짐)'}</span>`;
+const ruleName = (r) => html`<span class="${quiet(r) ? 'muted' : ''}">${r.name}${r.enabled ? (r.mode === 'observe' ? ' (관찰)' : '') : ' (꺼짐)'}</span>`;
 
 const number = (n, cls = '') => html`<td class="r num ${n ? cls : 'muted'}">${fmtNum(n)}</td>`;
+
+/** 표 위의 한 줄: 심사 전에 손댈 것. 없으면 말하지 않는다 */
+function todo(items) {
+  const rules = new Map(items.flatMap((i) => i.rules).map((r) => [r.name, r]));   // 규칙 하나가 여러 항목에 걸린다
+  const off = [...rules.values()].filter(quiet).length;
+  const noData = new Set(items.flatMap((i) => i.no_data)).size;
+  const open = items.filter((i) => i.unresolved).length;
+  const parts = [open && html`미해결 알림이 있는 항목 <b>${fmtNum(open)}개</b>`, noData && html`데이터가 없는 규칙 <b class="warn">${fmtNum(noData)}개</b>`, off && html`알림을 보내지 않는 규칙 <b>${fmtNum(off)}개</b>`].filter(Boolean);
+  return parts.length ? html`<p class="isms-todo">${parts.map((p) => html`<span>${p}</span>`)}</p>` : '';
+}
 
 export async function mount(root) {
   let since = '90d';
@@ -27,11 +38,12 @@ export async function mount(root) {
   root.innerHTML = html`
     <h1 class="page-title">심사 대응</h1>
     <div class="toolbar filter-row">
+      <div class="grow" data-todo></div>
       <div class="seg" data-period role="group" aria-label="집계 기간">${PERIODS.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>
-      <p class="page-sub grow">ISMS 태그가 있는 탐지 규칙과 그 알림의 처리 현황입니다. 증적 묶음에는 규칙 정의, 처리 기록, 파일 해시가 들어갑니다.</p>
-      <button type="button" class="btn primary" data-bundle>${icon('download')}증적 묶음 내려받기</button>
+      <button type="button" class="btn sm primary" data-bundle>${icon('download')}증적 묶음 내려받기</button>
     </div>
-    <section class="card"><div class="table-wrap" data-table><div class="skeleton"></div></div></section>`;
+    <div data-table><div class="skeleton"></div></div>
+    <p class="table-note">ISMS 태그가 있는 탐지 규칙과 그 알림의 처리 현황입니다. 증적 묶음에는 규칙 정의, 처리 기록, 파일 해시가 들어갑니다.</p>`;
 
   async function load() {
     const my = ++turn;
@@ -41,17 +53,16 @@ export async function mount(root) {
       const data = await api.get('/api/compliance/isms', { since });
       if (my !== turn || !root.isConnected) return;
       setPage({ count: data.items.length ? `${fmtNum(data.items.length)}개 항목` : '' });
-      box.innerHTML = data.items.length ? html`<table class="table isms-table">
-        <thead><tr><th>ISMS-P 항목</th><th class="r">켜진 규칙</th><th>탐지 규칙</th><th class="r">알림</th><th class="r">해결</th><th class="r">미해결</th>
-          <th class="r">해결 시간(중앙값)</th><th class="r">정탐</th><th class="r">오탐</th></tr></thead>
+      root.querySelector('[data-todo]').innerHTML = todo(data.items);
+      box.innerHTML = data.items.length ? html`<div class="table-wrap"><table class="table isms-table">
+        <thead><tr><th>ISMS-P 항목</th><th>번호</th><th class="r">미해결</th><th class="r">해결</th><th class="r">해결 시간(중앙값)</th><th class="r">정탐</th><th class="r">오탐</th><th>탐지 규칙</th></tr></thead>
         <tbody>${data.items.map((i) => html`<tr>
-          <td class="nowrap run">${ruleTag(`ISMS ${i.item}`)} <span class="isms-name">${ITEM_NAMES[i.item] ?? ''}</span></td>
-          <td class="r num nowrap">${i.rules.length ? `${fmtNum(i.enabled)} / ${fmtNum(i.rules.length)}` : '–'}</td>
-          <td class="rule-names">${i.rules.length ? i.rules.map(ruleName) : html`<span class="muted">현재 규칙 없음</span>`}
-            ${i.no_data.length ? html`<div class="no-data">${icon('alert')}데이터 없음: ${i.no_data.join(', ')}</div>` : ''}</td>
-          ${number(i.alerts)}${number(i.resolved)}${number(i.unresolved, 'strong')}
+          <td class="isms-item"><b>${ITEM_NAMES[i.item] ?? `ISMS ${i.item}`}</b></td><td>${ruleTag(`ISMS ${i.item}`)}</td>
+          ${number(i.unresolved, 'strong')}${number(i.resolved)}
           <td class="r num ${i.median_resolve_sec == null ? 'muted' : ''}">${i.median_resolve_sec == null ? '–' : fmtDuration(i.median_resolve_sec)}</td>
-          ${number(i.true_positive)}${number(i.false_positive)}</tr>`)}</tbody></table>`
+          ${number(i.true_positive)}${number(i.false_positive)}
+          <td class="rule-names">${i.rules.length ? [...i.rules].sort((x, y) => quiet(x) - quiet(y)).map(ruleName) : html`<span class="muted">현재 규칙 없음</span>`}
+            ${i.no_data.length ? html`<div class="no-data">데이터 없음: ${i.no_data.join(', ')}</div>` : ''}</td></tr>`)}</tbody></table></div>`
         : html`<div class="empty">ISMS 태그가 있는 규칙이나 알림이 없습니다. 규칙의 태그에 ISMS 항목을 입력하세요. 예: ISMS 2.11.3</div>`;
     } catch (err) {
       if (my === turn && root.isConnected) box.innerHTML = errorBox(err);

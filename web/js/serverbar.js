@@ -1,7 +1,7 @@
 // 화면 위의 PC 줄: 전체 | PC 탭 … | PC 선택. 탭은 켜고 끄는 단추라 여러 대를 함께 고를 수 있다 (이벤트 검색·실시간 화면).
 // 고른 것은 검색 문장(host:A,B)에서 읽고, 누르면 문장을 고친다. 탭에는 지금 기간·조건의 심각·오류 수를 붙여 PC 끼리 견준다.
 import { icon } from './icons.js';
-import { chooseHosts, hostList, hostScope, loadHosts, onHosts, openHostPicker, statusDot, statusOf } from './hostpicker.js';
+import { chooseHosts, hostList, hostScope, hostTrouble, loadHosts, onHosts, openHostPicker, pickedLabel } from './hostpicker.js';
 import { onSearchChange } from './searchctx.js';
 import { fmtCompact, fmtNum, html, wheelX } from './util.js';
 
@@ -35,7 +35,7 @@ export function serverBar(el) {
     const cut = new Set(excluded);
     layout([...on, ...cut]);
     const total = hostList().length;
-    const signature = JSON.stringify([tabs, [...on], excluded, now === null, total, tabs.map(statusOf), counts && tabs.map(errorsOf)]);
+    const signature = JSON.stringify([tabs, [...on], excluded, now === null, total, tabs.map((h) => String(hostTrouble(h))), counts && tabs.map(errorsOf)]);
     if (signature === last) return;   // 같은 내용이면 그대로 — 누르려던 탭을 갈아 끼우지 않게
     last = signature;
     const scrolled = el.querySelector('.srv-tabs')?.scrollLeft ?? 0;   // 오른쪽 탭을 누를 때마다 줄이 처음으로 돌아가지 않게
@@ -43,9 +43,9 @@ export function serverBar(el) {
     el.innerHTML = html`<div class="srv-tabs" role="group" aria-label="조회할 PC">
         <button type="button" class="srv-tab" data-all aria-pressed="${!on.size && !cut.size && now !== null}">전체<span class="num muted">${cut.size ? `제외 ${cut.size}` : total ? `${fmtNum(total)}대` : ''}</span></button>
         ${tabs.map((h) => { const n = errorsOf(h); return html`<button type="button" class="srv-tab" data-host="${h}" aria-pressed="${on.has(h)}"
-          title="${h}${n == null ? '' : `, 심각·오류 ${fmtNum(n)}건`}">${statusDot(statusOf(h))}<span class="srv-name">${h}</span>${cut.has(h) ? html`<span class="muted">제외</span>` : n ? html`<span class="srv-err num">${fmtCompact(n)}</span>` : ''}</button>`; })}
+          title="${h}${n == null ? '' : `, 심각·오류 ${fmtNum(n)}건`}"><span class="srv-name">${h}</span>${hostTrouble(h)}${cut.has(h) ? html`<span class="muted">제외</span>` : n ? html`<span class="srv-err num">${fmtCompact(n)}</span>` : ''}</button>`; })}
       </div>
-      <button type="button" class="btn ghost sm" data-pick title="PC 여러 대 선택" aria-haspopup="dialog" aria-expanded="false">${icon('server')}<span class="lbl">PC 선택</span>${on.size > 1 ? html`<span class="num muted">${on.size}</span>` : ''}<span class="srv-more num" data-more hidden></span></button>`;
+      <button type="button" class="btn ghost sm" data-pick title="PC 여러 대 선택" aria-haspopup="dialog" aria-expanded="false"><span class="srv-now">${pickedLabel(now, excluded)}</span><span class="lbl">PC 선택</span>${icon('chevron')}<span class="srv-more num" data-more hidden></span></button>`;
     const row = el.querySelector('.srv-tabs');
     row.scrollLeft = scrolled;
     row.addEventListener('scroll', more, { passive: true });

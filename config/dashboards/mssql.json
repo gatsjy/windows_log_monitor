@@ -1,6 +1,6 @@
 {
   "title": "DB (MSSQL)",
-  "description": "SQL Server 의 응용 프로그램 이벤트 로그와 ERRORLOG 입니다.",
+  "description": "SQL Server의 응용 프로그램 이벤트 로그와 ERRORLOG 입니다.",
   "time_range": "24h",
   "refresh_sec": 60,
   "widgets": [
@@ -57,32 +57,11 @@
     {
       "type": "timeseries",
       "title": "시간대별 이벤트 (수준별)",
-      "w": 12,
+      "w": 8,
+      "height": 176,
       "group": "level",
       "query": {
         "category": "mssql"
-      }
-    },
-    {
-      "type": "top",
-      "title": "로그인 실패 계정",
-      "w": 4,
-      "field": "user",
-      "query": {
-        "source": "winevtlog",
-        "category": "mssql",
-        "event_id": "18456,18470,18486,18487,18488"
-      }
-    },
-    {
-      "type": "top",
-      "title": "로그인 실패 출발지 IP",
-      "w": 4,
-      "field": "ip",
-      "query": {
-        "source": "winevtlog",
-        "category": "mssql",
-        "event_id": "18456,18470,18486,18487,18488"
       }
     },
     {
@@ -93,6 +72,28 @@
       "query": {
         "category": "mssql",
         "level": "1,2,3"
+      }
+    },
+    {
+      "type": "top",
+      "title": "로그인 실패 계정",
+      "w": 6,
+      "field": "user",
+      "query": {
+        "source": "winevtlog",
+        "category": "mssql",
+        "event_id": "18456,18470,18486,18487,18488"
+      }
+    },
+    {
+      "type": "top",
+      "title": "로그인 실패 출발지 IP",
+      "w": 6,
+      "field": "ip",
+      "query": {
+        "source": "winevtlog",
+        "category": "mssql",
+        "event_id": "18456,18470,18486,18487,18488"
       }
     },
     {
@@ -119,7 +120,7 @@
       "type": "text",
       "title": "참고",
       "w": 12,
-      "text": "SQL Server 는 로그인 실패(18456)와 심각한 오류(823·824 디스크 I/O, 9002 로그 가득 참, 3041 백업 실패)를 Windows 응용 프로그램 로그에 기록하며, 에이전트가 기본으로 수집합니다.\nERRORLOG 도 수집하려면 에이전트 설치 시 -MssqlErrorlog 를 지정하세요.\n로그인 실패(18456·18486 등)는 응용 프로그램 로그만 집계합니다. 오류 수와 오류 번호는 두 로그를 합산하므로, ERRORLOG 를 수집하는 서버에서는 823·3041·9002 등이 두 번 집계됩니다."
+      "text": "SQL Server는 로그인 실패(18456)와 심각한 오류(823·824 디스크 I/O, 9002 로그 가득 참, 3041 백업 실패)를 Windows 응용 프로그램 로그에 기록하며, 에이전트가 기본으로 수집합니다.\nERRORLOG도 수집하려면 에이전트 설치 시 -MssqlErrorlog를 지정하세요.\n로그인 실패(18456·18486 등)는 응용 프로그램 로그만 집계합니다. 오류 수와 오류 번호는 두 로그를 합산하므로, ERRORLOG를 수집하는 서버에서는 823·3041·9002 등이 두 번 집계됩니다."
     }
   ]
 }

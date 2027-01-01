@@ -9,7 +9,7 @@ import { openSavedSearches } from './savedsearch.js';
 import { editSearch, onSavedChange, onSearchChange, searchContext } from './searchctx.js';
 import { fmtNum, html, store, toast } from './util.js';
 
-const CHANNELS = [['Application', 'Application', 'app'], ['System', 'System', 'cpu'], ['Security', 'Security', 'shield'], ['Setup', 'Setup', 'package'], ['ForwardedEvents', 'Forwarded Events', 'inbox']];
+const CHANNELS = [['Application', 'Application'], ['System', 'System'], ['Security', 'Security'], ['Setup', 'Setup'], ['ForwardedEvents', 'Forwarded Events']];
 // 서버에 저장하지 않는 기본 필터. 사용자가 저장한 검색(/api/searches)이 그 아래 이어진다
 const PRESETS = [
   { name: '로그온 실패, 계정 잠금', id: '4625', query: 'event_id:4625,4740' },
@@ -73,8 +73,8 @@ const badge = (n, what) => (n ? html`<span class="sb-badge" title="미확인 ${w
 function renderChannels() {
   const now = searchContext() ? single(terms(), 'channel') : null;
   const tree = $('#channel-tree');
-  paint(tree, html`${CHANNELS.map(([value, label, glyph]) => html`<button type="button" class="sb-item" data-channel="${value}">
-      ${icon(glyph)}<span class="sb-name">${label}</span>${badge(value === now ? 0 : unseen[value], value === 'Security' ? '감사 실패·오류' : '오류')}</button>`)}`);
+  paint(tree, html`${CHANNELS.map(([value, label]) => html`<button type="button" class="sb-item" data-channel="${value}">
+      <span class="sb-name">${label}</span>${badge(value === now ? 0 : unseen[value], value === 'Security' ? '감사 실패·오류' : '오류')}</button>`)}`);
   tree.querySelectorAll('[data-channel]').forEach((b) => press(b, b.dataset.channel === now));
 }
 
@@ -83,7 +83,7 @@ function renderServers() {
   const now = currentView();
   const tree = $('#server-tree');
   paint(tree, html`${LOG_VIEWS.map(({ id, name }) => html`<button type="button" class="sb-item" data-view="${id}">
-      ${icon(id === 'iis' ? 'globe' : 'database')}<span class="sb-name">${name}</span>${badge(id === now ? 0 : unseen[id], '오류')}</button>`)}`);
+      <span class="sb-name">${name}</span>${badge(id === now ? 0 : unseen[id], '오류')}</button>`)}`);
   tree.querySelectorAll('[data-view]').forEach((b) => press(b, b.dataset.view === now));
 }
 
@@ -92,7 +92,7 @@ function renderViews() {
   const now = list.length ? withoutHost(list) : null;
   const same = (q) => { try { return now !== null && withoutHost(parseTerms(q)) === now; } catch { return false; } };
   const item = (v, i, kind) => html`<button type="button" class="sb-item" data-${kind}="${i}" title="${v.query}">
-    ${icon('bookmark')}<span class="sb-name">${v.name}</span>${v.id ? html`<span class="sb-hint mono">${v.id}</span>` : ''}</button>`;
+    <span class="sb-name">${v.name}</span>${v.id ? html`<span class="sb-hint mono">${v.id}</span>` : ''}</button>`;
   const box = $('#saved-views');
   paint(box, html`${PRESETS.map((v, i) => item(v, i, 'preset'))}${saved.slice(0, MAX_SAVED).map((v, i) => item(v, i, 'saved'))}
     <button type="button" class="sb-item sb-more" data-manage>${saved.length > MAX_SAVED ? `전체 보기 (${saved.length})` : '필터 관리'}</button>`);

@@ -132,6 +132,7 @@ ACTION_LABELS = {
     "retention.purge_reports": "보관기간 만료 점검 보고서 삭제",
     "events.stats": "상위 값 조회 (사용자·IP·원본 필드)",
     "events.sessions": "로그온 세션 조회",
+    "entity.view": "개체 페이지 조회 (계정·IP·PC)",
     "alerts.playbook": "알림 조사 플레이북 조회",
     "alerts.preview": "알림 규칙 미리보기 (계정·IP 값)",
     "compliance.bundle": "심사 증적 묶음 내려받기",

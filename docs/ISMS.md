@@ -66,9 +66,9 @@
 - **항목별 탐지·처리 현황과 기간 증적 묶음 (B-73):** 메뉴 '심사 대응' — 규칙 태그 `ISMS x.y.z` 마다 탐지 규칙(켜짐·데이터 없음)·기간 안 알림·해결·미해결·해결 시간·정탐/오탐.
   '증적 묶음 내려받기'(사유 필수)는 항목마다 규칙 정의·알림 처리 CSV 와 요약을 zip 으로 주고, 모든 파일의 SHA-256 을 `MANIFEST.txt` 에 담습니다.
   MANIFEST 자체의 해시는 감사로그 `compliance.bundle` 에 남아, 심사 때 받은 묶음이 바뀌지 않았는지 `sha256sum -c MANIFEST.txt` 와 감사로그로 대조합니다.
-- **외부 저장소 복제 (2.9.3·2.9.4, ADR-047):** 환경설정 > 로그 보관의 '외부 저장소 복제'(마지막 복제·복제본 수), 감사로그 '외부 저장소 복제'. 새 파일만 복사·해시 확인하고 덮어쓰지 않으며 만료된 것만 지웁니다(랜섬웨어로 원본이 바뀌어도 복제본 보존). 보관 등급 파일은 api 의 파기 기록이 있을 때만 지웁니다(B-70).
-- **백업·복구 시험 (2.9.3):** 환경설정 > 로그 보관의 'DB 백업 · 복구 시험'(마지막 백업·복구 시험 결과), 감사로그 `backup.create`·`backup.verify`(복원한 행 수 포함)·`backup.failed`·`backup.restore`, `backups/*.json`(백업마다 해시·행 수)
-- **보관:** 환경설정 > 로그 보관 화면(정책·파티션·보관 파일), `audit_log` 의 `retention.archive_partition`(해시 포함)·`retention.drop_partition`·`retention.delete_archive`
+- **외부 저장소 복제 (2.9.3·2.9.4, ADR-047):** 환경설정 > 백업·로그 보관의 '외부 저장소 복제'(마지막 복제·복제본 수), 감사로그 '외부 저장소 복제'. 새 파일만 복사·해시 확인하고 덮어쓰지 않으며 만료된 것만 지웁니다(랜섬웨어로 원본이 바뀌어도 복제본 보존). 보관 등급 파일은 api 의 파기 기록이 있을 때만 지웁니다(B-70).
+- **백업·복구 시험 (2.9.3):** 환경설정 > 백업·로그 보관의 'DB 백업 · 복구 시험'(마지막 백업·복구 시험 결과), 감사로그 `backup.create`·`backup.verify`(복원한 행 수 포함)·`backup.failed`·`backup.restore`, `backups/*.json`(백업마다 해시·행 수)
+- **보관:** 환경설정 > 백업·로그 보관 화면(정책·파티션·보관 파일), `audit_log` 의 `retention.archive_partition`(해시 포함)·`retention.drop_partition`·`retention.delete_archive`
 - **무결성:** '보관 파일 무결성 확인' 결과(`retention.verify_archives`), 감사로그 append-only 트리거(`server/migrations/003_auth.sql`), 감사로그 해시 체인 검증 결과(`integrity.verify`, 매일·'지금 검증'·`cli verify-chain`)와 DB 밖 앵커(`archive/integrity-*.json`·외부 복제본·점검 보고서의 '감사로그 체인', ADR-050)
 - **접속기록:** 감사 로그 화면 CSV — 로그인 이력, 이벤트 검색·조회 기록(누가·언제·어디서·무엇을). 시간 상한으로 멈춘 검색도 `timeout_sec` 과 함께 남습니다.
   - 서버 컨테이너 로그(`docker logs`, 파일당 50MB × 5개 회전)에도 요청 주소(검색 조건 포함)가 남습니다. 서버 접속 권한자만 볼 수 있게 관리합니다.

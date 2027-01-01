@@ -14,7 +14,8 @@ function ensureToastContainer() {
   return toastContainer;
 }
 
-const TOAST_ICONS = { success: 'check', error: 'alert', warning: 'alert', info: 'info' };
+// 종류는 그림이 아니라 글로. 잘 끝난 일은 문장이 이미 그렇게 말하므로 표시를 붙이지 않는다
+const TOAST_KINDS = { error: '오류', warning: '주의' };
 
 /**
  * 토스트 메시지를 화면에 띄웁니다.
@@ -28,8 +29,7 @@ export function toast(message, { type = 'info', duration = 3200, action = null }
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
   el.innerHTML = `
-    <div class="toast-icon">${icon(TOAST_ICONS[type] ?? 'info')}</div>
-    <div class="toast-msg">${message instanceof SafeHTML ? message : esc(String(message ?? ''))}</div>
+    <div class="toast-msg">${TOAST_KINDS[type] ? html`<b class="toast-kind">${TOAST_KINDS[type]}</b>` : ''}${message instanceof SafeHTML ? message : esc(String(message ?? ''))}</div>
     ${action ? html`<button type="button" class="btn sm toast-action">${action.label}</button>` : ''}
     <button type="button" class="toast-close" aria-label="닫기">${icon('close')}</button>
   `;
@@ -61,10 +61,7 @@ function modal({ title, message, field = '', confirmText, cancelText = '', dange
     overlay.className = 'modal-overlay';
     overlay.innerHTML = html`
       <div class="modal-card" role="dialog" aria-modal="true" aria-label="${title}">
-        <div class="modal-head">
-          <div class="modal-title">${danger ? html`<span class="modal-danger-badge">${icon('alert')}</span>` : ''}${title}</div>
-          <button type="button" class="modal-close" data-cancel aria-label="닫기">${icon('close')}</button>
-        </div>
+        <div class="modal-head"><h2 class="modal-title">${title}</h2></div>
         <div class="modal-body"><p class="modal-text">${message}</p>${field}</div>
         <div class="modal-foot">
           ${cancelText ? html`<button type="button" class="btn" data-cancel>${cancelText}</button>` : ''}

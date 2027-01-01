@@ -67,7 +67,7 @@ server/app/
   readiness.py       운영 준비도 점검표(B-75) — 각 화면·보고서의 원천을 모아 판정(collect → judge). 새 운영 신호를 만들면 여기에도 한 줄
   logsources.py      IIS·SQL Server 로그가 PC 마다 들어오는지(하트비트의 iis·mssql 값 + 마지막 수신, ADR-084) — 수집 PC 화면의 log_sources
   assets.py          수집 대상 대조(B-55): 목록 읽기(이름·CSV·AD 내보내기)·짧은 이름으로 agents 와 맞춤 — 화면·보고서·준비도 공용
-  backups.py         DB 백업·복구 시험 상태 (backup 서비스가 남긴 audit_log 로) — 로그 보관 화면·점검 보고서 공용
+  backups.py         DB 백업·복구 시험 상태 (backup 서비스가 남긴 audit_log 로) — 백업·로그 보관 화면·점검 보고서 공용
   oracle.py          Oracle 접속(TNS/SID/서비스/접속문자열)·조회 전용 쿼리·SQL 실행
   secrets.py         환경설정 비밀값 암호화 (WLM_SECRET_KEY)
   csvexport.py       CSV 내려받기 공용 (BOM, 엑셀 수식 주입 방지, 사유·짧은 사유 판단) — 감사로그·알림 이력
@@ -83,15 +83,15 @@ server/migrations/   번호순 SQL
 server/tests/        pytest (단위 + 통합 test_api_* 등 — 통합은 <DB>_test 를 만들어 씀)
 web/css/             ★ tokens.css(색·글자·간격 값은 여기만) → app.css(뼈대·공용 부품) → logs · detect · monitor · ops(화면 묶음). index.html 이 이 순서로 싣는다 (ADR-082)
 web/js/
-  main.js            해시 라우터 (#/화면/하위?파라미터), 첫 화면 = events
+  main.js            해시 라우터 (#/화면/하위?파라미터), 첫 화면 = events, 메뉴 자리 옮기기(placeMenu)
   pagebar.js         상단 헤더의 화면 이름·건수(setPage), 실시간 연결 상태·일시정지(setLive), 수집 상태(setIngest)
-  sidebar.js         사이드바의 PC 고르기·Windows 로그 채널(확인 안 한 오류 수)·저장한 필터(묶음 접기) — 고르면 검색 문장을 고친다
+  sidebar.js         로그 화면 왼쪽 칸의 PC 고르기·Windows 로그 채널(확인 안 한 오류 수)·저장한 필터(묶음 접기) — 고르면 검색 문장을 고친다
   hostpicker.js      PC 여러 대 고르기 창과 PC 목록·상태 공용 (사이드바·PC 탭) — 고른 것은 문장의 host:A,B (ADR-080)
   serverbar.js       검색·실시간 화면 위의 PC 탭 (여덟 대까지, 더 고르면 고른 만큼. 탭마다 심각·오류 수)
-  loghist.js         검색 칸 아래 시간대별 오류·경고 막대 (누르기·끌기·키보드로 구간 고르기, PC별 줄 일곱까지)
+  loghist.js        검색 칸 아래 시간대별 오류·경고 막대 (누르기·끌기·키보드로 구간 고르기, PC별 줄 일곱까지, 눈금은 scaleTop — 몇 칸만 유난히 크면 그 막대를 끊고 건수를 적는다). 실시간 화면도 쓴다
   searchctx.js       지금 화면의 검색 문장을 사이드바와 잇는 다리 (검색·실시간 화면이 등록, 다른 화면이면 이벤트 검색을 연다)
   popover.js         단추 아래에 뜨는 작은 창 (한 번에 하나)
-  eventtable.js · drawer.js  로그 표(배지·칸) · 상세 패널(메시지 | 원본 JSON·XML | 앞뒤 로그)
+  eventtable.js · drawer.js  로그 표(첫 열이 시각, 열은 ev-time·ev-lv·ev-host·ev-ch·ev-id·ev-src 클래스로 숨긴다 — nth-child 금지) · 상세 패널(메시지 | 원본 JSON·XML | 앞뒤 로그)
   logviews.js        '서버 로그' 보기(IIS·SQL Server): 빠른 조건·기본 열·상세의 해석한 값 — 문장에서 읽는다 (DOM 없음 — node 로 시험)
   logsources.js      설치 묶음의 IIS·SQL Server 로그 칸과 수집 PC 화면의 상태 카드 (DOM 없음 — node 로 시험)
   livemerge.js       검색 화면의 실시간: 새로 받은 쪽을 보이는 목록에 합치기 (import·DOM 없음 — node 로 시험)
@@ -102,7 +102,7 @@ web/js/
   widgets/           ★ 대시보드 위젯: stat, timeseries, top, events, hosts, text, alerts (live() = 실시간 갱신, 목록 위젯은 redraw.js 로 다시 그려 누르던 줄을 지킨다)
   querylang.js       ★ 검색 문장 파서·매처·옛 링크 접기·문장 편집 (import·DOM 없음 — node 로 시험)
   querybox.js        검색 문장 입력 칸 (해석·오류 위치·빠른 고침·도움말·자동완성)
-  filterbar.js       검색·실시간 필터 막대 (문장이 정본, 드롭다운·수준 칩은 문장을 고치는 창)
+  filterbar.js       검색·실시간 필터 막대 (문장이 정본, 막대 왼쪽의 수준별 건수 단추(범례 겸 필터)·드롭다운은 문장을 고치는 창)
   savedsearch.js     저장한 검색 패널 (저장·적용·더하기·최근 검색)
   livefilter.js      대시보드 실시간 갱신용 조건 판단 (querylang.compileQuery 에 맡김)
   dashadd.js         검색 화면 [대시보드에 추가] — 위젯 JSON(buildWidget)·POST /api/dashboards/<이름>/widgets
@@ -112,7 +112,7 @@ web/js/
   theme-init.js      저장된 테마를 그리기 전에 적용 (CSP 때문에 인라인이 아닌 파일)
   responsive.js      좁은 화면 보정: 표 칸에 data-label(모바일 카드), 카드 격자 줄 단위 재배치 (MutationObserver)
   ruleform.js        알림 규칙 편집 패널 (Snort 식 규칙 문장·우리말 요약·미리보기)
-  ledger.js          감사·점검 화면 공용: 고칠 수 없는 기록(타임라인)·서명과 승인 단계·해시 복사·규정 번호 배지
+  ledger.js          감사·점검 화면 공용: 고칠 수 없는 기록(타임라인)·서명과 승인 단계·해시 복사·구역(section)·상태 글(state)
   alertdetail.js     알림 상세 패널(확인·해결·메모·무음), 전송·처리 상태 칩, 규칙 요약 문구
   charts.js          SVG 차트 (누적 막대, 가로 막대, 스파크라인)
   catalog.js         필드·이벤트 ID 한글 설명 사전
@@ -176,7 +176,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 | 새 알림 대상 종류 | `app/alerts/notifiers.py` (Notifier 상속, `send()` 실패 시 예외) → `channels.type` CHECK 마이그레이션 → `targets.py` 의 `build_channel`/`_clean_channel_config` → `views/settings.js` → 테스트 |
 | 새 API | 라우터를 `main.py` 에 등록할 때 `dependencies=[Depends(require_user)]` 로 로그인 필수, 변경 작업은 엔드포인트에 `Depends(require_admin)` + `db.audit(...)` |
 | 관리자 화면 | `main.js` 의 `ADMIN_VIEWS` + 메뉴 링크에 `data-admin` (서버도 `require_admin` 으로 막을 것) |
-| 새 화면 | `web/js/views/이름.js` (`mount(root, params, sub)` → cleanup 함수 반환) → `main.js` 의 `VIEWS` → `index.html` 메뉴 |
+| 새 화면 | `web/js/views/이름.js` (`mount(root, params, sub)` → cleanup 함수 반환) → `main.js` 의 `VIEWS` → `index.html` 메뉴(묶음 안에 `data-nav` 링크) |
 | 새 API | `routers/` 에 엔드포인트, SQL 은 `repository.py` 에 함수로 |
 | DB 변경 | `server/migrations/00N_설명.sql` 추가 |
 | 이벤트 ID 설명 | `web/js/catalog.js` 의 `EVENT_DOCS` (IIS 는 `HTTP_STATUS`) |
@@ -264,7 +264,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
   - 내장 브라우저는 자체 서명 인증서를 열지 않는다 → TLS 화면은 같은 설정의 평문 리스너(개발 전용 `docker compose run -p 127.0.0.1:8090:8090 … uvicorn`)로 확인했다(AIRGAP.md §13).
 - 알림 규칙을 화면에서 저장하면 그 규칙 블록만 다시 쓴다(`ruleedit.py`). 블록 안의 주석은 그 규칙을 화면에서 저장하면 사라진다(켜기/끄기만은 보존).
 - **화면 HTML 은 `html` 템플릿으로만 만든다 (ADR-077).** 대시보드 JSON 의 값(색·높이 등)은 형식을 믿지 않는다 — 검사 전에 저장된 파일이 남아 있다. `raw()` 를 새로 쓰면 `server/tests/js/html_sinks.test.mjs` 의 목록에 이유와 함께 더한다. CSP 때문에 인라인 `<script>`·`on*=` 속성은 실행되지 않는다(테마는 `web/js/theme-init.js`). 데이터에서 온 색은 style 글이 아니라 `el.style.backgroundColor` 로.
-  - **외부 자원 0 (ADR-079):** 글꼴은 `/assets/fonts/`(`web/assets/fonts/`)만, 아이콘은 `icons.js` 의 `icon('이름')`(선 1.5px, 메뉴·표 16 = 기본, 툴바 18 — 다른 크기·CSS 로 크기 바꾸기는 `icons.test.mjs` 가 막는다. `index.html` 의 메뉴 아이콘은 `icon()` 출력과 글자까지 같게). ✕·✓·⚠ 같은 글자를 아이콘으로 쓰지 않는다 — `server/tests/js/offline.test.mjs` 가 막는다. `icon()` 은 `html` 안에서만(문자열·`textContent` 에 넣으면 태그가 글자로 보인다), 모듈 맨 위의 상수로 만들지 않는다(`util → dialog → icons → util` 이 돌아가며 불러 아직 비어 있다).
+  - **외부 자원 0 (ADR-079):** 글꼴은 `/assets/fonts/`(`web/assets/fonts/`)만, 아이콘은 `icons.js` 의 `icon('이름')`(선 1.5px, 메뉴·표 16 = 기본, 툴바 18 — 다른 크기·CSS 로 크기 바꾸기는 `icons.test.mjs` 가 막는다. `index.html` 에 적은 아이콘은 `icon()` 출력과 글자까지 같게). ✕·✓·⚠ 같은 글자를 아이콘으로 쓰지 않는다 — `server/tests/js/offline.test.mjs` 가 막는다. `icon()` 은 `html` 안에서만(문자열·`textContent` 에 넣으면 태그가 글자로 보인다), 모듈 맨 위의 상수로 만들지 않는다(`util → dialog → icons → util` 이 돌아가며 불러 아직 비어 있다).
   - 검색 화면의 실시간은 SSE 를 신호로만 쓰고 행은 `GET /api/events?follow=<초>` 로 받는다(SSE 이벤트에는 DB 번호가 없다). 합치기는 `livemerge.js`(DOM 없음, node 로 시험), 언제부터 놓쳤는지는 `events.js` 의 `behind` 하나로 — 새로 연결을 끊는 길을 만들면 `behind` 를 채운다. 사이드바에서 고르는 새 항목도 상태를 따로 두지 말고 `searchctx.editSearch` 로 문장을 고친다.
   - 여러 PC 는 `querylang.setKey(문장, 'host', [이름…])`·`includedValues`(null = 서로 모순인 조건)로 읽고 쓴다. `/api/stats/timeseries?group=` 은 이름을 일곱까지만 준다(`routers/query._MAX_SERIES`) — PC별 줄(`loghist.MAX_LANES`)을 늘리려면 둘을 함께. PC 조건을 통째로(제외까지) 뺄 때는 `dropKey` — `setKey(…, '')` 는 제외를 남긴다.
   - 밖에서 문장을 바꾸는 새 길은 화면의 `applySentence`·`searchctx.editSearch` 로만 — 입력 칸에 고치던 틀린 문장이 있으면(`broken`) 덮지 않고 알린다. 누르는 순간 입력 칸이 문장을 확정하므로, 문장이 바뀔 때 다시 그리는 곳은 바뀐 것만 갈아 끼운다(`sidebar.paint`) — 아니면 첫 클릭이 사라진다.
@@ -280,15 +280,19 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - **DB 역할·컨테이너 권한 (ADR-075):** 앱의 DB 역할은 슈퍼유저가 아니다 — 마이그레이션에 슈퍼유저가 필요한 문장(신뢰되지 않은 확장, `ALTER EXTENSION`, `ALTER SYSTEM`, 서버 파일 COPY, `session_replication_role`)을 넣지 않는다. 시험 DB 는 슈퍼유저라 pytest 로는 드러나지 않는다: `deploy/db/harden.sh` 나 마이그레이션의 권한을 바꾸면 `sh tools/ci/test_db_harden.sh`.
   - 운영 컨테이너는 루트가 읽기 전용이고 특권이 없다 — 새로 쓰는 경로는 `volumes`·`tmpfs` 에. 개발 override 는 api 의 읽기 전용을 풀어 두므로 개발에서만 되는 코드가 생길 수 있다(운영 compose 로도 띄워 본다). `compose run --user 0` 으로 남의 파일을 쓰려면 `--cap-add CHOWN --cap-add DAC_OVERRIDE`.
   - `collector/collector.yaml` 은 `--dry-run` 만 믿지 않는다(모르는 `net.*` 키를 통과시키고 실제로는 뜨지 않는다) — CI 가 실제로 띄운다.
-- UI 디자인 값은 `web/css/tokens.css` 의 토큰(`:root` = 다크 기본, `[data-theme="light"]`)만 쓴다. 다른 CSS 파일에 색·글자 크기·모서리 값을 적으면 `design.test.mjs` 가 막는다. 규격은 ADR-082(수준 색·막대·'정상은 조용하게'는 ADR-081):
-  글자 크기는 `--fs-cap/sm/base/md/lg/xl` 여섯 단계(JS 의 인라인 style 도 `font-size:var(--fs-sm)`), 높이는 `--ctl`·`--ctl-sm`, 모서리는 `--radius`(6)·`--radius-sm`(4). 채운 단추·스위치는 `--accent`, 고른 것의 선은 `--select` — 둘을 섞지 않는다.
+- UI 디자인 값은 `web/css/tokens.css` 의 토큰(`:root` = 다크, `[data-theme="light"]` = 처음 여는 화면)만 쓴다. 다른 CSS 파일에 색·글자 크기·모서리 값을 적으면 `design.test.mjs` 가 막는다. 규격은 ADR-087(위쪽 두 줄 메뉴·파란 강조·둥근 칸), 나머지 원칙은 ADR-085, 막대는 ADR-081:
+  글자 크기는 `--fs-cap/sm/base/md/lg/xl` 여섯 단계(JS 의 인라인 style 도 `font-size:var(--fs-sm)`), 높이는 `--ctl`·`--ctl-sm`, 모서리는 `--radius`(칸 10)·`--radius-sm`(누르는 것 6)·`--radius-xs`(체크 4)·`--radius-pill`.
+  파랑은 누르는 것·고른 것·링크에만: 채운 단추 `--accent`, 글자 `--link`, 고른 것은 바탕 `--pick` + 글자 `--pick-ink`, 밑줄·테두리 `--select`(글자에 쓰면 대비가 모자란다). 빨강·주황은 심각·오류·경고·실패에만(MITRE·ISMS·TLS·평문 태그와 구문 강조는 예외), 정상은 흐리거나 적지 않는다.
+  구역(`.card`)에는 상자를 두르지 않고 여백과 제목으로 나눈다. 나란히 놓인 `.grid > .card` 만 테두리와 둥근 모서리, 그림자는 떠 있는 것에만. 글은 화면 왼쪽 `--edge` 선(구역 안은 `--gutter`)에서 시작한다.
+  메뉴는 `index.html` 의 `data-nav-section` 한 벌뿐이다 — `main.js` 의 `placeMenu()` 가 1000px 를 기준으로 헤더의 둘째 줄과 왼쪽 서랍 사이를 옮긴다. 큰 메뉴(`#gnb`)는 묶음의 `aria-label` 로 만든다. 새 화면은 묶음 안에 링크 한 줄이면 된다. 왼쪽 칸은 `body.ws-open`(검색·실시간)에서만 보인다.
+  수준은 글자(`levels.js`)로, 아이콘은 누르는 것에만. 건수는 본문 글꼴의 `tabular-nums`, 고정폭은 시각·ID·IP·계정·해시처럼 기계가 남긴 글에만. 저장된 대시보드가 쓰는 색 이름(`--serious`·`--critical`·`--warning`·`--accent`)은 지우지 않는다.
   새 화면 묶음의 규칙은 app.css 가 아니라 그 묶음의 파일에(좁은 화면 규칙은 파일 끝). 규칙 태그는 `util.js` 의 `ruleTag()`, 처리 단계는 `stepper()`, 고칠 수 없는 기록은 `.timeline`.
   추가만 되는 기록을 남기는 단추(점검·서명·승인)는 `ledger.js` 의 `runOnce` 로 실행하고 서명 전에는 `confirmDrafts`. 로그에서 온 글을 크게 보이는 새 자리는 `util.js` 의 `visible()` 을 거친다(방향 전환 문자 위장). 저장한 뒤 목록을 다시 그릴 때는 `keepPlace()` — 초점이 사라지지 않게. 단추 없는 목록 줄은 `tabindex="0"` 만 주면 `main.js` 가 Enter 를 누름으로 바꾼다.
   화면 이름·건수·실시간 상태는 본문에 다시 그리지 말고 `pagebar.js` 로 헤더에 준다(cleanup 뒤에 늦게 온 응답이 `setLive`·`setPage` 를 부르지 않게). 표의 시각은 `util.js` 의 `ts()`, 뒤 화면 잠금은 `lockScroll()`(`body.style.overflow` 를 직접 바꾸지 않는다).
   스크롤 막대에 `scrollbar-width: thin` 을 쓰면 Chrome 이 화살표 달린 윈도 막대로 되돌아간다.
   수준 색(`--lvl-1`~`3`)은 `design.test.mjs` 가 서로의 차이를 재서 지킨다. 수준 하나는 `--lvl-N`, 심각·오류를 합친 수는 `--critical`.
   막대 그래프의 자리·높이는 `charts.js` 의 `columnAt`·`stackColumn` 으로만(정수 픽셀, 0 이 아니면 1px 이상 — 소수로 그리면 번지고 적은 건수가 사라진다). 정상 상태는 흐리게, 이상만 또렷하게.
-  폭 기준: 1240px(상세 패널이 옆에 붙음), 1000px(사이드바 → 위 막대), 700px(표→카드), 600px(휴대폰).
+  폭 기준: 1240px(상세 패널이 옆에 붙음), 1000px(위쪽 메뉴 → 왼쪽 서랍), 700px(표→카드), 600px(휴대폰).
 - 정규화기는 `None` 을 돌려 레코드를 저장하지 않을 수 있습니다(IIS `#Fields:` 머리줄). 그 외에는 버리지 않습니다.
 - **수집 견고성 (ADR-044):** 수집은 `normalize_safely`(정규화 예외 → 일반 로그 + `raw._ingest.error`, `_ingest` 는 서버 예약 키)와 `insert_batch`(값 오류 → 한 트랜잭션·저장점으로 반씩 나눠 문제 레코드만 `ingest_quarantine`, 격리한 이벤트를 돌려줌, 시도 상한 `ISOLATE_BUDGET`)를 거친다. 새 '값 오류' 종류는 `repository._DATA_ERRORS` 에.
   - 알려진 값 오류는 격리까지 가지 않게 미리 막는다(`normalizers._scrub` 의 범위, 수집의 NaN·서로게이트). 새로 알게 된 것도 그쪽에 — 격리는 모르는 것을 위한 그물이다. 시험은 `_write` 에 DB 값 오류를 넣어 격리를 본다(`test_api_ingest_problems.poison`).

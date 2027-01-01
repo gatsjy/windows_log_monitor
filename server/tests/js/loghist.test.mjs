@@ -1,7 +1,7 @@
 // 검색 칸 아래 그래프(web/js/loghist.js)의 순수 함수 — DOM 없이
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alignSeries, lanesReady, moveCursor, slotRange, stackOf, unitLabel } from '../../../web/js/loghist.js';
+import { alignSeries, lanesReady, moveCursor, scaleTop, slotRange, stackOf, unitLabel } from '../../../web/js/loghist.js';
 import { columnAt, sparkline, stackColumn, tickLabel } from '../../../web/js/charts.js';
 
 globalThis.window ??= { addEventListener() {} };   // api.js 가 마지막 조작 시각을 적으려고 불러올 때 듣기를 건다
@@ -9,9 +9,21 @@ const { tabNames } = await import('../../../web/js/serverbar.js');
 
 const LEVELS = { 1: [1, 0, 0], 2: [2, 0, 5], 3: [0, 4, 0], 4: [90, 90, 90] };
 
-test('기본은 심각·오류와 경고 둘 — 정보는 세지 않는다', () => {
-  assert.deepEqual(stackOf(LEVELS, 3, 'err').map((s) => [s.label, s.values]), [['심각·오류', [3, 0, 5]], ['경고', [0, 4, 0]]]);
-  assert.deepEqual(stackOf({}, 2, 'err').map((s) => s.values), [[0, 0], [0, 0]]);
+test('기본은 심각·오류·경고 — 왼쪽 범례와 같은 이름·색이고 정보는 세지 않는다', () => {
+  assert.deepEqual(stackOf(LEVELS, 3, 'err').map((s) => [s.label, s.color, s.values]),
+    [['심각', 'var(--lvl-1)', [1, 0, 0]], ['오류', 'var(--lvl-2)', [2, 0, 5]], ['경고', 'var(--lvl-3)', [0, 4, 0]]]);
+  assert.deepEqual(stackOf({}, 2, 'err').map((s) => s.values), [[0, 0], [0, 0], [0, 0]]);
+});
+
+test('눈금: 한두 칸만 유난히 크면 나머지에 맞추고, 아니면 가장 큰 칸에', () => {
+  const calm = Array.from({ length: 120 }, (_, i) => 3 + (i % 4));
+  assert.equal(scaleTop(calm), 6);
+  assert.equal(scaleTop([...calm.slice(1), 323]), 9);        // 323건 한 칸 때문에 평소의 3~6건이 1px 이 되지 않게
+  assert.equal(scaleTop([...calm.slice(1), 30]), 30);        // 다섯 배쯤은 그대로 그린다
+  assert.equal(scaleTop([...calm.slice(20), ...Array(20).fill(300)]), 300);   // 여러 칸이면 그것이 평소다
+  assert.equal(scaleTop([0, 0, 0, 500]), 500);               // 견줄 나머지가 없다
+  assert.equal(scaleTop([...Array(60).fill(1), 7]), 7);      // 몇 건뿐이면 끊지 않는다
+  assert.equal(scaleTop([0, 0]), 0);
 });
 
 test('전체는 있는 수준만, 무거운 수준이 바닥', () => {
@@ -114,7 +126,7 @@ test('1px 보다 좁은 칸: 두 칸이 같은 자리에 겹치지 않는다', (
 });
 
 test('작은 막대: 자리가 좁으면 이웃한 칸을 묶는다 — 고른 건수는 고르게, 막대 수는 상한 아래로', () => {
-  const bars = (html) => (String(html).match(/<rect/g) || []).length - 1;   // 바닥선 하나를 뺀 수
+  const bars = (html) => (String(html).match(/<rect/g) || []).length;
   assert.equal(bars(sparkline(Array(48).fill(1), 'red', 32)), 24);
   assert.equal(bars(sparkline(Array(24).fill(1), 'red')), 24);
   assert.equal(bars(sparkline([0, 0, 0, 5], 'red', 2)), 1);
