@@ -280,7 +280,7 @@ WLM_TLS=on WLM_PUBLIC_URL=https://localhost:8080 docker compose up -d api && cur
 - **DB 역할·컨테이너 권한 (ADR-075):** 앱의 DB 역할은 슈퍼유저가 아니다 — 마이그레이션에 슈퍼유저가 필요한 문장(신뢰되지 않은 확장, `ALTER EXTENSION`, `ALTER SYSTEM`, 서버 파일 COPY, `session_replication_role`)을 넣지 않는다. 시험 DB 는 슈퍼유저라 pytest 로는 드러나지 않는다: `deploy/db/harden.sh` 나 마이그레이션의 권한을 바꾸면 `sh tools/ci/test_db_harden.sh`.
   - 운영 컨테이너는 루트가 읽기 전용이고 특권이 없다 — 새로 쓰는 경로는 `volumes`·`tmpfs` 에. 개발 override 는 api 의 읽기 전용을 풀어 두므로 개발에서만 되는 코드가 생길 수 있다(운영 compose 로도 띄워 본다). `compose run --user 0` 으로 남의 파일을 쓰려면 `--cap-add CHOWN --cap-add DAC_OVERRIDE`.
   - `collector/collector.yaml` 은 `--dry-run` 만 믿지 않는다(모르는 `net.*` 키를 통과시키고 실제로는 뜨지 않는다) — CI 가 실제로 띄운다.
-- UI 디자인 값은 `web/css/tokens.css` 의 토큰(`:root` = 다크, `[data-theme="light"]` = 처음 여는 화면)만 쓴다. 다른 CSS 파일에 색·글자 크기·모서리 값을 적으면 `design.test.mjs` 가 막는다. 규격은 ADR-086(위쪽 두 줄 메뉴·파란 강조·둥근 칸), 나머지 원칙은 ADR-085, 막대는 ADR-081:
+- UI 디자인 값은 `web/css/tokens.css` 의 토큰(`:root` = 다크, `[data-theme="light"]` = 처음 여는 화면)만 쓴다. 다른 CSS 파일에 색·글자 크기·모서리 값을 적으면 `design.test.mjs` 가 막는다. 규격은 ADR-087(위쪽 두 줄 메뉴·파란 강조·둥근 칸), 나머지 원칙은 ADR-085, 막대는 ADR-081:
   글자 크기는 `--fs-cap/sm/base/md/lg/xl` 여섯 단계(JS 의 인라인 style 도 `font-size:var(--fs-sm)`), 높이는 `--ctl`·`--ctl-sm`, 모서리는 `--radius`(칸 10)·`--radius-sm`(누르는 것 6)·`--radius-xs`(체크 4)·`--radius-pill`.
   파랑은 누르는 것·고른 것·링크에만: 채운 단추 `--accent`, 글자 `--link`, 고른 것은 바탕 `--pick` + 글자 `--pick-ink`, 밑줄·테두리 `--select`(글자에 쓰면 대비가 모자란다). 빨강·주황은 심각·오류·경고·실패에만(MITRE·ISMS·TLS·평문 태그와 구문 강조는 예외), 정상은 흐리거나 적지 않는다.
   구역(`.card`)에는 상자를 두르지 않고 여백과 제목으로 나눈다. 나란히 놓인 `.grid > .card` 만 테두리와 둥근 모서리, 그림자는 떠 있는 것에만. 글은 화면 왼쪽 `--edge` 선(구역 안은 `--gutter`)에서 시작한다.

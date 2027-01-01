@@ -89,7 +89,7 @@ for (const [theme, start] of [['다크', '\n:root {'], ['밝은 테마', '\n:roo
   });
 }
 
-// ---- 밝고 넉넉한 서비스 화면 (ADR-086): 파랑은 누르는 것·고른 것에만, 빨강·주황은 문제에만 — 두 뜻이 섞이면 급한 것이 묻힌다
+// ---- 밝고 넉넉한 서비스 화면 (ADR-087): 파랑은 누르는 것·고른 것에만, 빨강·주황은 문제에만 — 두 뜻이 섞이면 급한 것이 묻힌다
 const rule = (selector) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel]) => sel.split(',').some((x) => x.trim() === selector)).map(([, , body]) => body).join(';');
 test('나란히 놓인 칸만 둥근 상자이고 구역은 여백으로 나눈다', () => {
   assert.match(rule('.grid > .card'), /border: 1px solid var\(--border\).*border-radius: var\(--radius\)/);
