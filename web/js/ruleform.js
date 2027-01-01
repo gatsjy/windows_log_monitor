@@ -290,13 +290,13 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
           <p class="fs-note">채널이 없는 로그는 소스 이름을 입력하세요.</p>` : ''}
         ${r.kind === 'correlation' ? correlationWhat() : ''}
         ${logs ? html`
-          ${row('분류', html`<div class="chips">${categories.map((c) => html`
+          ${row('분류', html`<div class="chips picks">${categories.map((c) => html`
             <button type="button" class="chip ${cats.has(c) ? 'on' : ''}" aria-pressed="${cats.has(c)}" data-cat="${c}">${categoryLabel(c)}</button>`)}</div>`)}
-          ${row('수준', html`<div class="chips">${Object.entries(LEVELS).map(([lv, m]) => html`
+          ${row('수준', html`<div class="chips picks">${Object.entries(LEVELS).map(([lv, m]) => html`
             <button type="button" class="chip ${lvls.has(lv) ? 'on' : ''}" aria-pressed="${lvls.has(lv)}" data-lvl="${lv}">${m.label}</button>`)}</div>`)}
           <div class="fs-grid">${field('이벤트 ID', text('event_id', '예: 4625,4771'))}${field('PC', text('host', '예: WEB-01,WEB-02'))}
             ${field('사용자', text('user', '예: administrator'))}${field('출발지 IP', text('ip', '예: 203.0.113.5'))}</div>
-          ${field('메시지에 포함', text('q', '예: Failed password|Invalid user  ( | 는 또는 )'))}
+          ${field('메시지에 포함', text('q', '예: Failed password|Invalid user  여러 개는 | 로 구분'))}
           ${row('검색 문장', html`<div class="fr-wide" data-rule-query></div>`)}
           ${row('원본 필드', html`
             <datalist id="field-paths">${fieldPaths.map((p) => html`<option value="${p}">`)}</datalist>
@@ -315,7 +315,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
           ${row('전술 수', html`${unitInput('window_sec', r.window_sec)}<span>안에 서로 다른 전술</span>${num('min_tactics', r.min_tactics, 2, 8)}<span>개 이상</span>`)}
           ${again(' (위 기간 이상)')}`
         : r.kind === 'new_terms' ? html`
-          ${row('볼 값', html`<div class="chips">${TERM_FIELDS.map(([k, l]) => html`
+          ${row('볼 값', html`<div class="chips picks">${TERM_FIELDS.map(([k, l]) => html`
             <button type="button" class="chip ${r.terms.includes(k) ? 'on' : ''}" aria-pressed="${r.terms.includes(k)}" data-term="${k}">${l}</button>`)}
             ${r.terms.filter((k) => k.startsWith('f.')).map((k) => html`<button type="button" class="chip on" aria-pressed="true" data-term="${k}">${termLabel(k)} ${icon('close')}</button>`)}</div>
             <input class="input mono fs-path" data-term-path list="field-paths" placeholder="예: EventData.ServiceName" aria-label="원본 필드 경로">
@@ -380,7 +380,7 @@ export async function openRuleEditor({ rule, config, onSaved, defaults = {} }) {
     const withTactics = fed.filter((x) => x.tactics?.length);
     const unknown = fed.filter((x) => x.unknown_tactic_tags?.length);
     return html`
-      ${row('대상 개체', html`<div class="chips">${ENTITIES.map(([k, l]) => html`
+      ${row('대상 개체', html`<div class="chips picks">${ENTITIES.map(([k, l]) => html`
         <button type="button" class="chip ${r.entities.includes(k) ? 'on' : ''}" aria-pressed="${r.entities.includes(k)}" data-entity="${k}">${l}</button>`)}</div>`)}
       <p class="fs-note">다른 규칙의 알림을 개체별로 묶어 태그의 MITRE 전술 수를 셉니다. 규칙 하나는 전술 하나로만 세며, 관찰·무음 중 알림과 SYSTEM 등 기본 계정은 제외합니다.</p>
       ${field('공용 서버', html`<input class="input mono" data-hub-hosts value="${r.hub_hosts.join(', ')}" placeholder="예: DC-*, AD01">`)}

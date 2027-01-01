@@ -9,7 +9,7 @@ const TODO = [['bad', '조치 필요'], ['warn', '확인 필요']];
 const DONE = [['ok', '정상'], ['skip', '해당 없음']];
 // 고치러 가는 화면의 이름. '열기'가 스무 번 되풀이되면 어디로 가는지 눌러 봐야 안다
 const PLACES = { '#/users': '사용자·권한', '#/users/reviews': '권한 검토', '#/reports/inspections': '접속기록 점검', '#/alerts': '알림 이력', '#/alerts/targets': '알림 대상', '#/alerts/rules': '탐지 규칙',
-  '#/settings/smtp': '메일 서버', '#/settings/reports': '점검 보고서 설정', '#/settings/retention': '백업·로그 보관', '#/settings/tls': '보안 연결', '#/agents': '수집 PC', '#/audit': '감사 로그' };
+  '#/settings/smtp': '메일 서버', '#/settings/reports': '보고서 일정', '#/settings/retention': '백업·로그 보관', '#/settings/tls': '보안 연결', '#/agents': '수집 PC', '#/audit': '감사 로그' };
 
 const go = (i) => (i.link ? html`<a class="ready-go" href="${i.link}" aria-label="${i.label}: ${PLACES[i.link.split('?')[0]] ?? ''} 화면 열기">${PLACES[i.link.split('?')[0]] ?? '열기'}</a>` : '');
 

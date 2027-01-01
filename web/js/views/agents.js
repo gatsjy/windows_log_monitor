@@ -105,7 +105,7 @@ async function mountInstall(root) {
           <input class="input mono" data-log-path="${key}" value="${opt[`${key}Path`]}" ${opt[key] ? '' : 'disabled'}
             aria-label="${label} 위치" placeholder="비우면 자동으로 찾습니다. 예: ${example}" spellcheck="false" autocomplete="off">`)}</div>
         <p class="muted small">IIS나 SQL Server가 없는 PC에서는 건너뛰고 설치합니다. 나중에 추가하면 이 묶음을 다시 설치하세요. 위치가 여러 곳이면 쉼표로 구분하세요.</p></div>` : ''}
-      <div class="pkg-get"><button type="button" class="btn primary" data-download>${icon('download', 18)}에이전트 zip 다운로드</button>
+      <div class="pkg-get"><button type="button" class="btn primary" data-download>${icon('download', 18)}설치 묶음 내려받기</button>
         <span class="muted"><span class="mono" data-file>${fileName()}</span><br>내려받기는 감사 로그에 남습니다.</span></div>
       <div data-msg></div>
     </section>`;
@@ -242,7 +242,7 @@ async function mountList(root, params) {
       <div class="toolbar dash-tools" data-tools>
         <div class="seg" role="group" data-seg aria-label="집계 기간">${[['24h', '24시간'], ['7d', '7일'], ['30d', '30일']].map(([v, l]) =>
           html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>
-        ${can('agents.deploy') ? html`<a class="btn" href="#/agents/install">${icon('download')}에이전트 zip 다운로드</a>` : ''}
+        ${can('agents.deploy') ? html`<a class="btn" href="#/agents/install">${icon('download')}에이전트 설치</a>` : ''}
       </div>
       <div class="toolbar dash-tools" data-bulk hidden><span data-bulk-count role="status"></span>
         <button type="button" class="btn ghost" data-bulk-clear>선택 해제</button>
@@ -270,7 +270,7 @@ async function mountList(root, params) {
     drawViews(true);
     drawTable();
   });
-  root.querySelector('[data-bulk-clear]').addEventListener('click', () => { selected.clear(); drawTable(); });
+  root.querySelector('[data-bulk-clear]').addEventListener('click', () => { selected.clear(); drawTable(); root.querySelector('[data-check-all]')?.focus({ preventScroll: true }); });   // 누른 단추는 막대와 함께 사라진다
   root.querySelector('[data-bulk-del]').addEventListener('click', () => removeHosts([...selected].sort()));
 
   loadAssets();
@@ -441,8 +441,8 @@ async function mountList(root, params) {
     if (!root.isConnected) return;   // 화면을 떠난 뒤 끝난 요청이 다음 화면의 헤더를 바꾸지 않게
     data = next;
     data.items.sort(byTrouble);
-    // 목록에서 사라진 PC(다른 관리자가 지움 등)는 선택에서도 뺀다
-    const present = new Set(data.items.map((a) => a.host));
+    // 표에 보이지 않게 된 PC(다른 관리자가 지움, 다시 온라인이 되어 이 보기에서 빠짐)는 선택에서도 뺀다 — 안 보이는 PC 를 함께 지우지 않게
+    const present = new Set(data.items.filter(VIEWS.find((v) => v.key === view)?.has ?? (() => true)).map((a) => a.host));
     [...selected].forEach((h) => { if (!present.has(h)) selected.delete(h); });
     setPage({ count: `${fmtNum(data.items.length)}대` });
     logRows = data.log_sources ?? [];

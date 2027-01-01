@@ -11,8 +11,10 @@ import { confirmModal, errorBox, fmtNum, fmtRelative, fmtTime, html, keepPlace, 
 
 const TABS = [
   ['contacts', '수신자'], ['groups', '수신 그룹'], ['channels', '외부 연동 (웹훅·Oracle)'], ['smtp', '메일 서버'],
-  ['reports', '점검 보고서'], ['retention', '로그 보관'], ['tls', '보안 연결'],
+  ['reports', '보고서 일정'], ['retention', '백업·로그 보관'], ['tls', '보안 연결'],
 ];
+/** 이 화면의 문제: 탭 바로 아래의 띠 하나 (알림 화면과 같은 모양). @param {[string, boolean][]} [list] [글, 급한가] */
+const alarm = (list) => (list?.length ? html`<div class="alarm ${list.some(([, bad]) => bad) ? 'down' : ''}" role="status"><b>확인 필요</b><ul>${list.map(([t, bad]) => html`<li class="${bad ? 'bad' : ''}">${t}</li>`)}</ul></div>` : '');
 const SECRET_HINT = '저장됨. 변경할 때만 입력';
 const MIN_SEVERITY = [['info', '모든 알림 (정보 이상)'], ['warning', '경고 이상'], ['error', '오류 이상'], ['critical', '심각만']];
 const MIN_LABEL = Object.fromEntries(MIN_SEVERITY);
@@ -201,7 +203,7 @@ async function groups(body) {
         <thead><tr><th>그룹</th><th>구성원</th><th class="r">메일 받는 인원</th><th>받을 최소 수준</th><th>사용</th></tr></thead>
         <tbody>${items.map((g) => html`<tr class="clickable" data-edit="${g.id}">
           <td><button type="button" class="row-open">${g.name}</button>${g.description ? html`<div class="muted small">${g.description}</div>` : ''}</td>
-          <td>${g.member_ids.length ? names(g.member_ids.map((id) => byId[id]?.name ?? id)) : none('없음')}</td>
+          <td><span class="wrap">${g.member_ids.length ? names(g.member_ids.map((id) => byId[id]?.name ?? id)) : none('없음')}</span></td>
           <td class="r num">${g.deliverable ? `${fmtNum(g.deliverable)}명` : state('없음', 'bad')}</td>
           <td class="nowrap">${MIN_LABEL[g.min_severity]}</td>
           <td class="nowrap">${usedBy(g.used_by, g.report_target)}</td>
@@ -276,7 +278,7 @@ async function channels(body, meta) {
           <td><button type="button" class="row-open">${c.name}</button>${c.is_active ? '' : ' (사용 안 함)'}
             ${c.description ? html`<div class="muted small">${c.description}</div>` : ''}</td>
           <td class="nowrap">${c.type === 'oracle' ? `Oracle, ${meta.oracle_modes[c.config.mode] ?? ''}` : '웹훅'}</td>
-          <td class="break ${c.error ? '' : 'mono'}">${c.error ? state(c.error, 'bad') : c.target}</td>
+          <td class="break"><span class="wrap ${c.error ? '' : 'mono'}">${c.error ? state(c.error, 'bad') : c.target}</span></td>
           <td class="nowrap">${MIN_LABEL[c.min_severity]}</td>
           <td class="nowrap">${usedBy(c.used_by, c.report_target)}</td>
           <td class="nowrap run" title="${fmtTime(c.updated_at)}">${fmtRelative(c.updated_at)} <span class="mono muted">${c.updated_by || ''}</span></td>
@@ -715,8 +717,8 @@ function backupJobs(b) {
     <div class="table-wrap"><table class="table">
       <thead><tr><th>작업</th><th>일정</th><th>마지막 실행</th><th>내용</th></tr></thead>
       <tbody>
-        ${line('백업', `매일 ${sch.time}`, when(last, true), last ? html`<span class="mono">backups/${last.file}</span>
-          <span class="muted">${mb(last.bytes)}, ${fmtNum(last.seconds)}초</span> ${hash(last.sha256, 12)}` : none(`최근 ${sch.keep}개를 보관합니다.`))}
+        ${line('백업', html`매일 ${sch.time} <span class="muted">최근 ${fmtNum(sch.keep)}개 보관</span>`, when(last, true), last ? html`<span class="mono">backups/${last.file}</span>
+          <span class="muted">${mb(last.bytes)}, ${fmtNum(last.seconds)}초</span> ${hash(last.sha256, 12)}` : none())}
         ${line('복구 시험', sch.verify_day ? `매주 ${sch.verify_day}요일` : none('꺼짐'), when(v, v?.ok),
           v ? html`<span class="mono">${v.file}</span> <span class="muted">${v.ok ? counts(v.counts) : v.reason ?? ''}</span>` : none('최근 백업을 임시 DB에 복원해 봅니다.'))}
         ${line('외부 저장소 복제', r?.enabled ? '매일 백업 후' : none('꺼짐'), r?.enabled ? when(copied, copied?.ok) : none(),
@@ -733,12 +735,16 @@ function backupJobs(b) {
 
 /** 로그가 지나가는 길: 검색되는 기간과 압축 파일로 남는 기간을 길이로 — 90일과 1년의 차이가 숫자보다 먼저 보인다 */
 function lifeBar(p) {
-  const kept = p.archiving ? p.retention_days - p.db_retention_days : 0;
-  const tierMax = p.max_keep_days > p.retention_days;
+  // 서버의 정리 기준과 같게 (partitions.py): DB 기간이 0 이거나 전체 보관기간보다 길면 전체 보관기간까지만 둔다
+  const longest = Math.max(p.max_keep_days ?? 0, p.retention_days);
+  const db = Math.min(p.db_retention_days || longest, longest);
+  const file = p.archiving ? longest - db : 0;
+  const tiers = longest > p.retention_days;
   return html`<ol class="life">
-    <li class="db" style="flex-grow:${Number(p.db_retention_days)}"><b>DB ${fmtNum(p.db_retention_days)}일</b><small>화면에서 바로 검색</small></li>
-    ${kept > 0 ? html`<li class="file" style="flex-grow:${Number(kept)}"><b>보관 파일 ${fmtNum(p.retention_days)}일까지</b><small>압축 파일(.jsonl.gz)과 SHA-256. 복원하면 검색 가능</small></li>` : ''}
-    <li class="end"><b>삭제</b><small>${tierMax ? `등급에 따라 최대 ${fmtNum(p.max_keep_days)}일` : '감사 로그에 기록'}</small></li></ol>`;
+    <li class="db" style="flex-grow:${Number(db)}"><b>DB ${fmtNum(db)}일</b><small>화면에서 바로 검색</small></li>
+    ${file > 0 ? html`<li class="file" style="flex-grow:${Number(file)}"><b>보관 파일 ${tiers ? `최대 ${fmtNum(longest)}일` : `${fmtNum(longest)}일`}까지</b><small>${
+      tiers ? `기본 ${fmtNum(p.retention_days)}일, 보관 등급에 따라 연장. ` : ''}압축 파일(.jsonl.gz)과 SHA-256. 복원하면 검색 가능</small></li>` : ''}
+    <li class="end"><b>${fmtNum(longest)}일 뒤 삭제</b><small>${file > 0 ? '' : '보관 파일 없이 DB에서 삭제. '}감사 로그에 기록</small></li></ol>`;
 }
 
 /** 기록 종류별 보관기간과 법정 최소 (ADR-040) */
@@ -842,7 +848,7 @@ async function tlsSettings(body) {
   const tag = (tls) => (tls ? html`<span class="tag tls">TLS</span>` : html`<span class="tag plain">평문</span>`);
   const path = (name, tls, port, open, closed) => html`<tr class="${open ? '' : 'row-done'}"><td class="nowrap">${name}</td><td>${tag(tls)}</td><td class="mono nowrap">${port}</td><td class="nowrap">${open ? '열림' : closed}</td></tr>`;
   body.innerHTML = html`
-    ${t.problems?.length ? html`<div class="notes">${t.problems.map((p) => html`<div class="${p.level === 'error' ? 'error-box' : 'warn-box'}">${p.text}</div>`)}</div>` : ''}
+    ${alarm(t.problems?.map((p) => [p.text, p.level === 'error']))}
     ${section('전송 구간', t.enabled ? '' : html`TLS가 꺼져 있습니다. 설정 방법: docs/AIRGAP.md §7.5 (<code>WLM_TLS=on</code>)`, html`<div class="table-wrap"><table class="table">
         <thead><tr><th>구간</th><th>전송</th><th>포트·프로토콜</th><th>상태</th></tr></thead>
         <tbody>${path('화면·API', t.enabled, t.listeners.web, true)}
@@ -884,7 +890,7 @@ async function retention(body) {
   const p = s.policy;
   const problems = retentionProblems(s, chain);
   body.innerHTML = html`<div data-retention>
-    ${problems.length ? html`<div class="notes">${problems.map(([t, bad]) => html`<div class="${bad ? 'error-box' : 'warn-box'}">${t}</div>`)}</div>` : ''}
+    ${alarm(problems)}
     ${section('쌓인 로그', '최근 달은 DB에, 지난 달은 압축한 보관 파일에 있습니다.', html`<div data-archive-msg></div>${stored(s)}`,
     html`<button type="button" class="btn sm" data-verify>보관 파일 무결성 확인</button>`)}
     ${section('보관 기간', html`1시간마다 월 단위로 옮기고 지웁니다. 기간은 서버 <code>.env</code>의 <code>WLM_DB_RETENTION_DAYS</code>, <code>WLM_RETENTION_DAYS</code>로 설정합니다.`,

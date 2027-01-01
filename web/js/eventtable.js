@@ -18,7 +18,7 @@ const shortName = (name) => String(name ?? '').replace(/^Microsoft-Windows-/, ''
 /** 머리글. 시각이 첫 칸이다 — 로그는 시간 순서로 훑는다. extra = 더 볼 열의 머리글 칸 내용(검색 화면 cols=, B-65) — 메시지 앞에 */
 export function eventHead(extra = []) {
   return html`<tr>
-  <th class="nowrap ev-time">발생 시각</th><th class="nowrap ev-lv">수준</th><th class="ev-host">PC</th><th class="ev-ch">채널</th><th class="nowrap ev-id">이벤트 ID</th><th class="ev-src">공급자</th>${extra.map((x) => html`<th class="nowrap">${x}</th>`)}<th>메시지</th></tr>`;
+  <th class="nowrap ev-time">발생 시각</th><th class="nowrap ev-lv">수준</th><th class="ev-host">PC</th><th class="ev-ch">채널</th><th class="nowrap ev-id">이벤트 ID</th><th class="ev-src">공급자</th>${extra.map((x) => html`<th class="nowrap ev-extra${x.numeric ? ' r' : ''}">${x.head}</th>`)}<th>메시지</th></tr>`;
 }
 export const EVENT_HEAD = eventHead();
 const BASE_COLS = 7;
@@ -27,7 +27,7 @@ const isAudit = (ev) => ev.channel === 'Security' && ev.provider === 'Microsoft-
 // 줄 왼쪽 끝의 가는 막대: 심각·오류·경고와 감사 실패만 (정보까지 칠하면 눈에 띄는 줄이 없다). 배지가 같은 뜻을 글자로 알린다
 const severity = (ev) => (ev.level > 3 || !ev.level ? '' : ev.level === 3 && isAudit(ev) ? ' sev-audit' : ` sev-${ev.level}`);
 
-/** extra = [{label, value, note?}] — 더 볼 열 (B-65). 모바일 카드에 그 열 이름이 보이게 칸마다 data-label.
+/** extra = [{label, value, note?, numeric?}] — 더 볼 열 (B-65). numeric = 크기를 견주는 수라 오른쪽 정렬. 모바일 카드에 그 열 이름이 보이게 칸마다 data-label.
  * note = 코드로만 적힌 값의 뜻(HTTPERR 사유): 칸에는 뜻을 보이고 코드는 마우스를 올리면 — 메시지와 상세에도 코드가 있다 */
 export function eventRow(ev, key, { flash = false, extra = [], focusable = false } = {}) {
   const doc = ev.source === 'iis' && ev.event_id < 400 ? '' : eventDoc(ev.event_id, ev.source);   // 정상 응답의 뜻('HTTP OK')은 메시지의 '→ 200' 을 되풀이할 뿐이다
@@ -35,14 +35,14 @@ export function eventRow(ev, key, { flash = false, extra = [], focusable = false
   const firstLine = visible((ev.message || '').split(/\r?\n/, 1)[0]);
   const channel = ev.channel || sourceLabel(ev.source);
   const time = shortTime(ev.ts);
-  return html`<tr class="clickable${severity(ev)}${flash ? ' flash' : ''}" data-k="${key}" data-min="${time.slice(0, 11)}" id="ev-${key}" ${focusable ? html`tabindex="0" data-key="${ev.id ?? `${ev.ts}|${ev.host}|${ev.event_id}`}"` : ''}>
+  return html`<tr class="clickable${severity(ev)}${flash ? ' flash' : ''}" data-k="${key}" data-min="${time.slice(0, 11)}" ${focusable ? html`tabindex="0" data-key="${ev.id ?? `${ev.ts}|${ev.host}|${ev.event_id}`}"` : ''}>
     <td class="nowrap mono ev-time"><span class="ev-min">${time.slice(0, 11)}</span>${time.slice(11, 14)}<span class="muted">${time.slice(14)}</span></td>
     <td class="nowrap ev-lv">${eventBadge(ev)}</td>
     <td class="nowrap ev-host">${visible(ev.host)}</td>
     <td class="ev-ch" title="${channel}">${shortName(channel)}</td>
     <td class="nowrap mono ev-id">${ev.event_id ?? html`<span class="muted">–</span>`}</td>
     <td class="ev-src" title="${ev.provider ?? ''}">${ev.provider ? shortName(ev.provider) : html`<span class="muted">–</span>`}</td>
-    ${extra.map((c) => html`<td class="nowrap ${c.note ? '' : 'mono '}ev-extra" data-label="${c.label}" title="${visible(c.note ? `${c.note} (${c.value})` : c.value)}">${c.value == null ? html`<span class="muted">–</span>` : c.note || visible(c.value)}</td>`)}
+    ${extra.map((c) => html`<td class="nowrap ${c.note ? '' : 'mono '}ev-extra${c.numeric ? ' r' : ''}" data-label="${c.label}" title="${visible(c.note ? `${c.note} (${c.value})` : c.value)}">${c.value == null ? html`<span class="muted">–</span>` : c.note || visible(c.value)}</td>`)}
     <td class="msg" title="${firstLine}">${ev.summary ? visible(ev.summary) : html`${doc ? html`<b class="${firstLine ? 'ev-doc' : ''}">${doc}</b> ` : ''}${firstLine}`}</td>
   </tr>`;
 }

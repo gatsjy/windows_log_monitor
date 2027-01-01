@@ -16,7 +16,7 @@ test('스타일 파일: 토큰이 먼저, css 폴더의 파일은 모두 싣는�
   assert.deepEqual(SHEETS.map(([f]) => f.slice(4)).sort(), readdirSync(new URL('css/', WEB)).filter((f) => f.endsWith('.css')).sort());
   // 토큰은 tokens.css 에서만 정한다. 다른 파일의 :root 는 좁은 화면·손가락 화면에서 크기를 바꿀 때뿐
   for (const [f, src] of SHEETS.slice(1)) {
-    for (const [, body] of src.matchAll(/:root[^{]*\{([^}]*)\}/g)) for (const [, name] of body.matchAll(/(--[\w-]+)\s*:/g)) assert.match(name, /^--(gutter|pad|ctl|ctl-sm|row|mast-h)$/, `${f}: ${name}`);
+    for (const [, body] of src.matchAll(/:root[^{]*\{([^}]*)\}/g)) for (const [, name] of body.matchAll(/(--[\w-]+)\s*:/g)) assert.match(name, /^--(gutter|pad|ctl|ctl-sm|row|bar|mast-h)$/, `${f}: ${name}`);
   }
 });
 

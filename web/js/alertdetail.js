@@ -7,7 +7,7 @@ import { EVENT_HEAD, bindRows, eventRow } from './eventtable.js';
 import { categoryLabel, levelLabel, severityBadge, sourceLabel } from './levels.js';
 import { describe } from './querybox.js';
 import { foldParams, formatTerm, parseTerms } from './querylang.js';
-import { ENTITY_LABELS, entityHash, errorBox, fmtDuration, fmtNum, fmtRelative, fmtTime, html, qs, ruleTag, stepper, toast, ts, visible } from './util.js';
+import { ENTITY_LABELS, entityHash, errorBox, fmtDuration, fmtNum, fmtRelative, fmtTime, html, mono, qs, ruleTag, stepper, toast, ts, visible } from './util.js';
 
 // [상세에 쓰는 이름, 목록에서 받는 곳 뒤에 붙이는 말] — 전송된 것은 목록에서 받는 곳 이름만 (정상은 말하지 않는다)
 const DELIVERY = {
@@ -212,13 +212,11 @@ function entityLinks(entities = {}) {
 
 /** 알림 짧은 표 (개체 페이지, B-67) — 행을 누르면 그 알림 상세(bindAlertRows) */
 export function alertRows(items) {
-  return html`<div class="table-wrap"><table class="table"><thead><tr><th>심각도</th><th>발생 시각</th><th>규칙</th><th>대상</th>
-    <th>처리 상태</th></tr></thead>
+  return html`<div class="table-wrap"><table class="table"><thead><tr><th>심각도</th><th>발생 시각</th><th>처리 상태</th><th>규칙</th><th>대상</th></tr></thead>
     <tbody>${items.map((a) => html`<tr class="clickable" data-alert="${a.id}">
-      <td class="nowrap">${severityBadge(a.severity)}</td><td class="nowrap">${ts(a.fired_at)}</td>
+      <td class="nowrap">${severityBadge(a.severity)}</td><td class="nowrap">${ts(a.fired_at)}</td><td class="nowrap">${statusChip(a)}</td>
       <td class="nowrap"><button type="button" class="row-open">${a.rule}</button></td>
-      <td class="fill mono" title="${a.group_key}">${a.group_key || '–'}${a.terms_host ? html` <span class="muted">· PC ${a.terms_host}</span>` : ''}</td>
-      <td class="nowrap">${statusChip(a)}</td></tr>`)}</tbody></table></div>`;
+      <td class="fill ${mono(a.group_key)}" title="${a.group_key}">${visible(a.group_key) || '–'}${a.terms_host ? html` <span class="muted">· PC ${a.terms_host}</span>` : ''}</td></tr>`)}</tbody></table></div>`;
 }
 
 /** alertRows·관련 알림 목록의 행을 누르면 그 알림 상세 (칩 링크는 그대로 개체 페이지로) */
@@ -273,7 +271,7 @@ async function relatedSection(box, alert, onChange) {
   // 몇 건만 펼쳐 둔다 — 장애 때는 스무 건씩 걸려 조사 순서와 처리 기록이 화면 두 장 아래로 밀렸다
   const rest = res.items.length > RELATED_SHOWN + 1 ? res.items.slice(RELATED_SHOWN) : [];
   box.innerHTML = res.items.length ? html`${relatedList(rest.length ? res.items.slice(0, RELATED_SHOWN) : res.items)}
-    ${rest.length ? html`<button type="button" class="btn ghost sm rel-more" data-more>${fmtNum(rest.length)}건 더 보기</button>` : ''}
+    ${rest.length ? html`<button type="button" class="btn ghost sm rel-more" data-more>나머지 ${fmtNum(rest.length)}건 보기</button>` : ''}
     ${res.truncated ? html`<p class="ad-note">관련도가 높은 ${fmtNum(res.items.length)}건만 표시합니다. 전체 목록은 개체 페이지에서 확인하세요.</p>` : ''}`
     : html`<p class="ad-note">앞뒤 ${fmtDuration(res.window_sec)} 안에 PC·계정·IP가 같은 다른 알림이 없습니다.</p>`;
   box.querySelector('[data-more]')?.addEventListener('click', (ev) => {
@@ -533,7 +531,7 @@ async function playbookSection(box, alert, noted) {
       ${s.missing ? html`<div class="muted">이 알림에 ${s.missing.join('·')} 값이 없어 건너뜁니다.</div>`
         : s.error ? html`<div class="tag-bad">${s.error}</div>` : html`
         <div class="pb-run"><b class="pb-n">${fmtNum(s.count)}건</b>${queryView(s.query)}
-          <a href="${link(s)}" data-pb-link>검색에서 보기</a></div>
+          <a href="${link(s)}" data-pb-link>이벤트 검색에서 보기</a></div>
         ${s.top.length ? html`<div class="pb-top">${s.top.map((t) => html`<span><span class="mono">${t.value ?? '(없음)'}</span> ${fmtNum(t.n)}건</span>`)}</div>` : ''}
         ${s.events.length ? html`<ul class="pb-events">${s.events.map((e) => html`<li data-pb-ev="${e.id}" tabindex="0" title="로그 상세 보기">
           <time class="ts">${fmtTime(e.ts)}</time><span class="mono">${[e.host, e.username, e.src_ip].filter(Boolean).join(' · ')}</span><span class="pb-msg">${e.message}</span></li>`)}</ul>` : ''}`}

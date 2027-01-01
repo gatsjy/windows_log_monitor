@@ -4,8 +4,10 @@ import * as api from '../api.js';
 import { can } from '../auth.js';
 import { exportCsv } from '../exportcsv.js';
 import { icon } from '../icons.js';
+import { RESOLUTIONS } from '../alertdetail.js';
+import { LEVELS } from '../levels.js';
 import { setPage } from '../pagebar.js';
-import { errorBox, fmtNum, fmtTime, html, replaceParams, visible } from '../util.js';
+import { dayLabel, errorBox, fmtNum, fmtTime, html, mono, replaceParams, visible } from '../util.js';
 
 const RANGES = [['24h', '24시간'], ['7d', '7일'], ['30d', '30일'], ['90d', '90일'], ['365d', '1년']];
 const GROUPS = [
@@ -13,7 +15,6 @@ const GROUPS = [
   ['alerts.', '알림 설정'], ['alerts.config.', '알림 설정 변경(판본)'], ['dashboard.', '대시보드'], ['settings.', '환경설정'], ['retention.', '보관기간 만료 삭제'], ['report.', '점검 보고서'], ['backup.', 'DB 백업'], ['audit.', '감사 로그 조회·내려받기'],
 ];
 const BAD = new Set(['auth.login_failed', 'auth.account_locked', 'auth.password_change_failed', 'auth.mfa.failed', 'auth.mfa.enroll_failed']);
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const MAX = 500;
 
 // 상세의 이름을 우리말로. 없는 이름은 기록된 그대로 보이고, 원래 이름은 펼친 줄에 함께 나온다
@@ -44,6 +45,10 @@ function short(k, v) {
   if (k === 'rows' && typeof v === 'number') return `${fmtNum(v)}건`;
   if (v === true) return '예';
   if (v === false) return '아니요';
+  if (k === 'role') return { admin: '관리자', viewer: '조회자' }[v] ?? String(v);
+  if (k === 'resolution' && typeof v === 'string') return RESOLUTIONS[v]?.[0] ?? v;
+  if (k === 'level' && /^[1-5](,[1-5])*$/.test(String(v))) return String(v).split(',').map((n) => LEVELS[n].label).join(', ');
+  if (k === 'since' && /^\d+[mhdw]$/.test(String(v))) return `최근 ${parseInt(v, 10)}${{ m: '분', h: '시간', d: '일', w: '주' }[v.at(-1)]}`;
   if (isChange(v)) return `${short(k, v.from)} → ${short(k, v.to)}`;
   if (v === null || v === '' || (Array.isArray(v) && !v.length)) return EMPTY[k] ?? '없음';
   if (Array.isArray(v)) return v.map((x) => (x !== null && typeof x === 'object' ? JSON.stringify(x) : x)).join(', ');
@@ -67,9 +72,8 @@ function clock(at) {
 }
 
 function dayRow(day, n) {
-  const name = WEEKDAYS[new Date(`${day}T00:00:00`).getDay()];
   // data-labeled: 좁은 화면 보정(responsive.js)이 이 줄을 '시각' 칸으로 보지 않게
-  return html`<tr class="day-row" data-labeled="1"><th colspan="6" scope="rowgroup">${day} (${name})<span class="day-n">${fmtNum(n)}건</span></th></tr>`;
+  return html`<tr class="day-row" data-labeled="1"><th colspan="6" scope="rowgroup">${dayLabel(day)}<span class="day-n">${fmtNum(n)}건</span></th></tr>`;
 }
 
 export async function mount(root, params) {
@@ -89,11 +93,11 @@ export async function mount(root, params) {
   function renderFilter() {
     const el = root.querySelector('[data-filter]');
     el.innerHTML = html`
-      <select class="select" data-k="since" aria-label="기간">${RANGES.map(([v, l]) => html`<option value="${v}" ${v === state.since ? 'selected' : ''}>최근 ${l}</option>`)}</select>
       <select class="select" data-k="action" aria-label="행위">${GROUPS.map(([v, l]) => html`<option value="${v}" ${v === state.action ? 'selected' : ''}>${l}</option>`)}</select>
       <input class="input mono audit-actor" data-k="actor" placeholder="사용자 아이디" aria-label="사용자 아이디" value="${state.actor}">
       <input class="input grow" data-k="q" placeholder="대상·상세·IP 검색 (Enter)" aria-label="대상·상세·IP 검색" value="${state.q}">
-      <button type="button" class="btn" data-csv title="내려받는 사유를 입력하며, 내려받은 사실도 감사 로그에 남습니다.">${icon('download')}CSV 내려받기</button>`;
+      <div class="seg" role="group" data-since aria-label="기간">${RANGES.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === state.since ? 'on' : ''}" aria-pressed="${v === state.since}">${l}</button>`)}</div>
+      <button type="button" class="btn ghost" data-csv title="내려받는 사유를 입력하며, 내려받은 사실도 감사 로그에 남습니다.">${icon('download')}CSV 내려받기</button>`;
     el.querySelectorAll('[data-k]').forEach((input) => {
       const key = input.dataset.k;
       const commit = () => { state = { ...state, [key]: input.value.trim() }; load(); };
@@ -101,6 +105,12 @@ export async function mount(root, params) {
       input.addEventListener('change', () => { if (input.value.trim() !== state[key]) commit(); });
       if (input.tagName === 'INPUT') input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) commit(); });
     });
+    const spans = [...el.querySelectorAll('[data-since] button')];
+    spans.forEach((b) => b.addEventListener('click', () => {
+      state = { ...state, since: b.dataset.v };
+      spans.forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+      load();
+    }));
     el.querySelector('[data-csv]').addEventListener('click', () => exportCsv('/api/audit', { ...state, limit: 10000 }, { what: '감사 로그' }));
   }
 
@@ -147,8 +157,8 @@ export async function mount(root, params) {
     const more = document.createElement('tr');
     more.className = 'more-row';
     more.innerHTML = html`<td colspan="6"><dl class="kv">
-      <dt>행위 코드</dt><dd class="mono">${r.action}</dd>${r.target ? html`<dt>대상</dt><dd class="mono">${r.target}</dd>` : ''}
-      ${parts(r.detail).map(([k, label, v]) => html`<dt>${label ? html`${label} ` : ''}<code>${k}</code></dt><dd class="mono">${full(v)}</dd>`)}</dl></td>`;
+      <dt>행위 코드</dt><dd class="mono">${r.action}</dd>${r.target ? html`<dt>대상</dt><dd class="${mono(r.target)}">${visible(r.target)}</dd>` : ''}
+      ${parts(r.detail).map(([k, label, v]) => html`<dt>${label ? html`${label} ` : ''}<code>${k}</code></dt><dd class="${mono(full(v))}">${visible(full(v))}</dd>`)}</dl></td>`;
     tr.after(more);
   }
   table.addEventListener('click', (e) => {

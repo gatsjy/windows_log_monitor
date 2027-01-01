@@ -1,6 +1,6 @@
 {
   "title": "전체 현황",
-  "description": "숫자·막대·PC 를 클릭하면 해당 이벤트를 검색합니다.",
+  "description": "",
   "time_range": "24h",
   "refresh_sec": 60,
   "widgets": [
@@ -41,20 +41,10 @@
     {
       "type": "timeseries",
       "title": "시간대별 이벤트 (수준별)",
-      "w": 12,
+      "w": 8,
+      "height": 176,
       "group": "level",
       "buckets": 48
-    },
-    {
-      "type": "hosts",
-      "title": "PC 현황",
-      "w": 12
-    },
-    {
-      "type": "alerts",
-      "title": "최근 알림",
-      "w": 12,
-      "limit": 5
     },
     {
       "type": "top",
@@ -66,9 +56,20 @@
       }
     },
     {
+      "type": "hosts",
+      "title": "PC 현황",
+      "w": 12
+    },
+    {
+      "type": "alerts",
+      "title": "최근 알림",
+      "w": 6,
+      "limit": 5
+    },
+    {
       "type": "top",
       "title": "자주 발생한 오류·경고 이벤트",
-      "w": 4,
+      "w": 3,
       "field": "event_id",
       "query": {
         "level": "1,2,3",
@@ -78,7 +79,7 @@
     {
       "type": "top",
       "title": "분류별",
-      "w": 4,
+      "w": 3,
       "field": "category"
     },
     {

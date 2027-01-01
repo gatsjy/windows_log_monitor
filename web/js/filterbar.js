@@ -344,6 +344,7 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
     /** 상세 패널의 '좁히기·제외': 문장에 조건 하나를 더해 바로 확정 */
     applySentence(text) { box.set(text, { commit: true }); },
     get query() { return box.committed; },
+    focus() { box.input.focus({ preventScroll: true }); },
     get broken() { return box.broken; },
     /** 수준별 건수 {1: n, …, audit: n} | null(모름). 값이 null 이면 그 칸만 모름 */
     setLevelCounts(next) { levelBtns.forEach((b) => { const n = next?.[b.dataset.level]; const el = b.querySelector('[data-n]'); el.textContent = n == null ? '–' : fmtNum(n); el.classList.toggle('none', !n); }); },

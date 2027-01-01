@@ -107,8 +107,9 @@ function niceScale(max, ticks) {
 export function tickLabel(date, intervalSec, spanSec) {
   const d = new Date(date);
   const p = (n) => String(n).padStart(2, '0');
-  if (intervalSec >= 86400) return `${d.getMonth() + 1}/${d.getDate()}`;
-  if (spanSec > 36 * 3600) return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  const day = `${p(d.getMonth() + 1)}-${p(d.getDate())}`;   // 표의 시각과 같은 모양
+  if (intervalSec >= 86400) return day;
+  if (spanSec > 36 * 3600) return `${day} ${p(d.getHours())}:${p(d.getMinutes())}`;
   return `${p(d.getHours())}:${p(d.getMinutes())}${intervalSec < 60 ? `:${p(d.getSeconds())}` : ''}`;
 }
 

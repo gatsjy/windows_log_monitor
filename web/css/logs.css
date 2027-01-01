@@ -73,7 +73,8 @@ body.ws-open .view > * { max-width: none; }
 .lh-body .chart.selectable:focus { outline: none; }
 .lh-body .chart.selectable:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; border-radius: 2px; }
 .lh-body .unit { fill: var(--muted); }
-.lh-body .over { fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }   /* 옆 막대 위에 놓여도 읽히게 */
+.lh-body .over { fill: var(--ink-2); }
+.lh-body .over-bg { fill: var(--surface); }   /* 옆 막대 위에 놓여도 읽히게 */
 .lh-body .cut { fill: var(--surface); }
 .lh-body .chart .hover-band { fill: var(--fill-2); }
 .lh-body .chart .sel-band { fill: var(--select); fill-opacity: 0.34; stroke: var(--select); }
@@ -89,7 +90,8 @@ body.ws-open .view > * { max-width: none; }
 .fb-views button:hover { color: var(--ink); }
 .fb-views button[aria-pressed="true"] { border-bottom-color: var(--select); color: var(--ink); font-weight: 600; }
 .fb-views button:focus-visible { outline-offset: -2px; }
-.fb-views ~ .fb-ids { margin-left: 4px; }
+/* 화면을 바꾸는 탭과 조건을 거는 단추는 다른 것이다 — 선으로 나눈다 */
+.fb-views ~ .fb-ids:not([hidden]) { margin-left: 6px; padding-left: 8px; background: linear-gradient(var(--border), var(--border)) 0 50% / 1px 16px no-repeat; }
 .fb-bar > .fb-ids:first-child { margin-left: -8px; }
 .fb-q { color: var(--muted); }
 .fb-q .mono { color: var(--ink-2); }
@@ -107,7 +109,7 @@ body.ws-open .view > * { max-width: none; }
 .ws-pane { position: relative; min-width: 0; border-top: 1px solid var(--border); background: var(--surface); scroll-margin-top: var(--mast-h); }
 .ws-sheet { padding: 12px 0 24px; }
 .ws-sheet > :is(p, .toolbar) { margin: 0; padding: 0 var(--gutter); }
-.ws-sheet > p + .toolbar { margin-top: 10px; }
+.ws-sheet > :is(p, .toolbar) + .toolbar { margin-top: 10px; }
 .ws-sheet > .toolbar > .input { width: 178px; }
 .ws-out { margin-top: 12px; }
 .ws-out > :is(p, .error-box) { margin-inline: var(--gutter); }
@@ -133,6 +135,11 @@ body.ws-open .view > * { max-width: none; }
 .ev-min { color: var(--ink); }
 .same-min .ev-min { color: var(--muted); }
 .ev-table .ev-lv { min-width: 66px; }
+.ev-table .ev-extra.r { text-align: right; }
+/* 줄이 없을 때도 열이 제자리에 — 첫 로그가 들어오는 순간 표가 튀지 않게 */
+.ev-table .ev-time { min-width: 122px; }
+.ev-table .ev-ch { min-width: 78px; }
+.ev-table .ev-id { min-width: 58px; }
 .ev-table .ev-host { min-width: 84px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
 .ev-table :is(.ev-ch, .ev-src) { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-table td:is(.ev-ch, .ev-src) { color: var(--muted); }
@@ -199,7 +206,7 @@ body.ws-open .view > * { max-width: none; }
 .qb-ink .q-ime { text-decoration: underline; text-underline-offset: 3px; }
 .qb-kbd { flex: none; pointer-events: none; }
 .qb-help-btn.btn { flex: none; width: 24px; height: 24px; padding: 0; }
-.qb-line { display: grid; gap: 4px; padding-left: 2px; font-size: var(--fs-sm); line-height: 1.55; overflow-wrap: anywhere; }
+.qb-line { display: grid; gap: 4px; font-size: var(--fs-sm); line-height: 1.55; overflow-wrap: anywhere; }
 .qb-line:empty { display: none; }
 .qb-line.qb-error { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-bottom: 2px; color: var(--bad-ink); }
 .qb-error .btn.sm { height: 22px; }
@@ -272,7 +279,7 @@ button.ins-val:is(:hover, [aria-expanded="true"]) { background: var(--fill-2); }
 .ins-pane .code-head > .btn.ghost:last-child { margin-right: -9px; }
 .ins-pane > p { margin: 0 0 6px; }
 .ins-pane .message-box { padding: 0; border: 0; border-radius: 0; background: transparent; font-size: var(--fs-base); }
-.ins-pane .message-box:not(.mono) { font-family: var(--font); font-size-adjust: none; }   /* 대부분 한글 문장이다 — 고정폭이면 글자 사이가 벌어진다 */
+.ins-pane .message-box:not(.mono) { font-family: var(--font); font-size-adjust: none; tab-size: 116px; }   /* 대부분 한글 문장이다 — 고정폭이면 글자 사이가 벌어진다 */
 .ins-pane .message-box.mono { font-size: var(--fs-sm); }
 .ins-pane .table-wrap { margin: 0 -16px; border: 0; border-block: 1px solid var(--border); border-radius: 0; }
 .ins-pane .table :is(th, td):first-child { padding-left: 16px; }
@@ -326,7 +333,8 @@ button.ins-val:is(:hover, [aria-expanded="true"]) { background: var(--fill-2); }
 .field-card-head > :last-child { margin-right: -5px; }
 .field-card ul { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); }
 .field-card li { position: relative; display: flex; align-items: center; gap: 8px; min-height: 26px; }
-.field-share { position: absolute; left: 0; bottom: 1px; height: 2px; background: var(--data); opacity: 0.55; }   /* 전체에서 차지하는 몫 */
+.field-share { position: absolute; inset: 2px auto 2px -6px; width: calc((100% - 56px) * var(--share, 0)); border-radius: 2px; background: var(--data); opacity: 0.14; }   /* 전체에서 차지하는 몫 — 줄 바탕으로. 아래 선이면 링크 밑줄로 보인다 */
+.field-card .num { display: inline-grid; grid-template-columns: auto 38px; text-align: right; }
 .field-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field-act { display: flex; margin-right: -5px; opacity: 0.38; transition: opacity 0.12s; }
 .field-card li:is(:hover, :focus-within) .field-act { opacity: 1; }

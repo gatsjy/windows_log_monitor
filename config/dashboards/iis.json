@@ -1,6 +1,6 @@
 {
   "title": "웹 서버 (IIS)",
-  "description": "IIS 접속 로그, HTTPERR 로그(사이트에 전달되지 못한 요청), IIS 관련 Windows 이벤트입니다. 5xx 는 오류, 401·403·429 는 경고로 분류합니다.",
+  "description": "IIS 접속 로그, HTTPERR 로그(사이트에 전달되지 못한 요청), IIS 관련 Windows 이벤트입니다. 5xx는 오류, 401·403·429는 경고로 분류합니다.",
   "time_range": "24h",
   "refresh_sec": 60,
   "widgets": [
@@ -54,7 +54,8 @@
     {
       "type": "timeseries",
       "title": "시간대별 요청 (수준별)",
-      "w": 12,
+      "w": 8,
+      "height": 176,
       "group": "level",
       "query": {
         "source": "iis",
@@ -74,7 +75,7 @@
     {
       "type": "top",
       "title": "오류가 많은 경로 (5xx)",
-      "w": 4,
+      "w": 6,
       "field": "f.iis.uri_stem",
       "query": {
         "source": "iis",
@@ -84,7 +85,7 @@
     {
       "type": "top",
       "title": "요청이 많은 접속 IP",
-      "w": 4,
+      "w": 3,
       "field": "ip",
       "query": {
         "source": "iis",
@@ -94,7 +95,7 @@
     {
       "type": "top",
       "title": "웹 서버별 오류",
-      "w": 12,
+      "w": 3,
       "field": "host",
       "query": {
         "source": "iis",

@@ -63,16 +63,16 @@ export async function mount(root, params, sub) {
     setPage({ count: `${fmtNum(data.items.length)}명` });
     const me = currentUser();
     root.querySelector('[data-table]').innerHTML = html`<div class="table-wrap fit"><table class="table">
-      <thead><tr><th>아이디</th><th>이름</th><th>역할</th><th>그룹</th><th>상태</th><th>2단계 인증</th><th>마지막 로그인</th><th>비밀번호 변경</th><th class="r">접속 중</th></tr></thead>
+      <thead><tr><th>아이디</th><th>이름</th><th>역할</th><th>그룹</th><th>상태</th><th>2단계 인증</th><th>마지막 로그인</th><th>비밀번호 변경</th><th>세션 수</th></tr></thead>
       <tbody>${data.items.map((u) => html`<tr class="clickable ${u.is_active ? '' : 'row-done'}" data-id="${u.id}">
-        <td class="nowrap run"><button type="button" class="row-open mono" data-key="user-${u.id}">${u.username}</button>${u.id === me.id ? html` <span class="muted">나</span>` : ''}</td>
+        <td class="nowrap run"><button type="button" class="row-open mono" data-key="user-${u.id}">${u.username}</button>${u.id === me.id ? html` <span class="muted">(나)</span>` : ''}</td>
         <td class="nowrap">${u.display_name || none()}</td>
         <td class="nowrap">${u.role_label}</td>
         <td>${u.groups.length ? names(u.groups) : none()}</td>
         <td class="nowrap run">${statusOf(u)}${u.failed_count ? html`<span class="muted">, 로그인 실패 ${u.failed_count}회</span>` : ''}</td>
         <td class="nowrap">${u.mfa_enabled ? '사용' : none('사용 안 함')}</td>
         <td class="nowrap run" title="${u.last_login_at ? fmtTime(u.last_login_at) : ''}">${u.last_login_at ? html`${fmtRelative(u.last_login_at)} <span class="mono muted">${u.last_login_ip || ''}</span>` : none('없음')}</td>
-        <td class="nowrap" title="${fmtTime(u.password_changed_at)}">${fmtTime(u.password_changed_at).slice(0, 10)}</td>
+        <td class="nowrap" title="${fmtTime(u.password_changed_at)}"><span class="ts">${fmtTime(u.password_changed_at).slice(0, 10)}</span></td>
         <td class="r num ${u.sessions ? '' : 'muted'}">${fmtNum(u.sessions)}</td>
       </tr>`)}</tbody></table></div>`;
     root.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => openEditor(data.items.find((u) => u.id === Number(tr.dataset.id)))));
@@ -149,7 +149,10 @@ export async function mount(root, params, sub) {
       </form>`;
     const form = body.querySelector('[data-form]');
     const acts = { unlock, password: resetPassword, mfa: resetMfa };
+    // 아래 단추들은 이 패널을 닫거나 바꾼다 — 고치던 값이 말없이 사라지면 비활성으로 바꿨다고 믿게 된다
+    const unsaved = () => form.display_name.value !== (user.display_name ?? '') || form.role.value !== user.role || form.is_active.checked !== user.is_active;
     form.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
+      if (unsaved() && !await confirmModal({ title: '저장하지 않은 변경', message: '이름, 역할, 활성 여부의 변경을 저장하지 않았습니다.\n변경을 버리고 계속하시겠습니까?', danger: true, confirmText: '버리고 계속' })) return;
       b.disabled = true;
       try { await acts[b.dataset.act](user); } catch (err) { toast(err.message, { type: 'error' }); } finally { b.disabled = false; }
     }));
@@ -219,8 +222,8 @@ async function mountGroups(root) {
       <thead><tr><th>그룹</th><th>구성원</th><th>기능 권한</th><th>조회 범위</th></tr></thead>
       <tbody>${data.items.map((g) => html`<tr class="clickable" data-id="${g.id}">
         <td><button type="button" class="row-open" data-key="group-${g.id}">${g.name}</button>${g.description ? html`<div class="muted small">${g.description}</div>` : ''}</td>
-        <td>${g.member_ids.length ? names(g.member_ids.map(member)) : none('없음')}</td>
-        <td>${g.permissions.length ? names(g.permissions.map((p) => (data.permissions[p] || p).split(' (')[0])) : none('조회만')}</td>
+        <td><span class="wrap">${g.member_ids.length ? names(g.member_ids.map(member)) : none('없음')}</span></td>
+        <td><span class="wrap">${g.permissions.length ? names(g.permissions.map((p) => (data.permissions[p] || p).split(' (')[0])) : none('조회만')}</span></td>
         <td>${scopeOf(g)}</td>
       </tr>`)}</tbody></table></div>`;
     // 이름은 단추라 키보드로도 연다 — 누른 것은 줄까지 올라와 한 번만 처리된다
@@ -249,7 +252,7 @@ async function mountGroups(root) {
       </section>
       <section class="form-section form-grid">
         <h3>조회 범위 <span class="muted">둘 다 비우면 전체를 조회합니다. 둘 다 지정하면 분류와 PC가 모두 일치하는 로그만 조회합니다.</span></h3>
-        <div class="form-line top"><span>분류</span><div class="chips">${Object.keys(data.categories).map((c) => html`
+        <div class="form-line top"><span>분류</span><div class="chips picks">${Object.keys(data.categories).map((c) => html`
           <button type="button" class="chip ${g.cats.has(c) ? 'on' : ''}" aria-pressed="${g.cats.has(c)}" data-cat="${c}">${categoryLabel(c)}</button>`)}</div></div>
         <label>PC 이름<input class="input mono" data-hosts value="${g.hosts}" placeholder="예: MED-*, DB-01 (쉼표로 구분, * 사용 가능)"></label>
       </section>

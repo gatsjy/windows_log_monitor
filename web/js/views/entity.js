@@ -42,7 +42,7 @@ export async function mount(root, params, sub) {
   root.innerHTML = html`
     <h1 class="page-title">${ENTITY_LABELS[kind]} <span data-title>${value}</span></h1>
     <div class="page-head">
-      <div class="facts" data-agent>${kind === 'user' ? 'HOSP\\kim, kim@hosp.local, KIM 은 같은 계정으로 처리합니다.' : ''}</div>
+      <div class="facts" data-agent>${kind === 'user' ? html`<span>도메인 표기(<span class="mono">도메인\\${value}</span>, <span class="mono">${value}@도메인</span>)와 대소문자가 다른 기록도 함께 표시합니다.</span>` : ''}</div>
       <div class="toolbar">
         <div class="seg" role="group" data-period aria-label="기간">${PERIODS.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>
         <a class="btn" data-search href="#/events">${icon('search')}이벤트 검색에서 보기</a>
@@ -129,7 +129,7 @@ export async function mount(root, params, sub) {
     root.querySelector('[data-agent]').innerHTML = html`<span class="pc-state ${agent.status}">${STATUS[agent.status] ?? agent.status}</span>
       <span title="${fmtTime(agent.last_seen)}">마지막 수신 ${fmtRelative(agent.last_seen)}</span>
       ${agent.last_ip ? html`<span>보낸 곳 <a class="mono" href="${entityHash('ip', agent.last_ip)}">${agent.last_ip}</a></span>` : ''}
-      <span>${fmtTime(agent.first_seen).slice(0, 10)}부터 수집</span>
+      <span title="${fmtTime(agent.first_seen)}">${fmtTime(agent.first_seen).slice(0, 10)}부터 수집</span>
       <a href="#/agents">수집 PC</a>`;
   }
 

@@ -50,6 +50,16 @@ export function fmtTime(value, { seconds = true, date = true } = {}) {
 /** 표에 쓰는 시각 — 고정폭 숫자·같은 색으로 줄끼리 자리가 맞는다 (app.css .ts). 문장 안의 시각은 fmtTime 그대로 */
 export const ts = (value, opt) => (value ? html`<time class="ts">${fmtTime(value, opt)}</time>` : '–');
 
+/** 기계가 남긴 글만 고정폭으로. 한글이 섞인 글('관리 작업')은 고정폭 글꼴에 한글이 없어 자리가 벌어진다 */
+export const mono = (text) => (/[ㄱ-힣]/.test(String(text ?? '')) ? 'plain' : 'mono');
+
+/** 날짜로 묶은 줄의 머리: '오늘 2027-01-01 (금)', '어제 …'. @param {string} day 브라우저 시간대의 'YYYY-MM-DD' */
+export function dayLabel(day) {
+  const week = '일월화수목금토'[new Date(`${day}T12:00:00`).getDay()] ?? '';
+  const near = { [fmtTime(new Date()).slice(0, 10)]: '오늘', [fmtTime(new Date(Date.now() - 86400000)).slice(0, 10)]: '어제' }[day];
+  return html`${near ? html`<b>${near}</b> ` : ''}${day}${week ? ` (${week})` : ''}`;
+}
+
 /** 규칙 태그 하나를 고리 배지로: 'MITRE T1110' → T1110(기법 색), 'ISMS 2.11.5' → 2.11.5(항목 색), 그 밖은 글 그대로. 전체 글은 title 로 */
 export function ruleTag(tag) {
   const [, kind, id] = /^(MITRE|ISMS(?:-P)?)\s+(\S+)$/i.exec(tag) ?? [];

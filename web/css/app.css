@@ -29,6 +29,7 @@ code, pre, .mono, .ts { font-family: var(--mono); font-size: 1em; font-variant-n
 /* 고정폭 글꼴마다 글자 키가 다르다(Consolas 는 작고 JetBrains Mono 는 크다) — 본문 글꼴의 키(0.53)에 맞춰 한 줄에서 크기가 달라 보이지 않게 */
 code, pre, .mono, .ts, .json, .sig, .editor, .qb-input { font-size-adjust: 0.53; }
 .ts { color: var(--ink-2); white-space: nowrap; }   /* 표의 시각 (util.js ts) */
+.mono + .ts { margin-left: 6px; }
 /* 합자를 끈다: JetBrains Mono 는 -> != 를 한 글자로 합쳐 그려 원본 로그와 달라 보인다 */
 .mono, .ts, code, pre, .json, .sig, .qb-input { font-variant-ligatures: none; }
 b, strong { font-weight: 600; }
@@ -195,6 +196,13 @@ button.sb-label:hover { color: var(--ink); }
 .warn-box, .hint-box.warn, .callout.warn { background: var(--warn-bg); color: var(--ink); }
 .callout.bad { background: var(--bad-bg); color: var(--ink); }
 .view > * > :is(.error-box, .warn-box, .hint-box, .callout) { margin: 8px var(--gutter); }
+/* 화면의 문제: 틀에 붙은 띠 하나. 모든 화면이 이 모양을 쓴다 — 바로 위의 띠(탭·도구)에 붙이고 색은 정도에 따라 둘 */
+.alarm { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 4px 20px; padding: 10px var(--gutter) 11px; border-top: 1px solid var(--warn-line); background: var(--warn-bg); }
+.alarm.down { border-color: var(--bad-line); background: var(--bad-bg); }
+.alarm > b { font-size: var(--fs-md); font-weight: 600; line-height: 20px; color: var(--warn-ink); }
+.alarm.down > b { color: var(--bad-ink); }
+.alarm > ul { list-style: none; margin: 0; padding: 0; line-height: 20px; word-break: keep-all; overflow-wrap: anywhere; }
+.alarm .bad { color: var(--bad-ink); }
 .card-body.flush > .hint-box { margin: var(--pad); }
 /* 불러오는 자리: 금방 끝나면 보이지 않게 조금 늦게 */
 .skeleton { height: 120px; border-radius: var(--radius-sm); background: var(--hover); animation: appear 0.01s linear 0.25s backwards, breathe 1.6s ease-in-out 0.25s infinite; }
@@ -276,6 +284,7 @@ textarea.input { height: auto; padding: 7px 9px; line-height: 1.55; }
 .seg button:disabled { opacity: 0.45; cursor: not-allowed; }
 .seg button.on { background: var(--pick); color: var(--ink); font-weight: 600; }
 .seg button:focus-visible { outline-offset: -2px; }
+.filter-row > .seg:first-child { margin-left: -9px; }   /* 글자가 아래 표와 같은 선에서 시작하게 */
 .seg-count { margin-left: 6px; font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
 /* 수준 이름이 든 칸(심각도): 고른 것만 색을 띤다 */
 .seg button .lvl { height: auto; margin-left: 0; padding: 0; background: none; line-height: inherit; vertical-align: top; }
@@ -294,6 +303,13 @@ textarea.input { height: auto; padding: 7px 9px; line-height: 1.55; }
 span.chip { cursor: default; }
 button.chip:hover, a.chip:hover { background: var(--fill-2); color: var(--ink); }
 .chip.on, .chip.on:is(button, a):hover { background: var(--pick); color: var(--ink); font-weight: 500; }
+/* 여러 개를 고르는 목록(규칙의 분류·받는 곳, 그룹의 범위): 칩이 아니라 체크 칸 */
+.chips.picks { gap: 2px 18px; }
+.picks .chip { gap: 6px; height: 24px; padding: 0; border: 0; background: none; color: var(--ink-2); }
+.picks .chip::before { content: ""; flex: none; width: 12px; height: 12px; border: 1px solid var(--icon); border-radius: 2px; }
+.picks .chip:hover { background: none; color: var(--ink); }
+.picks .chip.on { color: var(--ink); font-weight: 500; }
+.picks .chip.on::before { border-width: 6px; border-color: var(--accent); }
 .chip:disabled { opacity: 0.5; cursor: not-allowed; }
 .chip .x { color: var(--muted); font-size: var(--fs-base); line-height: 1; }
 .chip .btn.x { width: auto; height: 18px; padding: 0 1px; margin-right: -5px; }
@@ -443,7 +459,7 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
 /* ---------------------------------------------------------------- 양식 */
 .inline-form { display: flex; flex-direction: column; gap: 10px; }
 .check-row { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-.form-section { display: flex; flex-direction: column; gap: 12px; padding: 0 0 16px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.form-section { display: flex; flex-direction: column; gap: 12px; padding: 0 16px 16px; margin: 0 -16px 14px; border-bottom: 1px solid var(--border); }
 .form-section:not(:has(~ .form-section)) { border-bottom: 0; margin-bottom: 0; }
 .form-section > :is(.btn, .seg) { align-self: flex-start; max-width: 100%; }
 .form-section h3 { margin: 0; font-size: var(--fs-base); font-weight: 600; }
@@ -464,7 +480,7 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
 /* ------------------------------------------------------------- 탭 */
 /* 화면의 탭: 아래 구역의 선 위에 선다. 고른 탭만 밑줄 */
 .tabs { display: flex; gap: 20px; padding: 0 var(--gutter); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.tabs a, .tabs button { display: inline-flex; align-items: center; gap: 5px; height: 38px; padding: 2px 0 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--fs-base); white-space: nowrap; text-decoration: none; cursor: pointer; transition: color 0.12s; }
+.tabs a, .tabs button { display: inline-flex; align-items: center; gap: 5px; height: var(--bar); padding: 2px 0 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--fs-base); white-space: nowrap; text-decoration: none; cursor: pointer; transition: color 0.12s; }
 .tabs a:hover, .tabs button:hover { color: var(--ink); }
 .tabs a.on, .tabs button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--select); }
 .tabs a:focus-visible, .tabs button:focus-visible { outline-offset: -2px; }
@@ -566,14 +582,16 @@ body.locked { overflow: hidden; padding-right: var(--sbw, 0px); }
   .page-head .toolbar { width: 100%; }
   .page-head .toolbar .select { flex: 1 1 140px; }
   .modal-foot .btn { flex: 1; }
+  .alarm { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* 손가락으로 누르는 화면: 누를 수 있는 크기를 키우고, 입력창 글자를 16px 로 (iOS 자동 확대 방지) */
 @media (pointer: coarse) {
-  :root { --ctl: 40px; --ctl-sm: 34px; --row: 32px; --mast-h: 48px; }
+  :root { --ctl: 40px; --ctl-sm: 34px; --row: 32px; --bar: 42px; --mast-h: 48px; }
   .input, .select { font-size: 16px; }
   .seg button { padding: 0 11px; }
   .tb-live .btn { min-width: var(--ctl-sm); }
+  .switch::before { content: ""; position: absolute; inset: -12px -8px; }   /* 모양은 그대로, 누르는 자리만 44px 로 */
   input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; }
 }
 

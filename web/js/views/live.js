@@ -7,7 +7,7 @@ import { filterBar, filterState, levelsOf } from '../filterbar.js';
 import { icon } from '../icons.js';
 import { setLive, setPage } from '../pagebar.js';
 import { logHistogram } from '../loghist.js';
-import { compileQuery, parseTerms, setLevels } from '../querylang.js';
+import { compileQuery, formatTerm, parseTerms } from '../querylang.js';
 import { searchChanged, setSearchContext } from '../searchctx.js';
 import { serverBar } from '../serverbar.js';
 import { fmtNum, html, navigate, qs, replaceParams, toast } from '../util.js';
@@ -15,6 +15,7 @@ import { fmtNum, html, navigate, qs, replaceParams, toast } from '../util.js';
 const MAX_ROWS = 300;
 const SLOT = 5000;    // 그래프 한 칸 (ms)
 const SLOTS = 120;    // 10분
+const MAX_RECENT = 20000;   // 조건을 좁힐 때 다시 세려고 들고 있는 로그 — 쏟아지는 서버에서 브라우저 메모리를 지킨다
 
 export async function mount(root, params) {
   const initial = filterState(params, { showTime: false });
@@ -26,9 +27,10 @@ export async function mount(root, params) {
   let paused = false;
   let pending = [];
   let seq = 0;
-  // 받은 로그의 수준별 수와 시간 칸마다의 수. 수준 말고 다른 조건이 바뀌면 남은 줄로 다시 센다 — 다른 조건으로 받은 것이 섞이지 않게
-  let counts = {};
-  const flow = new Map();   // 칸 번호 → {수준: 건수}
+  let total = 0;            // 이 화면을 연 뒤 받은 수 (조건을 바꿔도 줄지 않는다)
+  // 최근 10분에 받은 로그. 그래프와 수준 단추의 수가 모두 여기서 나온다 — 둘이 다른 것을 세면 어느 쪽도 믿을 수 없다
+  let recent = [];          // {at: 칸 번호, ev}
+  const flow = new Map();   // 칸 번호 → {수준: 건수, audit}
   const events = new Map(); // key → event (상세 보기용)
   const rate = rateMeter();
 
@@ -61,33 +63,44 @@ export async function mount(root, params) {
     if (disposed) return;
     setLive({ kind: status[0], label: status[1], rate: rate.text(), paused, toggle: togglePause,
       action: paused && pending.length ? `재개 (대기 ${fmtNum(pending.length)}건)` : undefined });
-    setPage({ count: `누적 ${fmtNum([1, 2, 3, 4, 5].reduce((n, lv) => n + (counts[lv] ?? 0), 0))}건` });
+    setPage({ count: `누적 ${fmtNum(total)}건` });
   }
 
   function tally(batch) {
     for (const ev of batch) {
-      counts[ev.level] = (counts[ev.level] ?? 0) + 1;
-      if (ev.level === 3 && ev.channel === 'Security') counts.audit = (counts.audit ?? 0) + 1;
       const at = Math.floor(Date.parse(ev.ts) / SLOT);
       const slot = flow.get(at) ?? {};
       slot[ev.level] = (slot[ev.level] ?? 0) + 1;
+      if (ev.level === 3 && ev.channel === 'Security') slot.audit = (slot.audit ?? 0) + 1;
       flow.set(at, slot);
+      recent.push({ at, ev });
     }
+    if (recent.length > MAX_RECENT) recent.splice(0, recent.length - MAX_RECENT);
   }
-  const baseOf = (q) => { try { return setLevels(q ?? '', []); } catch { return q; } };
-  function recount() {
-    counts = {};
+  /** 조건이 바뀌면 그래프와 수를 새 조건에 맞춘다. 좁혔으면 받아 둔 로그를 걸러 다시 세고, 넓혔으면 그동안 오지 않은 로그가 있어 지금부터 센다 */
+  function recount(before) {
+    const terms = (q) => { try { return parseTerms(q.query ?? '').map(formatTerm); } catch { return null; } };
+    const [was, now] = [terms(before), terms(state)];
+    const same = Object.keys({ ...before, ...state }).every((k) => k === 'query' || before[k] === state[k]);
+    const keep = compileQuery(state);
+    const kept = same && was && now && was.every((t) => now.includes(t)) ? recent.filter((r) => keep(r.ev)).map((r) => r.ev) : [];
+    recent = [];
     flow.clear();
-    tally([...events.values(), ...pending]);
+    tally(kept);
   }
   /** 일시정지 중에도 그린다 — 멈춘 사이 무엇이 들어오는지 보고 다시 시작할지 정한다 */
   function paintFlow() {
     if (disposed) return;
-    bar?.setLevelCounts({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, audit: 0, ...counts });
     const first = Math.floor(Date.now() / SLOT) - SLOTS + 1;
     for (const at of flow.keys()) if (at < first) flow.delete(at);
+    recent = recent.filter((r) => r.at >= first);
     let only = null;
     try { only = levelsOf(parseTerms(state.query ?? '')); } catch { /* 문장이 틀리면 받은 그대로 */ }
+    // 받지 않는 수준은 0 이 아니라 모르는 것이다 — 수를 적지 않는다
+    const counts = Object.fromEntries((only ?? [1, 2, 3, 4, 5]).map((lv) => [lv, 0]));
+    if (counts[3] != null) counts.audit = 0;
+    for (const slot of flow.values()) for (const k of Object.keys(slot)) if (k in counts) counts[k] += slot[k];
+    bar?.setLevelCounts(counts);
     // 좁은 화면에서는 세 칸을 하나로 — 1px 막대는 무슨 색인지 보이지 않는다. 칸의 시작은 시각에 맞춰 두어 5초마다 모양이 바뀌지 않는다
     const wide = histEl.clientWidth < 700 ? 3 : 1;
     const from = Math.ceil(first / wide) * wide;
@@ -133,6 +146,7 @@ export async function mount(root, params) {
     };
     source.addEventListener('events', (e) => {
       const batch = JSON.parse(e.data);
+      total += batch.length;
       tally(batch);
       rate.add(batch.length);
       if (paused) pending = pending.concat(batch).slice(-MAX_ROWS);
@@ -168,11 +182,11 @@ export async function mount(root, params) {
   // 떠나는 중에 검색 칸이 포커스를 잃으며 확정해도 떠난 화면이 주소를 바꾸거나 다시 연결하지 않게 (events.js 와 같은 까닭)
   const onChange = (next) => {
     if (disposed) return;
-    const other = baseOf(next.query) !== baseOf(state.query);
+    const before = state;
     state = next;
     replaceParams('live', state);
     refilter();
-    if (other) recount();
+    recount(before);
     paintFlow();
     connect();
     searchChanged();

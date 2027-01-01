@@ -101,8 +101,8 @@ export function logHistogram(el, { onSelect, onView = () => {}, onBack = () => {
   el.innerHTML = html`<h2 class="sr-only" data-title></h2>
     <div class="lh-body chart-wrap" data-body><div class="skeleton"></div></div>
     <div class="lh-side">
-      <button type="button" class="lh-view" data-mode>정보 포함</button>
-      <button type="button" class="lh-view" data-split hidden>PC별</button>
+      <button type="button" class="lh-view" data-mode><span class="cbx">${icon('check')}</span>정보 포함</button>
+      <button type="button" class="lh-view" data-split hidden><span class="cbx">${icon('check')}</span>PC별</button>
       <button type="button" class="btn ghost sm" data-back hidden>${icon('back')}이전 구간</button>
       <span class="lh-warn" data-warn role="status" hidden>PC별 집계를 불러오지 못했습니다.</span>
     </div>`;
@@ -184,8 +184,16 @@ export function logHistogram(el, { onSelect, onView = () => {}, onBack = () => {
         if (many) return;   // 줄이 낮아 글자 자리가 없다 — 올리면 건수가 보인다
         const near = totals[k].slice(Math.max(0, i - 6), i + 7);
         if (sum < Math.max(...near) || totals[k].indexOf(sum, Math.max(0, i - 6)) < i) return;
-        const before = x - left > 48;
-        labels.push(html`<text class="tick over" x="${before ? x - 5 : x + w + 5}" y="${top + 6}" text-anchor="${before ? 'end' : 'start'}" dominant-baseline="middle">${fmtNum(sum)}</text>`);
+        // 글자는 함께 넘은 막대들의 바깥에 — 그 사이에 두면 어느 막대의 수인지도, 글자도 읽을 수 없다
+        let a = i; while (a > 0 && totals[k][a - 1] > max) a -= 1;
+        let b = i; while (b < n - 1 && totals[k][b + 1] > max) b += 1;
+        const label = fmtNum(sum);
+        const room2 = label.length * 7 + 10;
+        const at = columnAt(left, band, a)[0];
+        const before = at - left > room2;
+        const [bx, bw] = columnAt(left, band, b);
+        labels.push(html`<rect class="over-bg" x="${before ? at - room2 : bx + bw + 2}" y="${top - 1}" width="${room2 - 2}" height="14"/>
+          <text class="tick over" x="${before ? at - 6 : bx + bw + 6}" y="${top + 6}" text-anchor="${before ? 'end' : 'start'}" dominant-baseline="middle">${label}</text>`);
       });
     });
     const every = Math.ceil(n / Math.max(2, Math.floor((width - left - right) / 84)));

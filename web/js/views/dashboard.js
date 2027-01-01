@@ -66,6 +66,8 @@ export async function mount(root, params, sub) {
     },
     /** 위젯이 실시간으로 맞출 수 없는 변화(새 구간, 새 PC 등)를 만나면 그 위젯만 다시 조회 */
     resync: (body) => renderOne(Number(body.dataset.w)),
+    /** 시간대별 그래프가 따로 있는가 — 있으면 숫자 칸은 흐름을 또 그리지 않는다 */
+    timeline: () => (doc?.widgets ?? []).some((w) => w.type === 'timeseries'),
     ratePerMin: () => {
       const cutoff = Date.now() - 60_000;
       return arrivals.filter(([t]) => t >= cutoff).reduce((a, [, n]) => a + n, 0);

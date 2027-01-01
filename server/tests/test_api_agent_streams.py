@@ -200,7 +200,7 @@ def test_rule_coverage_shows_pcs_that_do_not_send_the_channel(client, stream_rul
     payload = client.portal.call(builder.build, "daily", NOW - timedelta(days=1), NOW + timedelta(minutes=1))
     [gap] = payload["agents"]["coverage_gaps"]
     assert gap["channel"] == "Security" and "SYS-ONLY" in gap["hosts"] and gap["rules"] == ["로그온 실패 급증"]
-    assert any("규칙에 필요한 채널 Security 을(를) 보내지 않는 PC" in a["text"] for a in payload["attention"])
+    assert any("규칙에 필요한 Security 로그가 없는 PC" in a["text"] for a in payload["attention"])
 
 
 def test_quiet_channel_alerts_once_and_resolves_when_it_comes_back(client, stream_rules):

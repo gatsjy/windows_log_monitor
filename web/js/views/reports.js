@@ -34,8 +34,8 @@ export async function mount(root, params, sub) {
   root.innerHTML = html`
     <h1 class="page-title">점검 보고서</h1>
     ${REPORT_TABS('', html`
-      <button type="button" class="btn sm" data-make="daily" title="어제 보고서를 만듭니다. 전송하지 않습니다.">일간 지금 만들기</button>
-      <button type="button" class="btn sm" data-make="weekly" title="지난주 보고서를 만듭니다. 전송하지 않습니다.">주간 지금 만들기</button>`)}
+      <button type="button" class="btn sm" data-make="daily" title="어제 보고서를 만듭니다. 전송하지 않습니다.">일간 보고서 만들기</button>
+      <button type="button" class="btn sm" data-make="weekly" title="지난주 보고서를 만듭니다. 전송하지 않습니다.">주간 보고서 만들기</button>`)}
     <div data-list><div class="skeleton"></div></div>
     <div data-status></div>`;
 

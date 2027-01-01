@@ -360,7 +360,7 @@ export async function openEvent(evOrId, { nav = null } = {}) {
       <button type="button" data-pane-tab="${k}">${label}</button>`)}</nav>
 
     ${!title.whole || extras ? html`<section class="ins-pane" data-pane="message" aria-label="메시지">
-      ${title.whole ? '' : html`<pre class="message-box${long ? ' folded' : ''}">${ev.message ? visible(ev.message) : '(메시지 없음)'}</pre>`}
+      ${title.whole ? '' : html`<pre class="message-box${long ? ' folded' : ''}">${ev.message ? visible(ev.message).replace(/:\t+/g, ':\t').replace(/^\t+/gm, '  ') : '(메시지 없음)'}</pre>`}
       ${long ? html`<button class="btn ghost sm ins-more" type="button" data-msg-more>전체 보기 <span class="muted num">${fmtNum(lines)}줄</span></button>` : ''}
       ${ev.decoded?.length ? html`<h3>코드 의미</h3>
         <dl class="ins-codes">${ev.decoded.map((d) => html`<dt>${d.field}</dt><dd><code>${d.value}</code> ${d.meaning}</dd>`)}</dl>` : ''}
@@ -388,7 +388,7 @@ export async function openEvent(evOrId, { nav = null } = {}) {
       <div data-rt-out></div></section>` : ''}`;
 
   body.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, JSON.parse(b.dataset.filter))));
-  body.querySelectorAll('[data-val]').forEach((b) => b.addEventListener('click', () => pickMenu(b, JSON.parse(b.dataset.val), b.dataset.text)));
+  panel.querySelectorAll('[data-val]').forEach((b) => b.addEventListener('click', () => pickMenu(b, JSON.parse(b.dataset.val), b.dataset.text)));
 
   // 구역 단추: 한 줄로 이어진 상세에서 그 구역으로 민다. 다음 로그로 넘어가도 보던 구역 그대로
   const tabsEl = body.querySelector('.ins-tabs');

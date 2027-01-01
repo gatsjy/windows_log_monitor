@@ -16,16 +16,15 @@ import { icon } from '../icons.js';
 import { SEVERITIES, severityBadge } from '../levels.js';
 import { setPage } from '../pagebar.js';
 import { field, keepFocus, openRuleEditor, qualityText, row } from '../ruleform.js';
-import { confirmModal, errorBox, fmtDuration, fmtNum, fmtRelative, fmtTime, html, qs, replaceParams, ruleTag, store, toast, ts, visible } from '../util.js';
+import { confirmModal, dayLabel, errorBox, fmtDuration, fmtNum, fmtRelative, fmtTime, html, mono, qs, replaceParams, ruleTag, store, toast, ts, visible } from '../util.js';
 
 const TYPE_LABELS = { email: '메일 수신 그룹', webhook: '웹훅', oracle: 'Oracle DB', '-': '설정 오류' };
 // '전체' = 보관기간 안 전부 (서버 보관기간보다 넉넉한 10년) — 사이드바 숫자(확인 안 된 알림 전체)와 맞추려고
 const RANGES = [['24h', '24시간'], ['7d', '7일'], ['30d', '30일'], ['365d', '1년'], ['3650d', '전체']];
-const TABS = [['', '알림 이력'], ['rules', '규칙 관리'], ['targets', '알림 대상'], ['silences', '무음'], ['exceptions', '예외']];
+const TABS = [['', '알림 이력'], ['rules', '탐지 규칙'], ['targets', '알림 대상'], ['silences', '무음'], ['exceptions', '예외']];
 const STATUS_FILTERS = [['open', ALERT_STATUS.open], ['acked', ALERT_STATUS.acked], ['resolved', ALERT_STATUS.resolved], ['', '전체']];
 const EMPTY_TEXT = { open: '처리할 알림이 없습니다.', acked: '확인하고 해결하지 않은 알림이 없습니다.',
   resolved: '이 기간에 해결한 알림이 없습니다.', '': '이 기간에 발생한 알림이 없습니다.' };
-const DAY = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
 const PERIOD_TABS = new Set(['', 'rules', 'silences']);   // 기간이 뜻을 갖는 탭만 — 알림 대상·예외는 지금 상태라 기간을 고를 것이 없다
 const HISTORY_LIMIT = 200;
 const RULE_STATES = [['all', '전체', () => true], ['on', '사용', (r) => r.enabled], ['observe', '관찰', (r) => r.mode === 'observe'], ['off', '꺼짐', (r) => !r.enabled]];
@@ -96,7 +95,7 @@ export async function mount(root, params, sub) {
     ];
     const last = config.last_run_at ? fmtRelative(config.last_run_at) : '';
     const engine = root.querySelector('[data-engine]');
-    engine.textContent = problems.length ? '' : last ? `엔진 정상, ${last} 평가` : '첫 평가 대기 중';
+    engine.textContent = !last ? '첫 평가 대기 중' : problems.length ? `마지막 평가 ${last}` : `엔진 정상, ${last} 평가`;
     engine.title = [`마지막 평가 ${last || '없음'}${cycleText() ? `, ${cycleText()} 소요` : ''}`, `평가 주기 ${config.interval_sec}초`,
       `사용 중인 규칙 ${config.rules.filter((r) => r.enabled).length}/${config.rules.length}개`, `전송 대기 ${fmtNum(waiting())}건`].join('\n');
 
@@ -105,7 +104,7 @@ export async function mount(root, params, sub) {
     const down = problems.some((p) => p.level === 'bad');
     const shown = allProblems ? problems : problems.slice(0, 1);
     keepFocus(el, () => {
-      el.innerHTML = problems.length ? html`<div class="det-problems ${down ? 'down' : 'warn'}" role="status"><b>${down ? '알림 멈춤' : '확인 필요'}</b>
+      el.innerHTML = problems.length ? html`<div class="alarm ${down ? 'down' : ''}" role="status"><b>${down ? '알림 멈춤' : '확인 필요'}</b>
         <ul>${shown.map((p) => html`<li class="${p.level === 'bad' ? 'bad' : ''}">${p.text}</li>`)}</ul>
         ${problems.length > shown.length ? html`<button type="button" class="btn sm ghost" data-more>외 ${problems.length - shown.length}건 보기</button>` : ''}</div>` : '';
     });
@@ -130,19 +129,20 @@ export async function mount(root, params, sub) {
 
   /** 이력 도구줄: 처리 상태 | 심각도 | 규칙 조건 … 무음 · 보기 · 끝(end) */
   function historyBar(counts, items, end = '') {
+    // 서버가 주는 상태별 수에는 심각도 조건이 없다 — 걸러 보는 동안에는 적지 않는다(목록과 다른 수가 된다)
     const total = counts.open + counts.acked + counts.resolved;
     const bySeverity = countSeverities(items);
-    return html`<div class="det-tools">
+    return html`<div class="det-tools"><div class="det-filters">
       <div class="seg" role="group" data-status aria-label="처리 상태">${STATUS_FILTERS.map(([v, l]) => html`
-        <button type="button" data-v="${v}" class="${v === status ? 'on' : ''}" aria-pressed="${v === status}">${l}<span class="seg-count">${fmtNum(v ? counts[v] : total)}</span></button>`)}</div>
+        <button type="button" data-v="${v}" class="${v === status ? 'on' : ''}" aria-pressed="${v === status}">${l}${severity ? '' : html`<span class="seg-count">${fmtNum(v ? counts[v] : total)}</span>`}</button>`)}</div>
       <div class="seg det-sev" role="group" data-sev aria-label="심각도">${Object.entries(SEVERITIES).map(([v]) => {
         const n = bySeverity ? bySeverity[v] ?? 0 : null;
         return html`<button type="button" data-v="${v}" class="${v === severity ? 'on' : ''} ${n === 0 ? 'zero' : ''}" aria-pressed="${v === severity}"
           title="${v === severity ? '심각도 조건 해제' : '이 심각도만 보기'}">${severityBadge(v)}${n == null ? '' : html`<span class="seg-count">${fmtNum(n)}</span>`}</button>`;
-      })}</div>
+      })}</div></div>
       ${ruleFilter ? html`<span class="chip on det-rule">규칙: ${ruleFilter}
         <button type="button" class="btn ghost sm x" data-rule-clear aria-label="규칙 조건 해제">${icon('close')}</button></span>` : ''}
-      ${config.silences_active ? html`<a class="tag dashed" href="#/alerts/silences?since=${since}" title="적용 중인 무음 보기">무음 ${config.silences_active}개</a>` : ''}
+      ${config.silences_active ? html`<a class="tag dashed sil-link" href="#/alerts/silences?since=${since}" title="적용 중인 무음 보기">무음 ${config.silences_active}개</a>` : ''}
       <span class="end det-acts">
         <span class="seg" role="group" data-view aria-label="보기">${[['list', '알림별'], ['groups', '규칙·대상별']].map(([v, l]) => html`
           <button type="button" data-v="${v}" class="${v === view ? 'on' : ''}" aria-pressed="${v === view}">${l}</button>`)}</span>
@@ -163,7 +163,7 @@ export async function mount(root, params, sub) {
   }
 
   const ruleCell = (a) => html`<td class="c-rule"><div class="line"><button type="button" class="row-open" data-open="${a.id}" title="${a.rule}">${a.rule}</button>${alertFlags(a)}</div></td>`;
-  const targetCell = (a) => html`<td class="mono c-tgt" title="${a.group_key || ''}${a.terms_host ? ` (PC ${a.terms_host})` : ''}">${visible(a.group_key) || '–'}${a.terms_host ? html` <span class="muted">${visible(a.terms_host)}</span>` : ''}</td>`;
+  const targetCell = (a) => html`<td class="${mono(a.group_key)} c-tgt" title="${a.group_key || ''}${a.terms_host ? ` (PC ${a.terms_host})` : ''}">${visible(a.group_key) || '–'}${a.terms_host ? html` <span class="muted">${visible(a.terms_host)}</span>` : ''}</td>`;
 
   /** 같은 규칙끼리 모은다(서버가 준 미해결·심각도 순서에서 처음 나온 자리로). same = 바로 위 줄과 같은 규칙 */
   function byRule(items) {
@@ -187,7 +187,7 @@ export async function mount(root, params, sub) {
         <tbody>${items.map((g, i) => html`<tr class="clickable ${g.open + g.acked ? '' : 'row-done'} ${g.same ? 'same' : ''}" data-g="${i}">
           <td class="c-sev">${severityBadge(g.severity)}</td>
           <td class="c-rule" title="${g.rule}"><b>${g.rule}</b></td>
-          <td class="mono c-tgt"><button type="button" class="row-open" data-g-open="${i}" aria-label="${g.rule}, ${g.group_key || '대상 없음'}">${visible(g.group_key) || '–'}</button>${g.terms_host ? html` <span class="muted">${visible(g.terms_host)}</span>` : ''}</td>
+          <td class="${mono(g.group_key)} c-tgt"><button type="button" class="row-open" data-g-open="${i}" aria-label="${g.rule}, ${g.group_key || '대상 없음'}">${visible(g.group_key) || '–'}</button>${g.terms_host ? html` <span class="muted">${visible(g.terms_host)}</span>` : ''}</td>
           <td class="r c-n"><span>${fmtNum(g.n)}</span></td>
           <td class="c-st">${mark(g, 'open')}${mark(g, 'acked')}${mark(g, 'resolved')}</td>
           <td class="c-time" title="처음 발생 ${fmtTime(g.first_fired_at)}">${ts(g.last_fired_at)}</td>
@@ -232,10 +232,7 @@ export async function mount(root, params, sub) {
       if (days.at(-1)?.key !== key) days.push({ key, at: new Date(a.fired_at), items: [] });
       days.at(-1).items.push(a);
     });
-    const today = new Date().toDateString();
-    const yesterday = new Date(Date.now() - 86400000).toDateString();
-    return days.map((d, i) => ({ items: d.items, n: i === days.length - 1 && items.length >= HISTORY_LIMIT ? '' : `${fmtNum(d.items.length)}건`,
-      name: d.key === today ? '오늘' : d.key === yesterday ? '어제' : '', date: `${d.at.getFullYear() === new Date().getFullYear() ? '' : `${d.at.getFullYear()}년 `}${DAY.format(d.at)}` }));
+    return days.map((d, i) => ({ items: d.items, n: i === days.length - 1 && items.length >= HISTORY_LIMIT ? '' : `${fmtNum(d.items.length)}건`, day: fmtTime(d.at).slice(0, 10) }));
   }
 
   function renderHistory(items, counts) {
@@ -246,19 +243,19 @@ export async function mount(root, params, sub) {
       <div class="det-bars">
         ${historyBar(counts, items, html`
           ${items.length ? html`<label class="pick-all-narrow"><input type="checkbox" data-all="bar"> 모두 선택</label>` : ''}
-          <button type="button" class="btn ghost sm" data-csv title="지금 조건의 알림과 처리 기록">${icon('download')}CSV</button>`)}
+          <button type="button" class="btn ghost sm" data-csv title="지금 조건의 알림과 처리 기록">${icon('download')}CSV 내려받기</button>`)}
         <div class="bulk-bar" data-bulk hidden>
           <b data-bulk-count></b>
           <input class="input" data-bulk-note maxlength="2000" placeholder="조치 내용 (선택)" aria-label="조치 내용">
-          <button type="button" class="btn" data-bulk-act="ack">확인</button>
-          ${can('alerts.handle') ? html`${resolutionSelect('bulk')}<button type="button" class="btn primary" data-bulk-act="resolve">해결</button>` : ''}
+          <button type="button" class="btn primary" data-bulk-act="ack">확인</button>
+          ${can('alerts.handle') ? html`${resolutionSelect('bulk')}<button type="button" class="btn" data-bulk-act="resolve">해결</button>` : ''}
           <button type="button" class="btn ghost" data-bulk-clear>선택 해제</button>
           <div data-bulk-msg></div>
         </div>
       </div>
       ${items.length ? html`<div class="table-wrap"><table class="table alert-table">
         <thead><tr><th class="pick"><input type="checkbox" data-all="head" aria-label="보이는 알림 모두 선택"></th><th class="c-sev">심각도</th><th class="c-time">발생</th><th class="c-rule">규칙</th><th class="c-tgt">대상</th><th class="c-n r">건수</th><th class="c-st">처리</th><th class="c-dlv">전송</th></tr></thead>
-        ${byDay(items).map((d) => html`<tbody><tr class="day"><th colspan="8" scope="rowgroup">${d.name ? html`<b>${d.name}</b> ` : ''}${d.date}${d.n ? html` <span>${d.n}</span>` : ''}</th></tr>
+        ${byDay(items).map((d) => html`<tbody><tr class="day"><th colspan="8" scope="rowgroup">${dayLabel(d.day)}${d.n ? html` <span>${d.n}</span>` : ''}</th></tr>
         ${d.items.map((a) => html`<tr class="clickable is-${a.status} ${a.status === 'resolved' ? 'row-done' : ''}" data-id="${a.id}">
           <td class="pick"><input type="checkbox" data-sel="${a.id}" ${selected.has(a.id) ? 'checked' : ''} aria-label="알림 #${a.id} 선택"></td>
           <td class="c-sev">${severityBadge(a.severity)}</td>
@@ -344,7 +341,7 @@ export async function mount(root, params, sub) {
     const items = [...data.items].sort((a, b) => order[a.state] - order[b.state] || new Date(b.starts_at) - new Date(a.starts_at));
     el.innerHTML = html`<section class="card">
       <div class="det-tools">
-        <p class="ad-note">무음 중 발생한 알림은 이력에만 남고 보내지 않습니다. 한 번에 최대 ${data.max_days}일까지 지정할 수 있습니다.</p>
+        <p class="ad-note">무음 중 발생한 알림은 이력에만 남고 보내지 않습니다. 종료 시각은 지금부터 ${data.max_days}일 이내로 지정합니다.</p>
         ${handler ? html`<button type="button" class="btn primary end" data-new>무음 추가</button>` : ''}
       </div>
       ${items.length ? html`<div class="table-wrap"><table class="table silence-table">
@@ -451,7 +448,7 @@ export async function mount(root, params, sub) {
     const c = r.coverage;
     if (!c || !c.pcs) return '';
     const seen = c.event_pcs ?? c.channel_pcs;   // 소스만 보는 규칙은 채널·이벤트 수가 없다
-    const text = c.missing_total ? `${fmtNum(c.missing_total)}대 데이터 없음` : seen != null ? `PC ${fmtNum(seen)}/${fmtNum(c.pcs)}대` : `PC ${fmtNum(c.pcs)}대`;
+    const text = c.missing_total ? `${fmtNum(c.missing_total)}대 데이터 없음` : seen != null ? `${fmtNum(seen)}/${fmtNum(c.pcs)}대` : `${fmtNum(c.pcs)}대`;
     const tip = [
       `대상 PC ${fmtNum(c.pcs)}대 (최근 7일 안에 같은 소스를 보낸 PC)`,
       // 규칙이 채널을 정하지 않으면 그 이벤트 ID 가 실제로 오는 채널로 본다 (4625 → Security)
@@ -686,7 +683,7 @@ export async function mount(root, params, sub) {
     const observing = shown.filter((r) => r.mode === 'observe');
     el.innerHTML = shown.length ? html`<div class="table-wrap"><table class="table rules-table">
       <thead><tr><th class="r-sw">사용</th><th class="r-sid">SID</th><th class="r-sev">심각도</th><th class="r-name">규칙</th><th class="r-cond">조건과 기준</th><th class="r-tags">태그</th>
-        <th class="r-to">받는 곳</th><th class="r-run">상태·데이터</th><th class="r-fp r" title="최근 90일, 종료 분류한 알림 기준">오탐률</th><th class="r-n r" title="선택한 기간에 발생한 알림">${rangeName()} 발생</th></tr></thead>
+        <th class="r-to">받는 곳</th><th class="r-run" title="규칙이 보는 로그를 보낸 PC / 대상 PC">데이터 PC</th><th class="r-fp r" title="최근 90일, 종료 분류한 알림 기준">오탐률</th><th class="r-n r" title="선택한 기간에 발생한 알림">${rangeName()} 발생</th></tr></thead>
       <tbody>${shown.map((r) => {
         const judged = r.quality ? r.quality.tp + r.quality.fp : 0;
         return html`<tr class="${admin ? 'clickable' : ''} ${r.enabled ? '' : 'rule-off'} ${isBroken(r) ? 'rule-bad' : ''}" data-rule="${r.name}">
@@ -710,7 +707,7 @@ export async function mount(root, params, sub) {
     setPage({ count: `${fmtNum(shown.length)}개` });
 
     const box = pane.querySelector('[data-promote-box]');
-    box.innerHTML = admin && observing.length ? html`<button type="button" class="btn" data-promote title="관찰 중인 규칙의 알림 전송을 시작합니다.">관찰 끝내기 ${observing.length}</button>` : '';
+    box.innerHTML = admin && observing.length ? html`<button type="button" class="btn" data-promote title="관찰 중인 규칙의 알림 전송을 시작합니다.">관찰 규칙 ${observing.length}개 끝내기</button>` : '';
     box.querySelector('[data-promote]')?.addEventListener('click', async (e) => {
       const names = observing.map((r) => r.name);
       const btn = e.currentTarget;
@@ -866,7 +863,7 @@ export async function mount(root, params, sub) {
           <td class="c-why">${e.reason}</td>
           <td class="nowrap">${e.expires_at ? ts(e.expires_at, { seconds: false }) : html`<span class="muted">없음</span>`}</td>
           <td class="nowrap">${e.review_at ? ts(e.review_at, { seconds: false }) : html`<span class="muted">없음</span>`}${overdue(e) ? html`<div class="sub warn">검토일 지남</div>` : ''}</td>
-          <td class="nowrap"><span class="mono">${e.created_by}</span><div class="sub">${fmtTime(e.created_at, { seconds: false })}</div></td>
+          <td class="nowrap"><span class="mono">${e.created_by}</span><div class="sub">${ts(e.created_at, { seconds: false })}</div></td>
           <td class="r nowrap">${e.state === 'active' ? html`<button type="button" class="btn sm" data-end="${e.id}">끝내기</button>` : ''}</td></tr>`)}</tbody></table></div>`
         : html`<div class="empty">규칙 예외가 없습니다.</div>`}
     </section>`;

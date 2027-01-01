@@ -29,6 +29,9 @@ const LOGON_TYPES = { 2: '대화형', 3: '네트워크', 4: '배치', 5: '서비
 const STATS_FIELDS = [['user', '사용자'], ['host', 'PC'], ['ip', 'IP'], ['event_id', '이벤트 ID'], ['category', '분류'],
   ['source', '소스'], ['channel', '채널'], ['provider', '공급자'], ['level', '수준']];
 const FIELD_LABEL = Object.fromEntries(STATS_FIELDS);
+// 통계 탭을 열면 바로 누를 수 있는 것: [이름, 묶을 필드들, 서로 다른 값 수]
+const STATS_QUICK = [['사용자별 접속 IP 수', ['user'], 'ip'], ['IP별 사용자 수', ['ip'], 'user'], ['PC별 이벤트 ID', ['host', 'event_id']], ['공급자별 수준', ['provider', 'level']]];
+const NUMERIC = /(^|[._])(time_taken|duration|bytes|size|count|elapsed)$/i;   // 크기를 견주는 수 — 열을 오른쪽에 맞춘다
 const INT_FIELDS = new Set(['event_id', 'level']);
 const MONO_FIELDS = new Set(['user', 'account', 'ip', 'event_id']);
 // 목록에 더 볼 열 (B-65 3단계, URL cols=): 기본 열(수준·시각·PC·채널·이벤트 ID·공급자·메시지)에 없는 것과 원본 필드 f.<경로>.
@@ -84,7 +87,8 @@ export async function mount(root, params) {
         <button class="btn primary" type="button" data-stats-run>집계</button>
       </div>
       <datalist id="stats-fields">${STATS_FIELDS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</datalist>
-      <div class="ws-out" data-stats-out><p class="muted">필드 값의 조합마다 건수와 처음·마지막 시각을 집계합니다.</p></div>
+      <div class="toolbar stats-quick" role="group" aria-label="자주 쓰는 집계">${STATS_QUICK.map(([label], i) => html`<button type="button" class="btn sm" data-stats-quick="${i}">${label}</button>`)}</div>
+      <div class="ws-out" data-stats-out><p class="muted">필드 값의 조합마다 건수와 처음·마지막 시각을 집계합니다. 지금 검색 조건이 그대로 적용됩니다.</p></div>
     </section>
     <section class="ws-pane ws-scroll ws-sheet" data-fields hidden>
       <p class="muted" data-fields-note></p>
@@ -100,7 +104,7 @@ export async function mount(root, params) {
 
   // 조건 막대(filterbar.js)의 줄에 끼우는 이 화면의 도구
   const piece = (className, content) => Object.assign(document.createElement('div'), { className, innerHTML: content });
-  const toolsEl = piece('fb-actions', html`<button class="btn ghost sm" type="button" data-export aria-haspopup="dialog" aria-expanded="false" title="내보내기">${icon('download', 18)}<span class="lbl">내보내기</span></button>`);
+  const toolsEl = piece('fb-actions', html`<button class="btn ghost sm" type="button" data-export aria-haspopup="dialog" aria-expanded="false" title="내려받기">${icon('download', 18)}<span class="lbl">내려받기</span></button>`);
   const hostsEl = piece('srv-bar', '');
   const leadEl = piece('fb-views', html`${[['list', '목록'], ['stats', '통계'], ['sessions', '세션'], ['fields', '필드']].map(([v, label]) => html`<button type="button" data-v="${v}" aria-pressed="${v === 'list'}">${label}</button>`)}`);
   leadEl.setAttribute('role', 'group');
@@ -122,15 +126,15 @@ export async function mount(root, params) {
   const nav = rowNavigator(rowsEl, { lookup: (k) => byId.get(k), more: () => { if (cursor && !loadingMore) loadMore(); } });
   const headEl = root.querySelector('[data-head]');
   const colLabel = (c) => columnLabel(c, view);
-  const extraOf = (ev) => cols.map((c, j) => ({ label: colLabel(c), value: colValue(c, ev.cols?.[j] ?? null), note: valueNote(c, ev.cols?.[j]) }));
+  const extraOf = (ev) => cols.map((c, j) => ({ label: colLabel(c), value: colValue(c, ev.cols?.[j] ?? null), note: valueNote(c, ev.cols?.[j]), numeric: NUMERIC.test(c) }));
   const rowHtml = (ev, opt = {}) => eventRow(ev, ev.id, { ...opt, extra: extraOf(ev) });
   let headFor = null;
   function renderHead() {
     const same = JSON.stringify([view?.id, cols]);
     if (headFor === same) return;   // 열이 그대로면 갈아 끼우지 않는다 (누르던 '열 제거'가 사라지지 않게)
     headFor = same;
-    headEl.innerHTML = eventHead(cols.map((c) => html`${colLabel(c)}<button type="button" class="btn ghost sm x" data-col-remove="${c}"
-      aria-label="${colLabel(c)} 열 제거" title="열 제거">${icon('close')}</button>`));
+    headEl.innerHTML = eventHead(cols.map((c) => ({ numeric: NUMERIC.test(c), head: html`${colLabel(c)}<button type="button" class="btn ghost sm x" data-col-remove="${c}"
+      aria-label="${colLabel(c)} 열 제거" title="열 제거">${icon('close')}</button>` })));
   }
   headEl.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-col-remove]');
@@ -153,18 +157,20 @@ export async function mount(root, params) {
   function noResult() {
     if (isWholeView(state.query, state.since, state.until)) return noLogs();
     const terms = parseTerms(state.query ?? '');
-    const wider = state.until ? null : TIME_RANGES[TIME_RANGES.findIndex(([k]) => k === state.since) + 1];
+    const span = (v) => { const [, n, u] = /^(\d+)([mhdw])$/.exec(v ?? '') ?? []; return n ? n * { m: 1, h: 60, d: 1440, w: 10080 }[u] : Infinity; };
+    const wider = state.until ? null : TIME_RANGES.find(([k]) => span(k) > span(state.since || '24h'));   // 목록에 없는 기간(3d)에서도 더 긴 것으로
     return html`조건에 맞는 로그가 없습니다.
       <div class="ev-try">${terms.map((t, i) => html`<button type="button" class="btn sm" data-drop="${i}" title="이 조건을 빼고 검색"><code>${formatTerm(t)}</code>${icon('close')}</button>`)}${
-        wider ? html`<button type="button" class="btn sm" data-wider="${wider[0]}">${wider[1]}로 넓히기</button>` : ''}</div>`;
+        wider ? html`<button type="button" class="btn sm" data-wider="${wider[0]}">${wider[1]}까지 넓히기</button>` : ''}</div>`;
   }
   rowsEl.addEventListener('click', (e) => {
     const b = e.target.closest('[data-drop], [data-wider]');
     if (!b) return;
-    if (b.dataset.drop) { applySentence(formatQuery(parseTerms(state.query ?? '').filter((_, i) => i !== Number(b.dataset.drop)))); return; }
+    if (b.dataset.drop) { applySentence(formatQuery(parseTerms(state.query ?? '').filter((_, i) => i !== Number(b.dataset.drop)))); bar?.focus(); return; }
     state = { ...state, since: b.dataset.wider };
     replaceParams('events', urlParams());
     showRange();
+    bar?.focus();   // 누른 단추가 사라진다
   });
 
   /** 문장이 바뀌면 보기·열·빠른 조건을 맞춘다. 불러오기 전에 부른다 — 열이 정해진 뒤 한 번만 묻게 */
@@ -635,7 +641,7 @@ export async function mount(root, params) {
       ${stats ? html`<button type="button" class="pop-item" data-x="stats">통계 표 <span class="muted">CSV</span></button>` : ''}
       <button type="button" class="pop-item" data-x="csv">로그 목록 <span class="muted">CSV</span></button>
       <button type="button" class="pop-item" data-x="jsonfile">로그 목록 <span class="muted">JSON</span></button>
-      <p class="muted pop-empty">현재 조건 기준 최대 1만 건. 내보낸 사유는 접속기록에 남습니다.</p></div>`, { align: 'end', label: '내보내기', width: 232 });
+      <p class="muted pop-empty">현재 조건 기준 최대 1만 건. 내려받은 사유는 접속기록에 남습니다.</p></div>`, { align: 'end', label: '내려받기', width: 232 });
     pop?.querySelector('button').focus();
     pop?.addEventListener('click', (ev) => {
       const kind = ev.target.closest('[data-x]')?.dataset.x;
@@ -724,7 +730,7 @@ export async function mount(root, params) {
           ${it.keys.map((k, i) => html`<td class="nowrap${MONO_FIELDS.has(res.by[i]) || res.by[i].startsWith('f.') ? ' mono' : ''}">${k ?? html`<span class="muted">(없음)</span>`}</td>`)}
           <td class="r num"><b>${fmtNum(it.n)}</b></td>${it.distinct.map((d) => html`<td class="r num">${fmtNum(d)}</td>`)}
           <td class="nowrap">${ts(it.first_ts)}</td><td class="nowrap">${ts(it.last_ts)}</td></tr>`)}</tbody></table></div>
-      ${res.truncated ? html`<p class="muted small">상위 ${fmtNum(res.limit)}개 조합만 표시합니다. 조건을 좁히거나 CSV(최대 1천 행)로 내보내세요.</p>` : ''}`
+      ${res.truncated ? html`<p class="muted small">상위 ${fmtNum(res.limit)}개 조합만 표시합니다. 조건을 좁히거나 CSV(최대 1천 행)로 내려받으세요.</p>` : ''}`
       : html`<p class="muted">조건에 맞는 로그가 없습니다.</p>`;
     statsOut.querySelectorAll('[data-stats-row]').forEach((tr) => tr.addEventListener('click', () => {
       // 그 조합으로 좁힌 목록: 값이 있는 칸만 조건으로 (빈 값을 고르는 문장은 아직 없다 — B-29)
@@ -742,6 +748,13 @@ export async function mount(root, params) {
     }));
   }
   root.querySelector('[data-stats-run]').addEventListener('click', runStats);
+  root.querySelectorAll('[data-stats-quick]').forEach((b) => b.addEventListener('click', () => {
+    const [, by, distinct] = STATS_QUICK[Number(b.dataset.statsQuick)];
+    const labelOf = (f) => STATS_FIELDS.find(([v]) => v === f)?.[1] ?? f ?? '';
+    root.querySelectorAll('[data-by]').forEach((input, i) => { input.value = labelOf(by[i]); });
+    root.querySelector('[data-distinct]').value = labelOf(distinct);
+    runStats();
+  }));
 
   // ---- 필드 탭 (B-65): 필드마다 많은 값 — 불러온 로그 기준(바로), '전체 기준'은 서버가 지금 조건 전체로(/api/stats/top).
   // 값을 누르면 좁히기(+)·제외(−) — 실제 표기(대소문자·도메인)를 몰라 0건이 나오던 것을 줄인다
@@ -766,8 +779,8 @@ export async function mount(root, params) {
       return html`<div class="field-card"><div class="field-card-head"><b>${label}</b>
           ${full[field] ? html`<span class="muted small">전체 기준</span>` : html`<button type="button" class="btn ghost sm" data-full="${field}">전체 기준</button>`}
           ${can('dashboards.edit') ? html`<button type="button" class="btn ghost sm" data-dash-field="${field}" title="상위 값 위젯을 대시보드에 추가" aria-label="${label} 상위 값을 대시보드에 추가">${icon('chartAdd')}</button>` : ''}</div>
-        ${rows.length ? html`<ul>${rows.map((r) => html`<li><span class="field-share" style="width:${Math.min(100, Math.round((r.n / (total || rows[0].n)) * 100))}%"></span><span class="field-val${MONO_FIELDS.has(field) ? ' mono' : ''}" title="${r.value}">${SHOW[field] ? SHOW[field](r.value) : r.value}</span>
-          <span class="num">${fmtNum(r.n)}${total ? html` <span class="muted">${Math.round((r.n / total) * 100)}%</span>` : ''}</span>
+        ${rows.length ? html`<ul>${rows.map((r) => html`<li><span class="field-share" style="--share:${Math.min(1, r.n / (total || rows[0].n)).toFixed(3)}"></span><span class="field-val${MONO_FIELDS.has(field) ? ' mono' : ''}" title="${r.value}">${SHOW[field] ? SHOW[field](r.value) : r.value}</span>
+          <span class="num">${fmtNum(r.n)}${total ? html`<span class="muted">${Math.round((r.n / total) * 100)}%</span>` : ''}</span>
           <span class="field-act"><button type="button" class="btn ghost icon" data-narrow="${field}" data-v="${r.value}" aria-label="${r.value} 포함" title="포함">${icon('plus')}</button>
           <button type="button" class="btn ghost icon" data-exclude="${field}" data-v="${r.value}" aria-label="${r.value} 제외" title="제외">${icon('minus')}</button></span></li>`)}</ul>`
           : html`<p class="muted small">값 없음</p>`}</div>`;

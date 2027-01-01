@@ -3,7 +3,7 @@
 //   query:  이벤트 조건 (count 일 때)
 //   up_is_good: false 면 눈에 띄게 늘었을 때, true 면 줄었을 때 비교 글이 붉다. 생략하면 늘 흐리게
 //   color:  작은 막대 색 (예: "var(--critical)", 기본 var(--data))
-// 모양: 이름 / 숫자 + 이전 기간과의 비교 / 작은 막대. 누르면 칸 전체가 그 조건의 검색
+// 모양: 이름 / 숫자 + 이전 기간과의 비교. 대시보드에 시간대별 그래프가 없을 때만 작은 막대도. 누르면 칸 전체가 그 조건의 검색
 // 실시간: count 는 새 이벤트가 오면 숫자·비교·작은 막대가 바로 바뀌고, rate 는 브라우저가 받은 속도로 갱신된다.
 import * as api from '../api.js';
 import { sparkline } from '../charts.js';
@@ -64,8 +64,8 @@ export default {
 
     const q = ctx.query(cfg);
     const color = cfg.color || 'var(--data)';
-    // 조건 없는 전체 건수의 흐름은 시간대별 그래프가 보인다 — 같은 그림을 작게 한 번 더 그리지 않는다
-    const sketch = Object.values(cfg.query || {}).some((v) => v !== '' && v != null);
+    // 시간대별 그래프가 있는 대시보드에서는 숫자와 비교만. 같은 흐름을 작게 여러 번 그리면 읽을 것만 는다
+    const sketch = !ctx.timeline();
     const [count, series] = await Promise.all([
       api.get('/api/stats/count', { ...q, compare: true }),
       sketch ? api.get('/api/stats/timeseries', { ...q, group: 'none', buckets: 24, tz_offset: tzOffset() }) : null,

@@ -38,9 +38,9 @@ export async function mount(root) {
   root.innerHTML = html`
     <h1 class="page-title">심사 대응</h1>
     <div class="toolbar filter-row">
+      <div class="grow" data-todo></div>
       <div class="seg" data-period role="group" aria-label="집계 기간">${PERIODS.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>
-      <span class="grow"></span>
-      <button type="button" class="btn primary" data-bundle>${icon('download')}증적 묶음 내려받기</button>
+      <button type="button" class="btn sm primary" data-bundle>${icon('download')}증적 묶음 내려받기</button>
     </div>
     <div data-table><div class="skeleton"></div></div>
     <p class="table-note">ISMS 태그가 있는 탐지 규칙과 그 알림의 처리 현황입니다. 증적 묶음에는 규칙 정의, 처리 기록, 파일 해시가 들어갑니다.</p>`;
@@ -53,7 +53,8 @@ export async function mount(root) {
       const data = await api.get('/api/compliance/isms', { since });
       if (my !== turn || !root.isConnected) return;
       setPage({ count: data.items.length ? `${fmtNum(data.items.length)}개 항목` : '' });
-      box.innerHTML = data.items.length ? html`${todo(data.items)}<div class="table-wrap"><table class="table isms-table">
+      root.querySelector('[data-todo]').innerHTML = todo(data.items);
+      box.innerHTML = data.items.length ? html`<div class="table-wrap"><table class="table isms-table">
         <thead><tr><th>ISMS-P 항목</th><th>번호</th><th class="r">미해결</th><th class="r">해결</th><th class="r">해결 시간(중앙값)</th><th class="r">정탐</th><th class="r">오탐</th><th>탐지 규칙</th></tr></thead>
         <tbody>${data.items.map((i) => html`<tr>
           <td class="isms-item"><b>${ITEM_NAMES[i.item] ?? `ISMS ${i.item}`}</b></td><td>${ruleTag(`ISMS ${i.item}`)}</td>
