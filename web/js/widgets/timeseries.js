@@ -11,14 +11,15 @@ function draw(body, cfg, ctx, st) {
   const series = st.series.map((s) => ({ ...s, label: seriesLabel(st.group, s.key), color: st.colors[s.key] }));
   const key = legend(series);
   const beside = ctx.side(body, key);   // 범례는 제목 줄 오른쪽에 — 차트 위에 줄을 따로 쓰지 않게
+  // 키보드로 막대를 고르는 중이면 그 칸을 이어서 (앞 그림을 지우는 순간 앞의 cursor 는 비워진다)
+  st.cursor = { at: st.cursor?.at, focus: Boolean(document.activeElement?.matches('.chart') && body.contains(document.activeElement)) };
   body.innerHTML = html`${beside ? '' : key}<div data-chart></div>`;
-  // 수준별일 때는 심각/오류가 위에 오도록 쌓는다 (서버는 1→5 순서)
-  const stack = st.group === 'level' ? [...series].reverse() : series;
   columnChart(body.querySelector('[data-chart]'), {
     buckets: st.buckets,
     intervalSec: st.intervalSec,
-    series: stack,
+    series,   // 수준별이면 심각부터 — 바닥에서 시작해야 정보가 수백 배 많아도 오류의 높이를 견줄 수 있다 (검색 화면의 그래프와 같은 순서)
     height: cfg.height || 160,
+    cursor: st.cursor,
     onSelect: (range) => ctx.drill({ ...(cfg.query || {}), ...range }),
   });
 }
@@ -36,6 +37,7 @@ export default {
       intervalSec: data.interval_sec,
       series: data.series.map((s) => ({ key: s.key, values: [...s.values], total: s.total })),
       colors: seriesColors(group, data.series.map((s) => s.key)),
+      cursor: body._live?.cursor,   // 동기화로 새로 받아도 키보드로 고르던 칸은 그대로
     };
     body._live = st;
     draw(body, cfg, ctx, st);

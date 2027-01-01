@@ -4,9 +4,8 @@
 // 단 보내는 곳(주소·계정)이 바뀌면 저장된 비밀값을 쓰지 않는다(서버가 422) → 입력하는 동안 미리 알린다 (askSecretAgain).
 import * as api from '../api.js';
 import { closeDrawer, openDrawer } from '../drawer.js';
-import { icon } from '../icons.js';
 import { jsonView } from '../jsonview.js';
-import { bindCopy, hash, tags } from '../ledger.js';
+import { bindCopy, hash, names, section, signature, state } from '../ledger.js';
 import { setPage } from '../pagebar.js';
 import { confirmModal, errorBox, fmtNum, fmtRelative, fmtTime, html, keepPlace, navigate, promptModal, toast, ts } from '../util.js';
 
@@ -129,19 +128,16 @@ async function contacts(body) {
   ]);
   count(body, `수신자 ${fmtNum(items.length)}명`);
   body.innerHTML = html`
-    <section class="card">
-      ${items.length ? html`<div class="table-wrap"><table class="table">
-        <thead><tr><th>이름</th><th>부서</th><th>이메일</th><th>전화</th><th>수신 그룹</th><th>알림</th></tr></thead>
+    ${items.length ? html`<div class="table-wrap fit"><table class="table">
+        <thead><tr><th>이름</th><th>부서</th><th>이메일</th><th>전화</th><th>수신 그룹</th></tr></thead>
         <tbody>${items.map((c) => html`<tr class="clickable ${c.is_active ? '' : 'row-done'}" data-edit="${c.id}">
-          <td class="nowrap"><button type="button" class="row-open">${c.name}</button></td>
+          <td class="nowrap run"><button type="button" class="row-open">${c.name}</button>${c.is_active ? '' : ' (알림 받지 않음)'}</td>
           <td class="nowrap">${c.department || none()}</td>
-          <td class="nowrap mono">${c.email || html`<span class="tag warn">없음</span>`}</td>
+          <td class="nowrap mono">${c.email || state('이메일 없음', 'warn')}</td>
           <td class="nowrap mono">${c.phone || none()}</td>
-          <td>${c.groups.length ? tags(c.groups) : none('없음')}</td>
-          <td class="nowrap">${c.is_active ? '받음' : '받지 않음'}</td>
+          <td>${c.groups.length ? names(c.groups) : none('없음')}</td>
         </tr>`)}</tbody></table></div>` : html`<div class="empty">등록된 수신자가 없습니다.</div>`}
-      <p class="table-note">수신자는 로그인 계정과 별개입니다. 수신 그룹에 속한 수신자만 메일을 받습니다.</p>
-    </section>`;
+    <p class="table-note">수신자는 로그인 계정과 별개입니다. 수신 그룹에 속한 수신자만 메일을 받습니다.</p>`;
 
   const edit = (c) => {
     const drawer = openDrawer({ title: c ? `수신자 수정: ${c.name}` : '수신자 추가' });
@@ -201,20 +197,17 @@ async function groups(body) {
   const byId = Object.fromEntries(people.map((p) => [p.id, p]));
   count(body, `수신 그룹 ${fmtNum(items.length)}개`);
   body.innerHTML = html`
-    <section class="card">
-      ${items.length ? html`<div class="table-wrap"><table class="table">
-        <thead><tr><th>그룹</th><th>설명</th><th>구성원</th><th class="r">메일 받는 인원</th><th>받을 최소 수준</th><th>사용</th></tr></thead>
+    ${items.length ? html`<div class="table-wrap fit"><table class="table">
+        <thead><tr><th>그룹</th><th>구성원</th><th class="r">메일 받는 인원</th><th>받을 최소 수준</th><th>사용</th></tr></thead>
         <tbody>${items.map((g) => html`<tr class="clickable" data-edit="${g.id}">
-          <td class="nowrap"><button type="button" class="row-open">${g.name}</button></td>
-          <td class="ink-2">${g.description || none()}</td>
-          <td>${g.member_ids.length ? tags(g.member_ids.map((id) => byId[id]?.name ?? id)) : none('없음')}</td>
-          <td class="r num">${g.deliverable ? fmtNum(g.deliverable) : html`<span class="tag bad">0</span>`}</td>
+          <td><button type="button" class="row-open">${g.name}</button>${g.description ? html`<div class="muted small">${g.description}</div>` : ''}</td>
+          <td>${g.member_ids.length ? names(g.member_ids.map((id) => byId[id]?.name ?? id)) : none('없음')}</td>
+          <td class="r num">${g.deliverable ? `${fmtNum(g.deliverable)}명` : state('없음', 'bad')}</td>
           <td class="nowrap">${MIN_LABEL[g.min_severity]}</td>
           <td class="nowrap">${usedBy(g.used_by, g.report_target)}</td>
         </tr>`)}</tbody></table></div>` : html`<div class="empty">등록된 수신 그룹이 없습니다.</div>`}
-      <p class="table-note"><a href="#/alerts">알림 규칙</a>의 <code>notify</code>에 그룹 이름을 지정합니다. 예: <code>notify: [운영팀, 보안팀]</code>.
-        메일 받는 인원은 '알림 받음'이고 이메일이 있는 구성원 수입니다.</p>
-    </section>`;
+    <p class="table-note"><a href="#/alerts/rules">탐지 규칙</a>의 <code>notify</code>에 그룹 이름을 지정합니다. 예: <code>notify: [운영팀, 보안팀]</code>.
+        메일 받는 인원은 '알림 받음'이고 이메일이 있는 구성원 수입니다.</p>`;
 
   const edit = (g) => {
     const drawer = openDrawer({ title: g ? `수신 그룹 수정: ${g.name}` : '수신 그룹 추가' });
@@ -228,7 +221,7 @@ async function groups(body) {
         <input class="input" data-filter placeholder="이름·부서·이메일 검색" aria-label="구성원 검색">
         <div class="check-list tall">${people.length ? people.map((p) => html`<label data-person="${`${p.name} ${p.department} ${p.email ?? ''}`.toLowerCase()}">
           <input type="checkbox" name="member" value="${p.id}" ${members.has(p.id) ? 'checked' : ''}>
-          ${p.name} <span class="muted">${p.department}</span> <span class="muted mono">${p.email ?? '(이메일 없음)'}</span>${p.is_active ? '' : html` <span class="tag dashed">받지 않음</span>`}</label>`)
+          ${p.name} <span class="muted">${p.department}</span> <span class="muted mono">${p.email ?? '(이메일 없음)'}</span>${p.is_active ? '' : html` <span class="muted">알림 받지 않음</span>`}</label>`)
           : none('등록된 수신자가 없습니다. \'수신자\' 탭에서 등록하세요.')}</div></div></div>
       <div data-error></div>
       ${formActions(g)}
@@ -277,29 +270,22 @@ async function channels(body, meta) {
   const [{ items }, tns] = await Promise.all([api.get('/api/settings/channels'), api.get('/api/settings/oracle/tnsnames')]);
   count(body, `외부 연동 ${fmtNum(items.length)}개`);
   body.innerHTML = html`
-    <section class="card">${items.length ? html`<div class="table-wrap"><table class="table">
-        <thead><tr><th>이름</th><th>종류</th><th>대상</th><th>받을 최소 수준</th><th>사용</th><th>변경</th><th>변경한 사람</th></tr></thead>
+    ${items.length ? html`<div class="table-wrap fit"><table class="table">
+        <thead><tr><th>이름</th><th>종류</th><th>대상</th><th>받을 최소 수준</th><th>사용</th><th>변경</th></tr></thead>
         <tbody>${items.map((c) => html`<tr class="clickable ${c.is_active ? '' : 'row-done'}" data-edit="${c.id}">
-          <td class="nowrap run"><button type="button" class="row-open">${c.name}</button>${c.is_active ? '' : html` <span class="tag dashed">사용 안 함</span>`}
+          <td><button type="button" class="row-open">${c.name}</button>${c.is_active ? '' : ' (사용 안 함)'}
             ${c.description ? html`<div class="muted small">${c.description}</div>` : ''}</td>
-          <td class="nowrap">${c.type === 'oracle' ? `Oracle · ${meta.oracle_modes[c.config.mode] ?? ''}` : '웹훅'}</td>
-          <td class="break mono">${c.error ? html`<span class="tag-bad">${c.error}</span>` : c.target}</td>
+          <td class="nowrap">${c.type === 'oracle' ? `Oracle, ${meta.oracle_modes[c.config.mode] ?? ''}` : '웹훅'}</td>
+          <td class="break ${c.error ? '' : 'mono'}">${c.error ? state(c.error, 'bad') : c.target}</td>
           <td class="nowrap">${MIN_LABEL[c.min_severity]}</td>
           <td class="nowrap">${usedBy(c.used_by, c.report_target)}</td>
-          <td class="nowrap" title="${fmtTime(c.updated_at)}">${fmtRelative(c.updated_at)}</td>
-          <td class="nowrap mono">${c.updated_by || none()}</td>
+          <td class="nowrap run" title="${fmtTime(c.updated_at)}">${fmtRelative(c.updated_at)} <span class="mono muted">${c.updated_by || ''}</span></td>
         </tr>`)}</tbody></table></div>` : html`<div class="empty">등록된 외부 연동이 없습니다.</div>`}
-    </section>
-    <section class="card">
-      <div class="card-head"><h2 class="card-title">Oracle tnsnames.ora</h2><span class="muted mono small">${tns.path}</span></div>
-      <div class="card-body form-stack">
-        <p class="form-note">접속 방식 'TNS 이름'에 사용합니다. Oracle 클라이언트의 tnsnames.ora 내용을 붙여 넣으세요.</p>
+    ${section('Oracle tnsnames.ora', '접속 방식 \'TNS 이름\'에 사용합니다. Oracle 클라이언트의 tnsnames.ora 내용을 붙여 넣으세요.', html`<div class="form-stack">
         <textarea class="input editor tns-editor" data-tns aria-label="tnsnames.ora 내용" spellcheck="false" placeholder="ERP_PROD =\n  (DESCRIPTION =\n    (ADDRESS = (PROTOCOL = TCP)(HOST = db.corp.local)(PORT = 1521))\n    (CONNECT_DATA = (SID = ORCL)))">${tns.text}</textarea>
         <div class="toolbar"><button type="button" class="btn" data-save-tns>저장</button>
-          <span class="form-note">별칭</span>${tns.aliases.length ? tags(tns.aliases, 'mono') : none('없음')}</div>
-        <div data-tns-msg></div>
-      </div>
-    </section>`;
+          <span class="form-note">등록된 별칭: ${tns.aliases.length ? names(tns.aliases, 'mono') : '없음'}. 저장 위치: <span class="mono">${tns.path}</span></span></div>
+        <div data-tns-msg></div></div>`)}`;
 
   const reload = () => keepPlace(body.parentElement, () => channels(body, meta));
   const saveTns = async (dropPasswords) => {
@@ -610,9 +596,8 @@ async function reportSettings(body) {
   const days = ['월', '화', '수', '목', '금', '토', '일'];
   const gone = c.targets.filter((t) => !s.targets.includes(t));   // 설정에는 있는데 그룹·웹훅이 없어진 이름
   tools(body, html`<a class="btn ghost sm" href="#/reports">보고서 이력</a>`);
-  body.innerHTML = html`
-    <section class="card"><div class="card-head"><h2 class="card-title">작성 일정과 받는 곳</h2><span class="facts"><span>시간대 <b>${s.tz}</b></span></span></div>
-      <form class="card-body form-grid card-form">
+  body.innerHTML = section('정기 작성', `정한 시각에 보고서를 만들어 저장하고 받는 곳에 보냅니다. 시각은 표시 시간대(${s.tz}) 기준입니다.`, html`
+      <form class="form-grid card-form">
         <div class="form-line"><span>일간 보고서</span><div class="toolbar">
           <label class="check-row"><input type="checkbox" name="daily" ${c.daily.enabled ? 'checked' : ''}>매일</label>
           <input class="input mono" type="time" name="daily_time" value="${c.daily.time}" aria-label="일간 보고서 시각">
@@ -630,7 +615,7 @@ async function reportSettings(body) {
           ${gone.length ? html`<div class="error-box">등록되지 않은 받는 곳에는 전송되지 않습니다: ${gone.join(', ')}. 저장하면 목록에서 제외됩니다.</div>` : ''}</div></div>
         <div data-error></div>
         <div class="form-line"><span></span><div class="toolbar"><button class="btn primary" type="submit">저장</button></div></div>
-      </form></section>`;
+      </form>`);
   const form = body.querySelector('form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -649,17 +634,14 @@ async function reportSettings(body) {
 async function smtp(body) {
   const s = await api.get('/api/settings/smtp');
   const v = s.value || {};
+  const secure = { starttls: 'STARTTLS', ssl: 'SSL/TLS' };
+  const now = s.effective;
   body.innerHTML = html`
-    <section class="card"><div class="card-head"><h2 class="card-title">적용 중인 설정</h2></div>
-      <dl class="kv policy">
-        <dt>메일 서버</dt><dd class="mono">${s.effective.host ? `${s.effective.host}:${s.effective.port}` : none('없음')}</dd>
-        <dt>보안 연결</dt><dd>${!s.effective.host ? none() : s.effective.security === 'none' ? html`<span class="tag plain">평문</span>` : html`<span class="tag tls">${{ starttls: 'STARTTLS', ssl: 'SSL/TLS' }[s.effective.security] ?? s.effective.security}</span>`}</dd>
-        <dt>설정 위치</dt><dd>${s.source === 'db' ? '환경설정 화면' : html`서버 <code>.env</code> (<code>WLM_SMTP_*</code>)`}
-          <span class="muted">${s.source === 'env' ? '호스트를 입력하고 저장하면 이 화면의 설정이 우선 적용됩니다.' : '호스트를 비우고 저장하면 서버 .env 설정이 적용됩니다.'}</span></dd>
-        ${s.updated_at ? html`<dt>마지막 변경</dt><dd>${ts(s.updated_at)} <span class="mono">${s.updated_by}</span></dd>` : ''}
-      </dl></section>
-    <section class="card"><div class="card-head"><h2 class="card-title">메일 서버 설정</h2></div>
-      <form class="card-body form-grid card-form">
+    ${section('적용 중', '', html`<dl class="kv">
+        <dt>메일 서버</dt><dd>${now.host ? html`<span class="mono">${now.host}:${now.port}</span> ${now.security === 'none' ? html`<span class="tag plain">평문</span>` : html`<span class="tag tls">${secure[now.security] ?? now.security}</span>`}` : '없음'}</dd>
+        <dt>설정 위치</dt><dd>${s.source === 'db' ? '환경설정 화면. 호스트를 비우고 저장하면 서버 .env 설정이 적용됩니다.' : html`서버 <code>.env</code> (<code>WLM_SMTP_*</code>). 호스트를 입력하고 저장하면 이 화면의 설정이 우선 적용됩니다.`}</dd>
+        ${s.updated_at ? html`<dt>마지막 변경</dt><dd>${signature(s.updated_by, s.updated_at)}</dd>` : ''}</dl>`)}
+    ${section('메일 서버 설정', '알림과 점검 보고서를 이 서버로 보냅니다.', html`<form class="form-grid card-form">
         <label>SMTP 호스트<input class="input mono" name="host" value="${v.host ?? ''}" placeholder="${s.env.host || 'smtp.corp.local'}"></label>
         <label>포트<input class="input mono short" name="port" type="number" value="${v.port ?? 587}"></label>
         <label>보안 연결<select class="select" name="security">
@@ -672,11 +654,10 @@ async function smtp(body) {
         <label>보내는 사람<input class="input mono" name="sender" value="${v.sender ?? ''}" placeholder="${s.env.sender}"></label>
         <div data-error></div>
         <div class="form-line"><span></span><div class="toolbar"><button class="btn primary" type="submit">저장</button></div></div>
-      </form></section>
-    <section class="card"><div class="card-head"><h2 class="card-title">테스트 메일</h2></div>
-      <div class="card-body form-grid card-form">
+      </form>`)}
+    ${section('테스트 메일', '적용 중인 설정으로 한 통을 보냅니다.', html`<div class="form-grid card-form">
         <div class="form-line"><span>받는 주소</span><div class="toolbar"><input class="input mono grow" data-to type="email" aria-label="테스트 메일 받는 주소"><button type="button" class="btn" data-test>보내기</button></div></div>
-        <div data-test-out></div></div></section>`;
+        <div data-test-out></div></div>`)}`;
   const form = body.querySelector('form');
   if (s.has_password) {
     // 서버 targets._smtp_moved 와 같은 판단. 호스트를 비우거나(.env 로) 계정을 비우면(인증 없음) 비밀번호가 나가지 않아 묻지 않는다
@@ -717,11 +698,10 @@ function verifyNote(b) {
   return v ? `백업은 정상이지만 마지막 복구 시험(8일 넘게 경과)이 실패했습니다. ${how}` : `백업은 정상이며 복구 시험 기록은 없습니다. ${how}`;
 }
 
-const RESULT = { ok: ['good', '정상'], bad: ['bad', '실패'], off: ['warn', '꺼짐'], none: ['dashed', '기록 없음'] };
-const result = (key, label = RESULT[key][1]) => html`<span class="tag ${RESULT[key][0]}">${label}</span>`;
+const NO_RECORD = state('기록 없음', 'warn');
 
-/** DB 백업 카드 (backup 서비스가 남긴 감사로그 기준, ADR-031): 작업마다 일정 · 결과 · 마지막 실행 · 내용 */
-function backupCard(b) {
+/** 작업마다 한 줄: 일정 · 마지막 결과와 시각 · 내용 (backup 서비스가 남긴 감사로그 기준, ADR-031) */
+function backupJobs(b) {
   const sch = b.schedule;
   const last = b.last_backup;
   const v = b.last_verify;
@@ -729,66 +709,65 @@ function backupCard(b) {
   const r = b.replica;
   const copied = r?.enabled ? r.last : null;
   const counts = (c) => (c ? Object.entries(c).map(([k, n]) => `${k} ${fmtNum(n)}`).join(', ') : '');
-  const when = (x) => (x ? html`${ts(x.at)} <span class="muted">${fmtRelative(x.at)}</span>` : none());
-  const line = (name, plan, state, at, detail) => html`<tr><td class="nowrap"><b>${name}</b></td><td class="nowrap ink-2">${plan}</td><td class="nowrap">${state}</td>
-    <td class="nowrap run">${at}</td><td class="break run">${detail}</td></tr>`;
-  return html`<section class="card">
-    <div class="card-head"><h2 class="card-title">DB 백업과 복구 시험</h2><span class="facts"><span>시간대 <b>${sch.tz}</b></span><span>보관 <b>최근 ${sch.keep}개</b></span></span></div>
-    ${b.problems.length ? html`<div class="notes">${b.problems.map((t) => html`<div class="error-box">${t}</div>`)}</div>` : html`<p class="state-line">${icon('check')}${verifyNote(b)}</p>`}
+  const when = (x, good, label = '실패') => (!x ? NO_RECORD : html`${good ? '' : html`${state(label, 'bad')} `}${ts(x.at, { seconds: false })} <span class="muted">${fmtRelative(x.at)}</span>`);
+  const line = (name, plan, at, detail) => html`<tr><td class="nowrap"><b>${name}</b></td><td class="nowrap">${plan}</td><td class="nowrap run">${at}</td><td class="break run">${detail}</td></tr>`;
+  return html`${b.problems.length ? '' : html`<p class="form-note">${verifyNote(b)}</p>`}
     <div class="table-wrap"><table class="table">
-      <thead><tr><th>작업</th><th>일정</th><th>결과</th><th>마지막 실행</th><th>내용</th></tr></thead>
+      <thead><tr><th>작업</th><th>일정</th><th>마지막 실행</th><th>내용</th></tr></thead>
       <tbody>
-        ${line('백업', `매일 ${sch.time}`, last ? result('ok', '완료') : result('none'), when(last), last ? html`<span class="mono">backups/${last.file}</span>
-          <span class="muted">${mb(last.bytes)}, ${fmtNum(last.seconds)}초</span> ${hash(last.sha256, 12)}` : none())}
-        ${line('복구 시험', sch.verify_day ? `매주 ${sch.verify_day}요일 (임시 DB)` : '자동 실행 꺼짐', v ? result(v.ok ? 'ok' : 'bad', v.ok ? '성공' : '실패') : result('none'), when(v),
-          v ? html`<span class="mono">${v.file}</span> <span class="muted">${v.ok ? counts(v.counts) : v.reason ?? ''}</span>` : none())}
-        ${line('외부 저장소 복제', r?.enabled ? '매일 백업 후' : none(), !r?.enabled ? result('off') : copied ? result(copied.ok ? 'ok' : 'bad') : result('none'), when(copied),
-          !r?.enabled ? html`<span class="muted">백업·보관 파일이 이 서버 디스크에만 있습니다. NAS 등을 마운트하고 <code>WLM_REPLICA=on</code>, <code>WLM_REPLICA_DIR</code>을 설정하세요(docs/AIRGAP.md).</span>`
+        ${line('백업', `매일 ${sch.time}`, when(last, true), last ? html`<span class="mono">backups/${last.file}</span>
+          <span class="muted">${mb(last.bytes)}, ${fmtNum(last.seconds)}초</span> ${hash(last.sha256, 12)}` : none(`최근 ${sch.keep}개를 보관합니다.`))}
+        ${line('복구 시험', sch.verify_day ? `매주 ${sch.verify_day}요일` : none('꺼짐'), when(v, v?.ok),
+          v ? html`<span class="mono">${v.file}</span> <span class="muted">${v.ok ? counts(v.counts) : v.reason ?? ''}</span>` : none('최근 백업을 임시 DB에 복원해 봅니다.'))}
+        ${line('외부 저장소 복제', r?.enabled ? '매일 백업 후' : none('꺼짐'), r?.enabled ? when(copied, copied?.ok) : none(),
+          !r?.enabled ? html`백업과 보관 파일이 이 서버 디스크에만 있습니다. NAS 등을 마운트하고 <code>WLM_REPLICA=on</code>, <code>WLM_REPLICA_DIR</code>을 설정하세요(docs/AIRGAP.md).`
             : copied ? html`<span class="muted">신규 ${fmtNum(copied.copied ?? 0)}개, 만료 삭제 ${fmtNum(copied.deleted ?? 0)}개, 복제본 ${fmtNum(copied.files ?? 0)}개${copied.error ? `. ${copied.error}` : ''}</span>` : none())}
-        ${re ? line('복원', none('수동'), html`<span class="tag">복원됨</span>`, when(re), html`<span class="mono">${re.file}</span>${re.safety_dump ? html` <span class="muted">복원 전 DB: <span class="mono">backups/${re.safety_dump}</span></span>` : ''}`) : ''}
+        ${re ? line('복원', none('수동'), when(re, true), html`<span class="mono">${re.file}</span>${re.safety_dump ? html` <span class="muted">복원 전 DB: <span class="mono">backups/${re.safety_dump}</span></span>` : ''}`) : ''}
       </tbody></table></div>
-    <details class="card-foot"><summary>수동 실행 명령</summary>
-      <dl class="kv commands"><dt>백업</dt><dd><code>docker compose exec backup backup.sh backup</code></dd>
+    <details class="more"><summary>수동 실행 명령</summary>
+      <dl class="kv"><dt>백업</dt><dd><code>docker compose exec backup backup.sh backup</code></dd>
         <dt>복구 시험</dt><dd><code>docker compose exec backup backup.sh verify</code></dd>
         <dt>복제</dt><dd><code>docker compose exec backup backup.sh replicate</code></dd></dl>
-      <p class="form-note">암호화 키가 있는 <code>.env</code>는 백업과 따로 보관하세요.</p></details>
-  </section>`;
+      <p class="form-note">암호화 키가 있는 <code>.env</code>는 백업과 따로 보관하세요.</p></details>`;
 }
 
-/** 기록 종류별 보관기간과 법정 최소 (ADR-040) — 짧게 설정했으면 붉은 태그 */
+/** 로그가 지나가는 길: 검색되는 기간과 압축 파일로 남는 기간을 길이로 — 90일과 1년의 차이가 숫자보다 먼저 보인다 */
+function lifeBar(p) {
+  const kept = p.archiving ? p.retention_days - p.db_retention_days : 0;
+  const tierMax = p.max_keep_days > p.retention_days;
+  return html`<ol class="life">
+    <li class="db" style="flex-grow:${Number(p.db_retention_days)}"><b>DB ${fmtNum(p.db_retention_days)}일</b><small>화면에서 바로 검색</small></li>
+    ${kept > 0 ? html`<li class="file" style="flex-grow:${Number(kept)}"><b>보관 파일 ${fmtNum(p.retention_days)}일까지</b><small>압축 파일(.jsonl.gz)과 SHA-256. 복원하면 검색 가능</small></li>` : ''}
+    <li class="end"><b>삭제</b><small>${tierMax ? `등급에 따라 최대 ${fmtNum(p.max_keep_days)}일` : '감사 로그에 기록'}</small></li></ol>`;
+}
+
+/** 기록 종류별 보관기간과 법정 최소 (ADR-040) */
 function retentionKinds(p) {
-  if (!p.audit_retention_days) return '';   // 옛 서버 (보관 등급 설정 오류는 경고 목록에도 있지만 아래 '로그 보관 등급' 에 한 번만 보인다)
+  if (!p.audit_retention_days) return '';   // 옛 서버
   const L = p.legal;
   const rows = [
     ['로그 (접속기록)', p.retention_days, L.log_days, 'WLM_RETENTION_DAYS', `1년 이상. 민감정보(진료정보) 처리 시스템은 ${L.sensitive_log_days / 365}년 이상`],
     ['알림 이력·처리 기록', p.alert_retention_days, null, 'WLM_ALERT_RETENTION_DAYS', '미설정 시 로그와 동일'],
-    ['감사 로그 (이 시스템의 접속·권한 변경)', p.audit_retention_days, L.audit_days, 'WLM_AUDIT_RETENTION_DAYS', '권한 부여·변경·말소 기록 3년 이상'],
+    ['감사 로그', p.audit_retention_days, L.audit_days, 'WLM_AUDIT_RETENTION_DAYS', '권한 부여·변경·말소 기록 3년 이상'],
     ['점검 보고서', p.report_retention_days, L.log_days, 'WLM_REPORT_RETENTION_DAYS', '점검 증적'],
   ];
-  const warnings = p.warnings.filter((t) => !p.tier_error || !t.includes(p.tier_error));
-  return html`<section class="card"><div class="card-head"><h2 class="card-title">기록 종류별 보관기간</h2></div>
-    ${warnings.length ? html`<div class="notes">${warnings.map((t) => html`<div class="error-box">${t}</div>`)}</div>` : ''}
-    <div class="table-wrap"><table class="table">
-      <thead><tr><th>기록</th><th class="r">보관</th><th class="r">법정 최소</th><th>판정</th><th>기준</th><th>설정</th></tr></thead>
+  return html`<div class="table-wrap"><table class="table">
+      <thead><tr><th>기록</th><th class="r">보관</th><th class="r">법정 최소</th><th>기준</th><th>설정</th></tr></thead>
       <tbody>${rows.map(([label, days, min, env, note]) => html`<tr>
-        <td>${label}</td>
-        <td class="r num">${fmtNum(days)}일</td>
-        <td class="r num ${min ? '' : 'muted'}">${min ? `${fmtNum(min)}일` : '–'}</td>
-        <td class="nowrap">${!min ? none() : days < min ? html`<span class="tag bad">미달</span>` : html`<span class="tag good">충족</span>`}</td>
-        <td class="ink-2">${note}</td>
+        <td class="nowrap">${label}</td>
+        <td class="r num nowrap run">${min && days < min ? html`${state('미달', 'bad')} ` : ''}${fmtNum(days)}일</td>
+        <td class="r num nowrap ${min ? '' : 'muted'}">${min ? `${fmtNum(min)}일` : '–'}</td>
+        <td>${note}</td>
         <td><code>${env}</code></td></tr>`)}</tbody></table></div>
-    ${!L.sensitive && p.retention_days < L.sensitive_log_days ? html`<p class="table-note">민감정보(진료정보) 처리 시스템의 접속기록은
+    ${!L.sensitive && p.retention_days < L.sensitive_log_days ? html`<p class="form-note">민감정보(진료정보) 처리 시스템의 접속기록은
       <code>WLM_SENSITIVE_ACCESS_LOG=on</code>과 <code>WLM_RETENTION_DAYS</code> ${fmtNum(L.sensitive_log_days)} 이상으로 설정하거나,
-      해당 로그만 보관 등급으로 ${fmtNum(L.sensitive_log_days)}일 이상 보관하세요(개인정보의 안전성 확보조치 기준 제8조).</p>` : ''}</section>`;
+      해당 로그만 보관 등급으로 ${fmtNum(L.sensitive_log_days)}일 이상 보관하세요(개인정보의 안전성 확보조치 기준 제8조).</p>` : ''}`;
 }
 
 /** 이벤트 보관 등급 (B-70): config/retention.yaml — 화면은 조회만 */
 function retentionTiers(p) {
   if (!('tiers' in p)) return '';   // 옛 서버
-  return html`<section class="card"><div class="card-head"><h2 class="card-title">로그 보관 등급</h2><span class="muted mono small">${p.tier_file}</span></div>
-    ${p.tier_error || p.tier_notes.length ? html`<div class="notes">
-      ${p.tier_error ? html`<div class="error-box">설정 오류로 보관 파일 생성과 삭제가 중지되었습니다. 로그는 DB에 유지됩니다. 오류: ${p.tier_error}</div>` : ''}
-      ${p.tiers.length ? p.tier_notes.map((t) => html`<div class="warn-box">${t}</div>`) : ''}</div>` : ''}
+  return html`<h3>보관 등급</h3>
     <div class="table-wrap"><table class="table">
       <thead><tr><th>등급</th><th>검색 문장</th><th class="r">보관</th></tr></thead>
       <tbody>${p.tiers.map((t) => html`<tr>
@@ -797,66 +776,89 @@ function retentionTiers(p) {
         <td class="r num nowrap">${fmtNum(t.keep_days)}일</td></tr>`)}
         <tr><td class="nowrap">기본</td><td class="muted">${p.tiers.length ? '등급에 해당하지 않는 로그' : '모든 로그 (설정된 등급 없음)'}</td><td class="r num nowrap">${fmtNum(p.retention_days)}일</td></tr>
       </tbody></table></div>
-    <p class="table-note">여러 등급에 해당하는 로그는 가장 긴 기간을 적용합니다. 기간을 늘리면 기존 보관 파일에도 적용되고, 줄이면 새로 만드는 파일부터 적용됩니다.</p></section>`;
+    <p class="form-note">여러 등급에 해당하는 로그는 가장 긴 기간을 적용합니다. 기간을 늘리면 기존 보관 파일에도 적용되고, 줄이면 새로 만드는 파일부터 적용됩니다. 설정 파일: <span class="mono">${p.tier_file}</span></p>`;
+}
+
+/** 쌓인 로그: DB 의 달과 보관 파일을 한 표에, 최근 달부터. 어디에 있든 '그 달의 로그'다 */
+function stored(s) {
+  const rows = s.partitions.reduce((n, x) => n + x.rows_estimate, 0);
+  const bytes = (list) => mb(list.reduce((n, x) => n + x.bytes, 0));
+  // 아직 오지 않은 달의 빈 파티션은 '쌓인 로그'가 아니다 — 표 아래 한 줄로
+  const ahead = s.partitions.filter((x) => !x.rows_estimate && new Date(x.from) > new Date());
+  const month = (from, to) => html`<td class="nowrap" title="${day(from)} ~ ${day(to)}">${from.slice(0, 7)}</td>`;
+  const months = [
+    ...s.partitions.filter((x) => !ahead.includes(x)).map((x) => ({ from: x.from, to: x.to, db: x })),
+    ...s.archives.map((a, i) => ({ from: a.from, to: a.to, file: a, restore: s.archives.findIndex((b) => b.partition === a.partition) === i })),
+  ].sort((x, y) => new Date(y.from) - new Date(x.from) || Boolean(y.db) - Boolean(x.db));
+  return html`<p class="stored"><span>DB <b>약 ${fmtNum(rows)}건</b> ${bytes(s.partitions)}</span><span>보관 파일 ${s.archives.length ? html`<b>${fmtNum(s.archives.length)}개</b> ${bytes(s.archives)}` : html`<b>없음</b> DB 보관기간이 지난 달부터 자동 생성`}</span></p>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>달</th><th>위치</th><th class="r">건수</th><th class="r">크기</th><th>유지 기한</th><th>파티션·파일</th><th><span class="sr-only">복원</span></th></tr></thead>
+      <tbody>${months.map(({ from, to, db: x, file: a, restore }) => (x ? html`<tr>
+          ${month(from, to)}<td class="nowrap">DB</td>
+          <td class="r num nowrap">${x.rows_estimate ? `약 ${fmtNum(x.rows_estimate)}` : '0'}</td><td class="r num nowrap">${mb(x.bytes)}</td>
+          <td class="nowrap">${x.hold_until ? html`<span title="복원한 파티션">${day(x.hold_until)} (복원본)</span>` : none()}</td>
+          <td class="nowrap mono">${x.name}</td><td></td></tr>` : html`<tr>
+          ${month(from, to)}<td class="nowrap run">보관 파일${a.tier ? ` (${a.tier_name || a.tier})` : ''}</td>
+          <td class="r num nowrap">${fmtNum(a.rows)}</td><td class="r num nowrap">${mb(a.bytes)}</td>
+          <td class="nowrap" title="${fmtNum(a.keep_days)}일">${a.expires_at ? day(a.expires_at) : none()}</td>
+          <td class="break run" title="생성 ${fmtTime(a.created_at)}"><span class="mono">${a.file}</span> ${a.exists ? hash(a.sha256, 12) : state('파일 없음', 'bad')}</td>
+          <td class="nowrap r run row-acts">${restore ? html`<button type="button" class="btn ghost sm" data-restore="${a.partition}" title="같은 달의 등급별 보관 파일도 함께 복원합니다.">복원</button>` : ''}</td></tr>`))}</tbody></table></div>
+    <p class="form-note">${ahead.length ? html`다음 달 파티션은 미리 만들어 둡니다: <span class="mono">${ahead.map((x) => x.name).sort().join(', ')}</span>. ` : ''}보관 파일 위치(백업 대상): <span class="mono">${s.policy.archive_dir}</span></p>`;
 }
 
 /** 감사로그 위·변조 증명 (B-71): 해시 체인의 마지막 검증, 체인 머리, DB 밖 앵커 */
-function integrityCard(g) {
-  if (!g) return '';
+function integrityFacts(g) {
   const v = g.last_verify;
   const d = v?.detail || {};
-  const more = v && !d.ok ? (d.problems || []).slice(1) : [];
-  return html`<section class="card">
-    <div class="card-head"><h2 class="card-title">감사 로그 위·변조 검증</h2><button class="btn sm" type="button" data-chain-verify>지금 검증</button></div>
-    ${g.notices?.length || more.length ? html`<div class="notes">${(g.notices || []).map((n) => html`<div class="${n.level === 'bad' ? 'error-box' : 'warn-box'}">${n.text}</div>`)}
-      ${more.map((t) => html`<div class="error-box">${t}</div>`)}</div>` : ''}
-    <dl class="kv policy" data-chain>
-      <dt>마지막 검증</dt><dd>${v ? html`${ts(v.at)} ${d.ok ? result('ok') : result('bad', '위·변조 의심')}` : html`${result('none')} <span class="muted">매일 자동 실행됩니다.</span>`}</dd>
-      ${v ? html`<dt>검증 범위</dt><dd class="num">감사 로그 ${fmtNum(d.rows ?? 0)}행, 앵커 ${fmtNum(d.anchors_checked ?? 0)}개 대조${d.anchors_expired ? `, 보관기간이 지난 앵커 ${fmtNum(d.anchors_expired)}개` : ''}${d.events_hours ? `, 수집 로그 다이제스트 ${fmtNum(d.events_hours)}시간` : ''}</dd>` : ''}
+  return html`<dl class="kv">
+      <dt>마지막 검증</dt><dd>${v ? html`${d.ok ? '이상 없음' : state('위·변조 의심', 'bad')} ${ts(v.at, { seconds: false })}` : html`${NO_RECORD} 매일 자동 실행됩니다.`}</dd>
+      ${v ? html`<dt>검증 범위</dt><dd>감사 로그 ${fmtNum(d.rows ?? 0)}행, 앵커 ${fmtNum(d.anchors_checked ?? 0)}개 대조${d.anchors_expired ? `, 보관기간이 지난 앵커 ${fmtNum(d.anchors_expired)}개` : ''}${d.events_hours ? `, 수집 로그 다이제스트 ${fmtNum(d.events_hours)}시간` : ''}</dd>` : ''}
       ${d.superseded?.length ? html`<dt>DB 복원</dt><dd>DB 복원으로 무효가 된 앵커 ${fmtNum(d.superseded.length)}개를 대조에서 제외했습니다. 복원 기록: 감사 로그 <span class="mono">#${d.superseded[0].restore_id}</span></dd>` : ''}
       <dt>체인 머리</dt><dd>${g.head ? html`<span class="mono">#${g.head.last_id}</span> ${hash(g.head.last_hash, 24)}` : none('없음')}</dd>
-      <dt>앵커</dt><dd>${fmtNum(g.anchors)}개 ${g.last_anchor ? html`<span class="muted">마지막</span> ${ts(g.last_anchor.at)}` : ''}
-        ${g.replica ? '' : html`<span class="muted">외부 저장소 복제가 꺼져 있어 이 서버 디스크에만 있습니다.</span>`}</dd>
+      <dt>앵커</dt><dd>${fmtNum(g.anchors)}개${g.last_anchor ? html`, 마지막 ${ts(g.last_anchor.at, { seconds: false })}` : ''}${g.replica ? '' : '. 외부 저장소 복제가 꺼져 있어 이 서버 디스크에만 있습니다.'}</dd>
     </dl>
-    <p class="table-note">감사 로그를 SHA-256 해시 체인으로 연결하고 매일 검증합니다. 마지막 번호와 해시(앵커)는 보관 폴더의 <code>integrity-*.json</code>과 점검 보고서 메일에도 기록합니다.
-      서버 명령: <code>python -m app.cli verify-chain</code>, 복제본 앵커 대조: <code class="nowrap">--anchors 폴더</code></p>
-  </section>`;
+    <p class="form-note">마지막 번호와 해시(앵커)는 보관 폴더의 <code>integrity-*.json</code>과 점검 보고서 메일에도 기록합니다.
+      서버 명령: <code>python -m app.cli verify-chain</code>, 복제본 앵커 대조: <code class="nowrap">--anchors 폴더</code></p>`;
+}
+
+/** 이 화면의 문제를 한 곳에. 구역 안에서는 되풀이하지 않는다 → [글, 오류인지] */
+function retentionProblems(s, g) {
+  const p = s.policy;
+  const d = g?.last_verify?.detail;
+  return [
+    ...s.backup.problems.map((t) => [t, true]),
+    ...(g?.notices || []).map((n) => [n.text, n.level === 'bad']),
+    ...(d && !d.ok ? (d.problems || []).slice(1).map((t) => [t, true]) : []),
+    ...(p.warnings || []).filter((t) => !p.tier_error || !t.includes(p.tier_error)).map((t) => [t, true]),
+    ...(p.tier_error ? [[`보관 등급 설정 오류로 보관 파일 생성과 삭제가 중지되었습니다. 로그는 DB에 유지됩니다. 오류: ${p.tier_error}`, true]] : []),
+    ...(p.tiers?.length ? p.tier_notes.map((t) => [t, false]) : []),
+  ];
 }
 
 // ================================================================ 보안 연결 (B-31 1단계, 읽기 전용)
 // 바꾸는 것은 .env·인증서 파일·cli — 여기서는 지금 상태와 평문으로 보내는 PC 를 보인다
 async function tlsSettings(body) {
   const t = await api.get('/api/settings/tls');
-  const on = html`<span class="status online"><span class="dot"></span>열림</span>`;
-  const off = (text) => html`<span class="status offline"><span class="dot"></span>${text}</span>`;
   const tag = (tls) => (tls ? html`<span class="tag tls">TLS</span>` : html`<span class="tag plain">평문</span>`);
+  const path = (name, tls, port, open, closed) => html`<tr class="${open ? '' : 'row-done'}"><td class="nowrap">${name}</td><td>${tag(tls)}</td><td class="mono nowrap">${port}</td><td class="nowrap">${open ? '열림' : closed}</td></tr>`;
   body.innerHTML = html`
-    ${t.problems?.length ? html`<div class="notes loose">${t.problems.map((p) => html`<div class="${p.level === 'error' ? 'error-box' : 'warn-box'}">${p.text}</div>`)}</div>` : ''}
-    <section class="card"><div class="card-head"><h2 class="card-title">전송 구간</h2></div>
-      <div class="table-wrap"><table class="table">
+    ${t.problems?.length ? html`<div class="notes">${t.problems.map((p) => html`<div class="${p.level === 'error' ? 'error-box' : 'warn-box'}">${p.text}</div>`)}</div>` : ''}
+    ${section('전송 구간', t.enabled ? '' : html`TLS가 꺼져 있습니다. 설정 방법: docs/AIRGAP.md §7.5 (<code>WLM_TLS=on</code>)`, html`<div class="table-wrap"><table class="table">
         <thead><tr><th>구간</th><th>전송</th><th>포트·프로토콜</th><th>상태</th></tr></thead>
-        <tbody>
-          <tr><td>화면·API</td><td>${tag(t.enabled)}</td><td class="mono">${t.listeners.web}</td><td>${on}</td></tr>
-          <tr><td>에이전트 수집 (암호화)</td><td>${tag(true)}</td><td class="mono">${t.listeners.ingest_tls_port}</td><td>${t.enabled ? on : off('꺼짐')}</td></tr>
-          <tr><td>에이전트 수집 (평문)</td><td>${tag(false)}</td><td class="mono">${t.listeners.ingest_port}</td><td>${t.listeners.ingest_plain ? on : off('차단됨')}</td></tr>
-        </tbody></table></div>
-      ${t.enabled ? '' : html`<p class="table-note">TLS가 꺼져 있습니다. 설정 방법: docs/AIRGAP.md §7.5 (<code>WLM_TLS=on</code>)</p>`}</section>
-    ${t.enabled ? html`<section class="card"><div class="card-head"><h2 class="card-title">서버 인증서</h2>
-        ${t.ca_download ? html`<button type="button" class="btn sm" data-ca title="사내 PC와 브라우저에 신뢰할 CA로 배포할 때 사용합니다.">CA 인증서 내려받기</button>` : ''}</div>
-      <dl class="kv policy" data-cert>
-        <dt>DNS 이름</dt><dd>${t.dns_names.length ? tags(t.dns_names, 'mono') : none('없음')}</dd>
-        ${t.ip_names.length ? html`<dt>IP 주소</dt><dd>${tags(t.ip_names, 'mono')}</dd>` : ''}
-        <dt>만료</dt><dd>${t.not_after ? html`${ts(t.not_after, { seconds: false })} <span class="${t.days_left <= 30 ? 'tag bad' : 'muted'}">${t.days_left < 0 ? '만료됨' : `${fmtNum(t.days_left)}일 남음`}</span>` : none()}</dd>
+        <tbody>${path('화면·API', t.enabled, t.listeners.web, true)}
+          ${path('에이전트 수집 (암호화)', true, t.listeners.ingest_tls_port, t.enabled, '꺼짐')}
+          ${path('에이전트 수집 (평문)', false, t.listeners.ingest_port, t.listeners.ingest_plain, '차단됨')}</tbody></table></div>`)}
+    ${t.enabled ? section('서버 인증서', '에이전트와 브라우저가 이 서버를 확인하는 인증서입니다.', html`<dl class="kv" data-cert>
+        <dt>만료</dt><dd>${t.not_after ? html`${ts(t.not_after, { seconds: false })} ${state(t.days_left < 0 ? '만료됨' : `${fmtNum(t.days_left)}일 남음`, t.days_left <= 30 ? 'bad' : 'quiet')}` : none()}</dd>
+        <dt>에이전트 확인</dt><dd>${t.ca_ok ? '가능' : state('불가', 'bad')}. 에이전트가 CA와 이름으로 이 서버를 확인할 수 있는지 판단합니다.</dd>
+        <dt>DNS 이름</dt><dd>${t.dns_names.length ? names(t.dns_names, 'mono') : none('없음')}</dd>
+        ${t.ip_names.length ? html`<dt>IP 주소</dt><dd>${names(t.ip_names, 'mono')}</dd>` : ''}
         <dt>서버 지문</dt><dd>${hash(t.cert_sha256, 64)}</dd>
         <dt>CA 지문</dt><dd>${hash(t.ca_sha256, 64)}</dd>
-        <dt>에이전트 확인</dt><dd>${t.ca_ok ? html`<span class="tag good">가능</span>` : html`<span class="tag bad">불가</span>`} <span class="muted">에이전트가 CA와 이름으로 이 서버를 확인할 수 있는지 판단합니다.</span></dd>
         <dt>HSTS</dt><dd class="${t.hsts_max_age == null ? '' : 'mono'}">${t.hsts_max_age == null ? '보내지 않음' : `max-age=${t.hsts_max_age}`}</dd>
-      </dl></section>` : ''}
-    <section class="card"><div class="card-head"><h2 class="card-title">평문으로 보내는 PC</h2>
-        <span class="facts"><span>최근 7일 <b class="num">${fmtNum(t.plain_pcs.length)} / ${fmtNum(t.pcs)}대</b></span></span></div>
-      ${t.plain_pcs.length ? html`<div class="card-body">${tags(t.plain_pcs.slice(0, 200), t.enabled ? 'plain' : 'mono')}</div>
-        ${t.enabled ? html`<p class="table-note">TLS 설치 묶음으로 다시 설치한 뒤 평문 수집을 차단하세요(docs/AIRGAP.md §7.5).</p>` : ''}`
-        : html`<div class="empty">평문으로 보내는 PC가 없습니다.</div>`}</section>`;
+      </dl>`, t.ca_download ? html`<button type="button" class="btn sm" data-ca title="사내 PC와 브라우저에 신뢰할 CA로 배포할 때 사용합니다.">CA 인증서 내려받기</button>` : '') : ''}
+    ${section('평문으로 보내는 PC', `최근 7일에 로그를 보낸 ${fmtNum(t.pcs)}대 중 ${fmtNum(t.plain_pcs.length)}대입니다.${t.enabled && t.plain_pcs.length ? ' TLS 설치 묶음으로 다시 설치한 뒤 평문 수집을 차단하세요(docs/AIRGAP.md §7.5).' : ''}`,
+    t.plain_pcs.length ? html`<p>${names(t.plain_pcs.slice(0, 200), 'mono')}</p>` : html`<p class="form-note">평문으로 보내는 PC가 없습니다.</p>`)}`;
   const cert = body.querySelector('[data-cert]');
   if (cert) bindCopy(cert);
   body.querySelector('[data-ca]')?.addEventListener('click', async (e) => {
@@ -880,50 +882,15 @@ async function tlsSettings(body) {
 async function retention(body) {
   const [s, chain] = await Promise.all([api.get('/api/settings/retention'), api.get('/api/settings/integrity').catch(() => null)]);
   const p = s.policy;
-  const tierMax = p.max_keep_days > p.retention_days;
+  const problems = retentionProblems(s, chain);
   body.innerHTML = html`<div data-retention>
-    ${backupCard(s.backup)}
-    ${integrityCard(chain)}
-    <section class="card">
-      <div class="card-head"><h2 class="card-title">로그 로테이션</h2>
-        <button type="button" class="btn sm" data-rotate>지금 실행</button></div>
-      <div class="notes" data-msg></div>
-      <ol class="rotation">
-        <li><b>DB</b><span class="num">최근 ${fmtNum(p.db_retention_days)}일</span><small>화면에서 검색 가능</small></li>
-        <li><b>보관 파일</b><span class="num">${p.archiving ? `${fmtNum(p.retention_days)}일까지${tierMax ? ` (등급 최대 ${fmtNum(p.max_keep_days)}일)` : ''}` : '사용 안 함'}</span><small>압축(.jsonl.gz)과 SHA-256</small></li>
-        <li><b>삭제</b><span class="num">${fmtNum(p.retention_days)}일 후${tierMax ? ' (등급별 기간 적용)' : ''}</span><small>감사 로그에 기록</small></li>
-      </ol>
-      <p class="table-note">1시간마다 자동 실행되며 월 단위로 처리합니다. 기간은 서버 <code>.env</code>의
-        <code>WLM_DB_RETENTION_DAYS</code>, <code>WLM_RETENTION_DAYS</code>로 설정합니다. 보관 파일 위치(백업 대상): <code>${p.archive_dir}</code></p>
-    </section>
-    <section class="card"><div class="card-head"><h2 class="card-title">보관 파일 ${s.archives.length ? html`<span class="muted num">${fmtNum(s.archives.length)}</span>` : ''}</h2>
-        <button type="button" class="btn sm" data-verify>보관 파일 무결성 확인</button></div>
-      <div class="notes" data-archive-msg></div>
-      ${s.archives.length ? html`<div class="table-wrap"><table class="table">
-        <thead><tr><th>파일</th><th>등급</th><th>기간</th><th class="r">건수</th><th class="r">크기</th><th>만료</th><th>SHA-256</th><th><span class="sr-only">복원</span></th></tr></thead>
-        <tbody>${s.archives.map((a, i) => html`<tr>
-          <td class="nowrap mono run" title="생성 ${fmtTime(a.created_at)}">${a.file}${a.exists ? '' : html` <span class="tag bad">파일 없음</span>`}</td>
-          <td class="nowrap">${a.tier ? a.tier_name || a.tier : none('기본')}</td>
-          <td class="nowrap mono ink-2 run">${day(a.from)} ~ ${day(a.to)}</td>
-          <td class="r num">${fmtNum(a.rows)}</td>
-          <td class="r num nowrap">${mb(a.bytes)}</td>
-          <td class="nowrap mono" title="${fmtNum(a.keep_days)}일">${a.expires_at ? day(a.expires_at) : none()}</td>
-          <td class="nowrap">${hash(a.sha256, 12)}</td>
-          <td class="nowrap r run row-acts">${s.archives.findIndex((b) => b.partition === a.partition) === i
-            ? html`<button type="button" class="btn ghost sm" data-restore="${a.partition}" title="같은 달의 등급별 보관 파일도 함께 복원합니다.">복원</button>` : ''}</td>
-        </tr>`)}</tbody></table></div>` : html`<div class="empty">보관 파일이 없습니다. DB 보관기간이 지난 달부터 자동 생성됩니다.</div>`}</section>
-    <section class="card"><div class="card-head"><h2 class="card-title">DB 로그 (월 파티션)</h2></div>
-      <div class="table-wrap"><table class="table">
-        <thead><tr><th>파티션</th><th>기간</th><th class="r">건수(추정)</th><th class="r">크기</th><th>보존</th></tr></thead>
-        <tbody>${s.partitions.map((x) => html`<tr>
-          <td class="nowrap mono">${x.name}</td>
-          <td class="nowrap mono ink-2 run">${day(x.from)} ~ ${day(x.to)}</td>
-          <td class="r num">${fmtNum(x.rows_estimate)}</td>
-          <td class="r num nowrap">${mb(x.bytes)}</td>
-          <td class="nowrap">${x.hold_until ? html`<span class="tag" title="복원한 파티션">${day(x.hold_until)}까지</span>` : none()}</td>
-        </tr>`)}</tbody></table></div></section>
-    ${retentionKinds(p)}
-    ${retentionTiers(p)}</div>`;
+    ${problems.length ? html`<div class="notes">${problems.map(([t, bad]) => html`<div class="${bad ? 'error-box' : 'warn-box'}">${t}</div>`)}</div>` : ''}
+    ${section('쌓인 로그', '최근 달은 DB에, 지난 달은 압축한 보관 파일에 있습니다.', html`<div data-archive-msg></div>${stored(s)}`,
+    html`<button type="button" class="btn sm" data-verify>보관 파일 무결성 확인</button>`)}
+    ${section('보관 기간', html`1시간마다 월 단위로 옮기고 지웁니다. 기간은 서버 <code>.env</code>의 <code>WLM_DB_RETENTION_DAYS</code>, <code>WLM_RETENTION_DAYS</code>로 설정합니다.`,
+    html`<div data-msg></div>${lifeBar(p)}${retentionKinds(p)}${retentionTiers(p)}`, html`<button type="button" class="btn sm" data-rotate>지금 실행</button>`)}
+    ${section('백업', `DB를 매일 백업하고 복구되는지 시험합니다. 시각은 ${s.backup.schedule.tz} 기준입니다.`, backupJobs(s.backup))}
+    ${chain ? section('위·변조 검증', '감사 로그를 SHA-256 해시 체인으로 연결하고 매일 검증합니다.', integrityFacts(chain), html`<button class="btn sm" type="button" data-chain-verify>지금 검증</button>`) : ''}</div>`;
   bindCopy(body.firstElementChild);
   const msg = body.querySelector('[data-msg]');
   const fileMsg = body.querySelector('[data-archive-msg]');
@@ -933,8 +900,8 @@ async function retention(body) {
     e.target.disabled = true;
     try {
       await api.send('POST', '/api/settings/integrity/verify');
-      await again('[data-chain-verify]');   // 결과는 이 카드에 (감사로그 integrity.verify)
-      toast('감사 로그 검증을 마쳤습니다. 결과는 카드에서 확인하세요.');
+      await again('[data-chain-verify]');   // 결과는 이 구역에 (감사로그 integrity.verify)
+      toast('감사 로그 검증을 마쳤습니다. 결과는 이 화면에 표시됩니다.');
     } catch (err) {
       e.target.disabled = false;
       toast(err.message, { type: 'error' });

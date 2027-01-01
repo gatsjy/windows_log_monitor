@@ -15,10 +15,10 @@ export function shortTime(value) {
 // 긴 이름의 앞부분(모든 공급자가 같다)은 줄이고, 전체 이름은 마우스를 올리면
 const shortName = (name) => String(name ?? '').replace(/^Microsoft-Windows-/, '');
 
-/** 머리글. extra = 더 볼 열의 머리글 칸 내용(검색 화면 cols=, B-65) — 메시지 앞에 */
+/** 머리글. 시각이 첫 칸이다 — 로그는 시간 순서로 훑는다. extra = 더 볼 열의 머리글 칸 내용(검색 화면 cols=, B-65) — 메시지 앞에 */
 export function eventHead(extra = []) {
   return html`<tr>
-  <th class="nowrap">수준</th><th class="nowrap">발생 시각</th><th>PC</th><th>채널</th><th class="nowrap">이벤트 ID</th><th>공급자</th>${extra.map((x) => html`<th class="nowrap">${x}</th>`)}<th>메시지</th></tr>`;
+  <th class="nowrap ev-time">발생 시각</th><th class="nowrap ev-lv">수준</th><th class="ev-host">PC</th><th class="ev-ch">채널</th><th class="nowrap ev-id">이벤트 ID</th><th class="ev-src">공급자</th>${extra.map((x) => html`<th class="nowrap">${x}</th>`)}<th>메시지</th></tr>`;
 }
 export const EVENT_HEAD = eventHead();
 const BASE_COLS = 7;
@@ -30,14 +30,14 @@ const severity = (ev) => (ev.level > 3 || !ev.level ? '' : ev.level === 3 && isA
 /** extra = [{label, value, note?}] — 더 볼 열 (B-65). 모바일 카드에 그 열 이름이 보이게 칸마다 data-label.
  * note = 코드로만 적힌 값의 뜻(HTTPERR 사유): 칸에는 뜻을 보이고 코드는 마우스를 올리면 — 메시지와 상세에도 코드가 있다 */
 export function eventRow(ev, key, { flash = false, extra = [], focusable = false } = {}) {
-  const doc = eventDoc(ev.event_id, ev.source);
+  const doc = ev.source === 'iis' && ev.event_id < 400 ? '' : eventDoc(ev.event_id, ev.source);   // 정상 응답의 뜻('HTTP OK')은 메시지의 '→ 200' 을 되풀이할 뿐이다
   // Windows 이벤트는 서버가 만든 한 줄 요약(B-68)을 먼저 — 없으면 이벤트 ID 의 뜻 + 메시지 첫 줄
   const firstLine = visible((ev.message || '').split(/\r?\n/, 1)[0]);
   const channel = ev.channel || sourceLabel(ev.source);
   const time = shortTime(ev.ts);
-  return html`<tr class="clickable${severity(ev)}${flash ? ' flash' : ''}" data-k="${key}" id="ev-${key}" ${focusable ? html`tabindex="0" data-key="${ev.id ?? `${ev.ts}|${ev.host}|${ev.event_id}`}"` : ''}>
-    <td class="nowrap">${eventBadge(ev)}</td>
-    <td class="nowrap mono ev-time">${time.slice(0, 14)}<span class="muted">${time.slice(14)}</span></td>
+  return html`<tr class="clickable${severity(ev)}${flash ? ' flash' : ''}" data-k="${key}" data-min="${time.slice(0, 11)}" id="ev-${key}" ${focusable ? html`tabindex="0" data-key="${ev.id ?? `${ev.ts}|${ev.host}|${ev.event_id}`}"` : ''}>
+    <td class="nowrap mono ev-time"><span class="ev-min">${time.slice(0, 11)}</span>${time.slice(11, 14)}<span class="muted">${time.slice(14)}</span></td>
+    <td class="nowrap ev-lv">${eventBadge(ev)}</td>
     <td class="nowrap ev-host">${visible(ev.host)}</td>
     <td class="ev-ch" title="${channel}">${shortName(channel)}</td>
     <td class="nowrap mono ev-id">${ev.event_id ?? html`<span class="muted">–</span>`}</td>
@@ -60,12 +60,31 @@ export function eventTable(el, items, { emptyText = '이벤트가 없습니다.'
   bindRows(el, (k) => items[Number(k)]);
 }
 
+/**
+ * 시각의 리듬: 윗줄과 같은 분이면 날짜·시·분을 흐리게 둬 분이 바뀌는 줄만 또렷하다. 글자는 그대로라 복사·화면 읽기에는 빠지는 것이 없다.
+ * 줄은 여러 길로 바뀐다(실시간으로 끼우기·더 보기·아래쪽 덜어 내기·다시 거르기) — 부르는 곳마다 맞추지 않고 표가 바뀔 때마다 여기서 이웃과 견준다
+ */
+function keepPace(el) {
+  const pace = () => {
+    let above = null;
+    for (const tr of el.querySelectorAll('tr[data-min]')) {
+      tr.classList.toggle('same-min', tr.dataset.min === above);
+      above = tr.dataset.min;
+    }
+  };
+  pace();
+  const watch = new MutationObserver(pace);
+  watch.observe(el, { childList: true, subtree: true });
+  return watch;
+}
+
 const detail = (item) => (item.raw ? item : item.id);
 
 /** tbody 안 행 클릭 → 상세. lookup(key) 로 이벤트를 찾는다 */
 export function bindRows(el, lookup) {
   if (el._rows) { el._rows.lookup = lookup; return; }   // 위젯은 새 로그마다 같은 요소에 다시 그린다 — 누를 때마다 여러 번 열리지 않게
   el._rows = { lookup };
+  keepPace(el);
   el.addEventListener('click', (ev) => {
     const tr = ev.target.closest('tr[data-k]');
     const item = tr && el._rows.lookup(tr.dataset.k);
@@ -82,6 +101,7 @@ export function bindRows(el, lookup) {
 export function rowNavigator(rowsEl, { lookup, more }) {
   let selected = null;   // 고른 행의 key
   let timer = null;
+  const pace = keepPace(rowsEl);
   const rowOf = (key) => rowsEl.querySelector(`tr[data-k="${CSS.escape(String(key))}"]`);
   const inspecting = () => Boolean(document.querySelector('.drawer.dock'));
 
@@ -128,7 +148,7 @@ export function rowNavigator(rowsEl, { lookup, more }) {
     clear() { mark(null); },
     /** 목록을 다시 불러온 뒤: 옆에 상세가 열려 있으면 그 로그의 줄을 다시 고른다 — 아니면 이전·다음이 첫 줄로 간다 */
     restore(key) { const tr = key != null && inspecting() ? rowOf(key) : null; if (tr) mark(tr); },
-    destroy() { clearTimeout(timer); rowsEl.removeEventListener('click', onClick); document.removeEventListener('keydown', onKey); },
+    destroy() { clearTimeout(timer); pace.disconnect(); rowsEl.removeEventListener('click', onClick); document.removeEventListener('keydown', onKey); },
   };
 }
 

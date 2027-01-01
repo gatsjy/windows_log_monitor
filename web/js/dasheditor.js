@@ -90,7 +90,7 @@ export async function openDashboardEditor({ name, onSaved }) {
       <section class="form-section">
         <h3>대시보드</h3>
         <label class="field"><span>제목</span><input class="input" data-doc="title" value="${d.title ?? ''}" maxlength="200" placeholder="${name}"></label>
-        <label class="field"><span>설명</span><input class="input" data-doc="description" value="${d.description ?? ''}" placeholder="제목 아래에 표시"></label>
+        <label class="field"><span>설명</span><input class="input" data-doc="description" value="${d.description ?? ''}" placeholder="화면 맨 아래에 표시"></label>
         <div class="form-row">
           <label class="field"><span>기본 기간</span><select class="select" data-doc="time_range">${options(TIME_RANGES, d.time_range ?? '', '24시간 (기본)')}</select></label>
           <label class="field"><span>동기화 주기 (초)</span><input class="input num" data-doc="refresh_sec" inputmode="numeric" value="${d.refresh_sec ?? ''}" placeholder="60 (0 = 끔)"></label>

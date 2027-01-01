@@ -1,5 +1,5 @@
 // 의존성 없는 SVG 차트. 규칙: 가는 막대(최대 24px, 모서리는 각지게), 막대·조각 사이는 바탕색 틈,
-// 흐린 1px 격자선 + 진한 기준선, 마우스를 올리면 툴팁. 색은 CSS 변수(var(--...))로만 받는다.
+// 흐린 1px 격자선 두세 줄 + 진한 기준선, 마우스·키보드로 칸을 고르면 툴팁. 색은 CSS 변수(var(--...))로만 받는다.
 // 색·높이는 대시보드 JSON 에서 그대로 온다(누가 언제 저장했는지 모르는 옛 파일도) — 그래서 SVG 조각도 모두 html`` 로 만든다.
 import { fmtCompact, fmtNum, html, fmtTime, raw } from './util.js';
 import * as tooltip from './tooltip.js';
@@ -32,7 +32,7 @@ export function stackColumn(parts, floor, scale) {
   });
 }
 
-/** 왼쪽 눈금이 차지하는 폭 (11px 글자, 한글은 한 칸이 넓다) — 가장 긴 눈금이 카드 제목과 같은 선에서 시작하게 */
+/** 왼쪽 눈금이 차지하는 폭 (11px 글자, 한글은 한 칸이 넓다) — 가장 긴 눈금이 구역 제목과 같은 선에서 시작하게 */
 export const axisWidth = (labels) => Math.ceil(Math.max(0, ...labels.map((t) => [...String(t)].reduce((w, c) => w + (c > '\u00ff' ? 11 : /[.,]/.test(c) ? 3.2 : 6.9), 0)))) + 8;
 
 // ---------------------------------------------------------------- 색/라벨
@@ -95,13 +95,13 @@ export function observeWidth(el, cb) {
   el._ro = ro;
 }
 
-function niceScale(max, ticks = 4) {
-  const raw = Math.max(max, 1) / ticks;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const norm = raw / mag;
-  const nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
-  const step = Math.max(1, nice * mag);
-  return { step, top: Math.ceil(Math.max(max, 1) / step) * step };
+/** 눈금: 딱 떨어지는 값 둘에서 넷. 맨 위는 눈금이 아니라 가장 큰 막대 — 눈금까지 올리면 그래프의 절반이 빈 칸이 된다 */
+function niceScale(max, ticks) {
+  const rough = Math.max(max, 1) / ticks;
+  const mag = 10 ** Math.floor(Math.log10(rough));
+  const norm = rough / mag;
+  const step = Math.max(1, (norm <= 1.5 ? 1 : norm <= 3 ? 2 : norm <= 7 ? 5 : 10) * mag);
+  return { step, top: Math.max(max, 1) * 1.04 };
 }
 
 export function tickLabel(date, intervalSec, spanSec) {
@@ -117,11 +117,14 @@ export function tickLabel(date, intervalSec, spanSec) {
  * 시간대별 누적 막대.
  * @param {HTMLElement} el
  * @param {{buckets:string[], intervalSec:number, series:{key,label,color,values:number[]}[],
- *          height?:number, ticks?:number, onSelect?:(range:{since:string,until:string})=>void}} opt
+ *          height?:number, marks?:{at:string, label:string, color:string}[], cursor?:{at?:string|null, focus?:boolean},
+ *          onSelect?:(range:{since:string,until:string})=>void}} opt
  *   series 순서 = 아래에서 위로 쌓는 순서
+ *   marks  = 그래프 위의 줄에 찍는 시각 (개체 페이지: 알림이 난 때). 한 칸에 여럿이면 앞에 준 것의 색
+ *   cursor = 키보드로 고르던 칸 {at, focus}. 실시간으로 다시 그리는 쪽이 복사해 두었다가 다시 준다 — 초점과 고른 칸이 이어진다
  */
 export function columnChart(el, opt) {
-  const { buckets, intervalSec, series, onSelect } = opt;
+  const { buckets, intervalSec, series, onSelect, marks = [], cursor = {} } = opt;
   const height = Number(opt.height) || 200;   // 옛 대시보드 JSON 의 글자 높이도 숫자로 — 글자 그대로면 svg height="…" 에서 태그로 새어 나왔다(재현)
   if (!buckets.length || !series.some((s) => s.values.some((v) => v > 0))) {
     el._ro?.disconnect();
@@ -130,25 +133,38 @@ export function columnChart(el, opt) {
   }
   el.classList.add('chart-wrap');
   const spanSec = buckets.length * intervalSec;
+  let drawn = null;   // 폭이 바뀌어 다시 그릴 때의 앞 그림
 
   observeWidth(el, (width) => {
     const n = buckets.length;
     const totals = buckets.map((_, i) => series.reduce((a, s) => a + (s.values[i] || 0), 0));
-    const { step, top } = niceScale(Math.max(...totals), opt.ticks ?? (height < 180 ? 3 : 4));   // 낮은 차트는 눈금도 적게
-    const labels = [];
-    for (let v = 0; v <= top + 1e-9; v += step) labels.push(fmtCompact(v));
-    const M = { top: 7, right: 0, bottom: 20, left: axisWidth(labels) };
+    const { step, top } = niceScale(Math.max(...totals), height < 180 ? 2.5 : 3.5);   // 낮은 차트는 눈금도 적게
+    const labels = marks.length ? ['알림'] : [];
+    for (let v = 0; v <= top; v += step) labels.push(fmtCompact(v));
+    const M = { top: marks.length ? 24 : 7, right: 0, bottom: 20, left: axisWidth(labels) };
     const pw = width - M.left - M.right;
     const ph = height - M.top - M.bottom;
     const y = (v) => M.top + ph - (v / top) * ph;
     const band = pw / n;
 
     let s = '';
-    for (let v = 0; v <= top + 1e-9; v += step) {
+    for (let v = 0; v <= top; v += step) {
       const yy = Math.round(y(v)) + 0.5;
       s += html`<line class="${v === 0 ? 'base-line' : 'grid-line'}" x1="${M.left}" x2="${width - M.right}" y1="${yy}" y2="${yy}"/>`;
       s += html`<text class="tick" x="${M.left - 8}" y="${yy}" text-anchor="end" dominant-baseline="middle">${fmtCompact(v)}</text>`;
     }
+    // 알림이 난 때: 위의 줄에 한 칸에 하나씩. 로그의 오르내림과 같은 시간축에서 견준다
+    const first = Date.parse(buckets[0]);
+    const marked = new Map();
+    for (const m of marks) {
+      const i = Math.floor((Date.parse(m.at) - first) / (intervalSec * 1000));
+      if (i >= 0 && i < n) marked.set(i, [...(marked.get(i) ?? []), m]);
+    }
+    if (marks.length) s += html`<text class="tick" x="${M.left - 8}" y="8" text-anchor="end" dominant-baseline="middle">알림</text>`;
+    marked.forEach((list, i) => {
+      const x = Math.round(M.left + i * band + band / 2);
+      s += html`<path class="mark" d="M${x - 4} 3h8l-4 8z" fill="${list[0].color}"/>`;
+    });
     s += html`<rect class="hover-band" x="0" y="${M.top}" width="${band}" height="${ph}" visibility="hidden"/>`;
     s += html`<rect class="sel-band" x="0" y="${M.top}" width="${band}" height="${ph}" visibility="hidden"/>`;
 
@@ -167,29 +183,70 @@ export function columnChart(el, opt) {
       s += html`<text class="tick" x="${Math.round(Math.min(M.left + i * band + band / 2, width - half))}" y="${height - 4}" text-anchor="middle">${label}</text>`;
     }
     buckets.forEach((_, i) => {
-      s += html`<rect class="hit" data-i="${i}" x="${M.left + i * band}" y="${M.top}" width="${band}" height="${ph}"/>`;
+      s += html`<rect class="hit" data-i="${i}" x="${M.left + i * band}" y="0" width="${band}" height="${M.top + ph}"/>`;
     });
 
-    el.innerHTML = html`<svg class="chart${onSelect ? ' selectable' : ''}" width="${width}" height="${height}" role="img" aria-label="시간대별 건수, 합계 ${fmtNum(totals.reduce((a, b) => a + b, 0))}건">${raw(s)}</svg>`;   // s 는 위의 html`` 조각뿐
+    const kept = drawn && drawn === document.activeElement ? { focus: true, at: cursor.at } : null;   // 지우는 순간 blur 가 와서 고르던 칸을 잊는다
+    const sum = fmtNum(totals.reduce((a, b) => a + b, 0));
+    el.innerHTML = html`<svg class="chart${onSelect ? ' selectable' : ''}" width="${width}" height="${height}" ${onSelect
+      ? html`tabindex="0" role="slider" aria-valuemin="1" aria-valuemax="${n}" aria-valuenow="${n}" aria-valuetext="선택한 시간대 없음" aria-label="시간대별 건수, 합계 ${sum}건. 좌우 화살표로 시간대를 고르고 Enter로 검색"`
+      : html`role="img" aria-label="시간대별 건수, 합계 ${sum}건"`}>${raw(s)}</svg>`;   // s 는 위의 html`` 조각뿐
     const svg = el.firstElementChild;
+    drawn = svg;
+    if (kept) Object.assign(cursor, kept);
     const hoverBand = svg.querySelector('.hover-band');
+    const slotOf = (i) => [new Date(buckets[i]), new Date(Date.parse(buckets[i]) + intervalSec * 1000)];
 
-    svg.addEventListener('mousemove', (ev) => {
-      const i = ev.target.dataset?.i;
-      if (i === undefined) return;
+    function show(i, x, y) {
       hoverBand.setAttribute('x', M.left + i * band);
       hoverBand.setAttribute('visibility', 'visible');
-      const start = new Date(buckets[i]);
-      const end = new Date(start.getTime() + intervalSec * 1000);
+      const [start, end] = slotOf(i);
       const rows = [...series].reverse().filter((se) => se.values[i] > 0);
+      const alerts = marked.get(i) ?? [];
       tooltip.show(html`
         <div class="tt-title">${fmtTime(start, { seconds: false })} – ${fmtTime(end, { seconds: false, date: false })}</div>
         ${rows.map((se) => html`<div class="tt-row"><span class="sw" style="background:${se.color}"></span>${se.label}<span class="v">${fmtNum(se.values[i])}</span></div>`)}
-        <div class="tt-row tt-total">합계<span class="v">${fmtNum(totals[i])}</span></div>
+        ${rows.length === 1 ? '' : html`<div class="tt-row tt-total">합계<span class="v">${fmtNum(totals[i])}</span></div>`}
+        ${alerts.length ? html`<div class="tt-total">${alerts.slice(0, 4).map((m) => html`<div>알림: ${m.label}</div>`)}${alerts.length > 4 ? html`<div>외 ${fmtNum(alerts.length - 4)}건</div>` : ''}</div>` : ''}
         ${onSelect ? html`<div class="muted tt-hint">클릭하여 이 시간대 검색</div>` : ''}
-      `, ev.clientX, ev.clientY);
+      `, x, y);
+    }
+    const hide = () => { hoverBand.setAttribute('visibility', 'hidden'); tooltip.hide(); };
+    svg.addEventListener('mousemove', (ev) => {
+      const i = ev.target.dataset?.i;
+      if (i !== undefined) show(Number(i), ev.clientX, ev.clientY);
     });
-    svg.addEventListener('mouseleave', () => { hoverBand.setAttribute('visibility', 'hidden'); tooltip.hide(); });
+    svg.addEventListener('mouseleave', hide);
+
+    if (onSelect) {
+      // 키보드: 좌우로 칸, Enter 로 그 시간대. 검색 화면의 그래프(loghist.js)와 같은 조작
+      const point = () => {
+        const i = buckets.indexOf(cursor.at);
+        if (i < 0) { hide(); return; }
+        const box = svg.getBoundingClientRect();
+        show(i, box.left + M.left + (i + 0.5) * band, box.top + M.top + ph);
+        svg.setAttribute('aria-valuenow', i + 1);
+        svg.setAttribute('aria-valuetext', `${slotOf(i).map((t) => fmtTime(t, { seconds: false })).join(' – ')}, ${fmtNum(totals[i])}건`);
+      };
+      svg.addEventListener('keydown', (ev) => {
+        const move = { ArrowLeft: -1, ArrowRight: 1, Home: -n, End: n }[ev.key];
+        const at = buckets.indexOf(cursor.at);
+        if (move && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+          cursor.at = buckets[Math.max(0, Math.min(n - 1, at < 0 ? (ev.key === 'Home' ? 0 : n - 1) : at + move))];
+          point();
+        } else if (ev.key === 'Enter' && at >= 0) {
+          const [start, end] = slotOf(at);
+          hide();
+          onSelect({ since: start.toISOString(), until: end.toISOString() });
+        } else if (ev.key === 'Escape' && at >= 0) {
+          cursor.at = null;
+          hide();
+        } else return;
+        ev.preventDefault();
+      });
+      svg.addEventListener('blur', () => { cursor.at = null; hide(); });
+      if (cursor.focus) { cursor.focus = false; svg.focus({ preventScroll: true }); point(); }
+    }
     if (onSelect) {
       // 끌어 고르기 (B-65 3단계): 누른 막대부터 놓은 막대까지. 누르고 바로 놓으면 그 막대 하나(예전 클릭과 같음).
       // 포인터를 잡아 두고 x 좌표로 칸을 정한다 — 터치에서는 손가락이 막대 밖으로 나가도 이어진다(세로 끌기는 화면 스크롤, CSS pan-y)
@@ -232,7 +289,7 @@ export function columnChart(el, opt) {
   });
 }
 
-/** 범례: 2개 이상 계열일 때만. items = [{label, color, total}] */
+/** 범례 겸 합계: 2개 이상 계열일 때만. items = [{label, color, total}] */
 export function legend(items) {
   if (items.length < 2) return '';
   return html`<div class="legend">${items.map((it) => html`
@@ -242,8 +299,8 @@ export function legend(items) {
 
 // ------------------------------------------------------------ 가로 막대 목록
 /**
- * 한 줄 = 이름 … 건수, 줄의 밑선 위에 비율만큼 진한 선 (막대가 칸을 따로 차지하지 않아 이름이 덜 잘린다)
- * @param {{label, sub?, value:number, color?:string, title?:string}[]} rows
+ * 한 줄 = 이름, 건수, 막대. 건수의 오른쪽 끝과 막대의 왼쪽 끝이 모든 줄에서 같은 선이라 수와 길이를 함께 견준다
+ * @param {{label, sub?, value:number, color?:string, title?:string, raw?:unknown}[]} rows raw 가 null 이면 (없음) 줄 — 누를 수 없다
  * @param {(row, index) => void} onClick
  */
 export function barList(el, rows, onClick) {
@@ -253,10 +310,10 @@ export function barList(el, rows, onClick) {
   }
   const max = Math.max(...rows.map((r) => r.value), 1);
   el.innerHTML = html`<div class="barlist">${rows.map((r, i) => html`
-    <button type="button" class="bl-row" data-i="${i}" data-key="${r.key ?? i}" title="${r.title ?? ''}">
-      <span class="bl-label">${r.label}${r.sub ? html`<span class="sub">${r.sub}</span>` : ''}</span>
+    <button type="button" class="bl-row" data-i="${i}" data-key="${r.key ?? i}" title="${r.title ?? ''}" ${r.raw === null ? 'disabled' : ''}>
+      <span class="bl-label">${r.label}${r.sub ? html` <span class="sub">${r.sub}</span>` : ''}</span>
+      <span class="bl-value">${fmtNum(r.value)}<span class="sr-only">건</span></span>
       <span class="bl-track"><span class="bl-bar" style="width:${(r.value / max) * 100}%"></span></span>
-      <span class="bl-value">${fmtNum(r.value)}</span>
     </button>`)}</div>`;
   // 색은 style 글에 넣지 않는다 — '; position:fixed' 를 덧붙인 색이 화면을 통째로 덮었다(재현). 이 길은 색 하나만 받는다
   el.querySelectorAll('.bl-bar').forEach((bar, i) => { if (rows[i].color) bar.style.backgroundColor = rows[i].color; });
@@ -267,8 +324,8 @@ export function barList(el, rows, onClick) {
   }
 }
 
-// --------------------------------------------------------------- 숫자 카드의 작은 막대
-/** 구간마다 막대 하나 — 건수라서 이어진 선이 아니라 큰 차트와 같은 막대로. 0 인 구간은 바닥선만 남는다 */
+// --------------------------------------------------------------- 숫자 밑의 작은 막대
+/** 구간마다 막대 하나 — 건수라서 이어진 선이 아니라 큰 차트와 같은 막대로. 바닥선은 그리는 쪽의 선을 쓴다. 마지막 막대(지금)만 또렷하게 */
 export function sparkline(values, color = 'var(--data)', most = values?.length) {
   if (!values?.length) return '';
   const k = Math.ceil(values.length / most);   // 좁은 자리에서는 이웃한 칸을 묶어 막대 수를 줄인다 — 1px 도 안 되는 틈은 얼룩으로 보인다
@@ -279,8 +336,10 @@ export function sparkline(values, color = 'var(--data)', most = values?.length) 
   });
   const max = Math.max(...means) || 1;
   const step = 100 / means.length;
-  return html`<svg viewBox="0 0 100 32" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">
-    <rect x="0" y="31" width="100" height="1" fill="var(--border)"/>
-    ${means.map((v, i) => (v > 0 ? html`<rect x="${(i * step).toFixed(2)}" y="${(31 - Math.max(1.5, (v / max) * 30)).toFixed(2)}"
-      width="${(step * 0.7).toFixed(2)}" height="${Math.max(1.5, (v / max) * 30).toFixed(2)}" fill="${color}"/>` : ''))}</svg>`;
+  return html`<svg viewBox="0 0 100 32" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">${
+    means.map((v, i) => {
+      if (v <= 0) return '';
+      const h = Math.max(1.5, (v / max) * 32);
+      return html`<rect x="${(i * step).toFixed(2)}" y="${(32 - h).toFixed(2)}" width="${(step * 0.8).toFixed(2)}" height="${h.toFixed(2)}" fill="${color}"${i === means.length - 1 ? '' : html` opacity="0.5"`}/>`;
+    })}</svg>`;
 }

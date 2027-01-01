@@ -1,6 +1,6 @@
-// 검색/실시간 화면 위쪽의 조건 막대 (B-01: 검색 문장이 조건의 정본). 세 줄로 접혀 있다:
-//   문장 + 기간·저장한 검색·링크·초기화·내보내기  /  PC 탭 + 수준  /  (막대그래프)  /  보기 탭 + 이벤트 ID·분류·채널 + 열
-// 상태: { since, until, query, ...옛 파라미터 중 문장으로 옮기지 못한 것 }. 드롭다운·수준 칩은 문장을 보여 주고 고치는 창이다:
+// 검색/실시간 화면 위쪽의 조건 막대 (B-01: 검색 문장이 조건의 정본). 위에서부터 무엇을 → 어디서 → 얼마나 → 어떻게 보나:
+//   문장·기간·도구  /  PC 탭  /  수준별 건수 + 막대그래프  /  보기 탭 + 이벤트 ID·분류·채널 + 열
+// 상태: { since, until, query, ...옛 파라미터 중 문장으로 옮기지 못한 것 }. 드롭다운·수준 단추는 문장을 보여 주고 고치는 창이다:
 //   문장 → 컨트롤: 그 키의 포함 조건이 값 하나면 그 값, 아니면 '문장 조건'  /  컨트롤 → 문장: querylang.setKey·setLevels
 // 화면에 들어올 때 옛 링크(host=…&q=a|b&f.X=1)는 filterState() 가 문장으로 접는다 (뜻이 똑같이 옮겨지는 것만).
 import * as api from './api.js';
@@ -12,13 +12,15 @@ import { sinceDate } from './livefilter.js';
 import { KEY_LABELS, queryBox } from './querybox.js';
 import { foldParams, parseTerms, setKey, setLevels, toggleId } from './querylang.js';
 import { openSavedSearches } from './savedsearch.js';
-import { TIME_RANGES, fmtCompact, fmtTime, html, qs, toast, wheelX } from './util.js';
+import { TIME_RANGES, fmtNum, fmtTime, html, qs, toast, wheelX } from './util.js';
 
 const KNOWN_KEYS = ['since', 'until', 'host', 'source', 'category', 'channel', 'provider', 'user', 'account', 'ip', 'level', 'event_id', 'q', 'query'];
 const SENTENCE = '__sentence__';
 const ALL_LEVELS = [1, 2, 3, 4, 5];
 // 한 번 눌러 거르는 이벤트 ID (점검에서 가장 자주 찾는 것). 더 넓은 묶음은 사이드바의 저장한 필터
 const QUICK_IDS = [[4625, '로그온 실패'], [4740, '계정 잠금'], [4624, '로그온'], [7036, '서비스 상태'], [7031, '서비스 중단'], [1000, '앱 오류'], [6008, '비정상 종료']];
+// 수준별 건수이자 그래프의 범례이자 수준 조건. 감사 실패는 서버가 경고로 바꿔 둔 것(ADR-008)이라 경고 바로 밑에, 그중 몇 건인지로 선다
+const LEGEND = [...[1, 2, 3].map((lv) => [lv, LEVELS[lv]]), ['audit', { key: 'audit', label: '감사 실패' }], ...[4, 5].map((lv) => [lv, LEVELS[lv]])];
 const RANGE_SHORT = { '15m': '15분', '1h': '1시간', '6h': '6시간', '24h': '24시간', '7d': '7일', '30d': '30일', '90d': '90일' };
 
 function clean(state) {
@@ -36,7 +38,7 @@ export function filterState(params, { showTime = true } = {}) {
   return { state, changed };
 }
 
-/** 문장 → 수준 칩에 켤 수준 (포함 조건들의 교집합 − 제외). 수준 조건이 없으면 null (= 전체, 칩 모두 꺼짐) */
+/** 문장 → 켤 수준 (포함 조건들의 교집합 − 제외). 수준 조건이 없으면 null (= 전체, 모두 꺼짐) */
 export function levelsOf(terms) {
   const level = terms.filter((t) => t.key === 'level');
   if (!level.length) return null;
@@ -45,6 +47,9 @@ export function levelsOf(terms) {
   const excluded = new Set(level.filter((x) => x.neg).flatMap((x) => x.values));
   return allowed.filter((v) => !excluded.has(v));
 }
+
+/** '감사 실패'가 켜진 문장인가: Security 채널의 경고만 */
+const auditOnly = (terms) => selectOf(terms, 'channel').value === 'Security' && String(levelsOf(terms)) === '3';
 
 /** 문장 → 드롭다운 값: '' (조건 없음) | 값 하나 | SENTENCE (여러 값·여러 조건) */
 function selectOf(terms, key) {
@@ -60,7 +65,7 @@ function selectOf(terms, key) {
  * @param {object} initial  filterState() 의 state
  * @param {{showTime?: boolean, slots?: {tools?: HTMLElement, hosts?: HTMLElement, chart?: HTMLElement, lead?: HTMLElement, tail?: HTMLElement},
  *   onChange: (state) => void, loadedAt?: () => Date|null, linkParams?: () => object}} opt
- *   slots: 화면이 만든 요소를 끼울 곳 — tools(문장 줄의 오른쪽 끝), hosts(PC 탭), chart(막대그래프), lead·tail(목록 바로 위 줄의 앞뒤)
+ *   slots: 화면이 만든 요소를 끼울 곳 — tools(문장 줄의 오른쪽 끝), hosts(PC 탭), chart(막대그래프 — 수준별 건수가 그 왼쪽에 선다), lead·tail(목록 바로 위 줄의 앞뒤)
  *   loadedAt: 지금 보이는 결과를 불러온 시각 — '링크 복사'가 그 구간으로 고정한다
  *   linkParams: 검색 조건은 아니지만 링크에 함께 넣을 것 (표시할 열)
  * @returns {Promise<{setState(state), showServerError(err), terms(): any[]|null, destroy()}>}
@@ -79,7 +84,7 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
         </div>
       </div>
     </div>
-    <div class="fb-scope"><div class="fb-levels" role="group" aria-label="수준" data-levels></div></div>
+    <div class="fb-scope"></div>
     <div class="fb-bar">
       <div class="fb-ids" role="group" aria-label="자주 찾는 이벤트 ID" data-ids></div>
       <div class="fb-selects" data-selects></div>
@@ -90,8 +95,14 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
   let destroyed = false;
   const rangeEl = part('range');
   if (slots.tools) el.querySelector('.fb-tools').append(slots.tools);
-  if (slots.hosts) el.querySelector('.fb-scope').prepend(slots.hosts);
-  if (slots.chart) el.querySelector('.fb-scope').after(slots.chart);
+  el.querySelector('.fb-scope').append(slots.hosts);
+  el.querySelector('.fb-scope').after(slots.chart);
+  // 단추는 한 번만 만들고 눌림·건수만 바꾼다 — 실시간으로 몇 초마다 갈아 끼우면 누르던 단추가 사라지고 키보드 초점이 풀린다
+  const levelsEl = Object.assign(document.createElement('div'), { className: 'lv-box', innerHTML: html`${LEGEND.map(([k, m]) => html`
+    <button type="button" class="lv-b ${m.key}" data-level="${k}" aria-pressed="false"><span class="lv-name">${m.label}</span><span class="lv-n num none" data-n>–</span></button>`)}` });
+  levelsEl.setAttribute('role', 'group');
+  levelsEl.setAttribute('aria-label', '수준별 건수');
+  slots.chart.prepend(levelsEl);
   if (slots.lead) el.querySelector('.fb-bar').prepend(slots.lead);
   if (slots.tail) el.querySelector('.fb-bar').append(slots.tail);
   wheelX(part('ids'));
@@ -217,14 +228,34 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
     });
   }
 
-  let counts = null;   // 수준별 건수 (검색 화면이 결과와 함께 알려 준다)
-  function paintCounts() {
-    part('levels').querySelectorAll('[data-lv-n]').forEach((x) => { x.textContent = counts ? fmtCompact(counts[x.dataset.lvN] ?? 0) : ''; });
+  const levelBtns = [...levelsEl.querySelectorAll('[data-level]')];
+  levelBtns.forEach((b) => b.addEventListener('click', () => {
+    const cur = parseTerms(box.value);
+    if (b.dataset.level === 'audit') {
+      const on = auditOnly(cur);
+      editSentence(setLevels(setKey(box.value, 'channel', on ? '' : 'Security'), on ? [] : [3]), '감사 실패', on ? [] : cur.filter((t) => t.key === 'level' || t.key === 'channel'));
+      return;
+    }
+    const lv = Number(b.dataset.level);
+    if (lv === 3 && auditOnly(cur)) { editSentence(setKey(box.value, 'channel', ''), '채널', []); return; }   // 감사 실패에서 경고 전체로 넓힌다
+    const now = new Set(levelsOf(cur) ?? []);
+    now.has(lv) ? now.delete(lv) : now.add(lv);
+    editSentence(setLevels(box.value, [...now]), '수준', cur.filter((t) => t.key === 'level'));
+  }));
+  function paintLevels(terms, lockTitle) {
+    const on = terms ? levelsOf(terms) : null;
+    const audit = Boolean(terms) && auditOnly(terms);
+    levelBtns.forEach((b) => {
+      const k = b.dataset.level;
+      b.disabled = !terms;
+      b.setAttribute('aria-pressed', String(k === 'audit' ? audit : Boolean(on?.includes(Number(k))) && !(audit && k === '3')));
+      b.title = lockTitle || (k === 'audit' ? '보안 로그의 감사 실패만 보기. 경고 수준에 포함됩니다.' : `${LEVELS[k].label} 수준만 보기`);
+    });
   }
 
   let lastControls = '';
-  // 다시 그려도 키보드로 있던 칩·단추·고르기 칸에 초점을 남긴다
-  const KEEP = ['since', 'custom', 'level', 'eventId', 'sel'];
+  // 다시 그려도 키보드로 있던 단추·고르기 칸에 초점을 남긴다
+  const KEEP = ['since', 'custom', 'eventId', 'sel'];
   function keepFocus(draw) {
     const at = el.contains(document.activeElement) ? document.activeElement : null;
     const key = at && KEEP.find((k) => k in at.dataset);
@@ -246,21 +277,16 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
     lastControls = signature;
     const locked = !terms;
     const lockTitle = locked ? '검색 문장의 오류를 수정하세요.' : '';
-    const levels = terms ? levelsOf(terms) : null;
+    paintLevels(terms, lockTitle);
     const ids = (terms ?? []).filter((t) => t.key === 'event_id' && !t.neg);
     const idOn = (id) => ids.length === 1 && ids[0].values.includes(id);
     const sel = (key) => (terms ? selectOf(terms, key) : { value: '', excluded: 0 });
-    part('levels').innerHTML = html`${Object.entries(LEVELS).map(([lv, m]) => {
-      const on = Boolean(levels?.includes(Number(lv)));
-      return html`<button type="button" class="chip lvl-chip ${m.key} ${on ? 'on' : ''}" data-level="${lv}" aria-pressed="${on}" ${locked ? 'disabled' : ''} title="${lockTitle || m.label}"><span class="fb-lv">${m.label}</span><span class="chip-n num" data-lv-n="${lv}"></span></button>`;
-    })}${levels && !levels.length ? html`<span class="muted small">일치하는 수준이 없습니다.</span>` : ''}`;
-    part('ids').innerHTML = html`${QUICK_IDS.map(([id, label]) => html`<button type="button" class="chip ${idOn(id) ? 'on' : ''}" data-event-id="${id}" aria-pressed="${idOn(id)}" ${locked ? 'disabled' : ''} title="${lockTitle || `이벤트 ID ${id}`}"><span class="mono">${id}</span>${label}</button>`)}`;
+    part('ids').innerHTML = html`${QUICK_IDS.map(([id, label]) => html`<button type="button" class="fb-q" data-event-id="${id}" aria-pressed="${idOn(id)}" ${locked ? 'disabled' : ''} title="${lockTitle || `이벤트 ID ${id}`}"><span class="mono">${id}</span>${label}</button>`)}`;
     part('selects').innerHTML = html`<select class="select" data-sel="category" aria-label="분류" ${locked ? 'disabled' : ''} title="${lockTitle || '분류'}">${options('category', sel('category'), '전체 분류', categoryLabel)}</select>
       <select class="select" data-sel="channel" aria-label="채널" ${locked ? 'disabled' : ''} title="${lockTitle || '채널'}">${options('channel', sel('channel'), '전체 채널')}</select>`;
     part('active').hidden = !leftovers.length;
     part('active').innerHTML = html`${leftovers.map(([k, v]) => html`<span class="chip on" title="검색 문장에 포함되지 않은 이전 링크의 조건">${k.startsWith('f.') ? `원본 ${k.slice(2)}` : KEY_LABELS[k === 'q' ? 'msg' : k] ?? k} = ${k === 'source' ? sourceLabel(v) : v}
       <button type="button" class="btn ghost sm x" data-remove="${k}" aria-label="해제">${icon('close')}</button></span>`)}`;
-    paintCounts();
 
     part('ids').querySelectorAll('[data-event-id]').forEach((b) => b.addEventListener('click', () => {
       const cur = parseTerms(box.value).filter((t) => t.key === 'event_id' && !t.neg);
@@ -272,13 +298,6 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
       const cur = parseTerms(box.value);
       const touched = cur.filter((t) => t.key === key && (!t.neg || t.values.includes(s.value)));
       editSentence(setKey(box.value, key, s.value), KEY_LABELS[key], touched);
-    }));
-    part('levels').querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => {
-      const cur = parseTerms(box.value);
-      const now = new Set(levelsOf(cur) ?? []);
-      const lv = Number(b.dataset.level);
-      now.has(lv) ? now.delete(lv) : now.add(lv);
-      editSentence(setLevels(box.value, [...now]), '수준', cur.filter((t) => t.key === 'level'));
     }));
     part('active').querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => commit({ [b.dataset.remove]: '' })));
   }
@@ -326,8 +345,8 @@ export async function filterBar(el, initial, { showTime = true, slots = {}, onCh
     applySentence(text) { box.set(text, { commit: true }); },
     get query() { return box.committed; },
     get broken() { return box.broken; },
-    /** 수준별 건수 {1: n, …} | null(모름) — 수준 칩 옆에 */
-    setLevelCounts(next) { counts = next; paintCounts(); },
+    /** 수준별 건수 {1: n, …, audit: n} | null(모름). 값이 null 이면 그 칸만 모름 */
+    setLevelCounts(next) { levelBtns.forEach((b) => { const n = next?.[b.dataset.level]; const el = b.querySelector('[data-n]'); el.textContent = n == null ? '–' : fmtNum(n); el.classList.toggle('none', !n); }); },
     destroy() {
       destroyed = true;
       undoToast?.remove();

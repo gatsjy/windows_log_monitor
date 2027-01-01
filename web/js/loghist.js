@@ -1,5 +1,5 @@
-// 검색 칸 바로 아래의 얇은 막대 그래프: 왼쪽은 누르면 거르는 건수(그래프의 범례를 겸함), 가운데는 시간대별 막대, 오른쪽은 보기 단추.
-// 막대를 누르면 그 시간대로, 끌면 여러 칸으로 좁힌다.
+// 얇은 막대 그래프: 왼쪽은 수준별 건수(filterbar.js 가 끼운다 — 그래프의 범례이자 누르면 걸리는 수준 조건), 가운데는 시간대별 막대, 오른쪽은 보기 단추.
+// 막대를 누르면 그 시간대로, 끌면 여러 칸으로 좁힌다. 실시간 화면은 받은 로그로 최근 몇 분을 그린다.
 // PC 를 두 대 이상 고르면 PC 마다 한 줄씩 나눠 같은 눈금으로 견줄 수 있다. 조건·조회는 화면(events.js)이 맡고 여기는 그리기만.
 import { axisWidth, columnAt, observeWidth, stackColumn, tickLabel } from './charts.js';
 import { icon } from './icons.js';
@@ -13,10 +13,8 @@ const TOP = 5;         // 가장 큰 값의 눈금이 잘리지 않게
 const PLOT = 45;       // 한 줄일 때 막대 높이. 눈금까지 더해 64px
 const AXIS = 14;
 const LANE = 20;       // PC 별 한 줄
-// 왼쪽의 건수. 값은 화면이 준다 (setStats)
-const STATS = [{ key: 'all', label: '전체', title: '전체 수준' }, { key: 'error', label: '심각·오류', title: '심각·오류만 보기' },
-  { key: 'warn', label: '경고', title: '경고만 보기' }, { key: 'security', label: '보안 감사', title: 'Security 채널만 보기' }];
 const NOT_PICKED = '선택한 시간대 없음';   // 화면 읽기가 칸 번호만 읽지 않게
+// PC별 줄은 두 번만 묻는다(심각·오류 / 경고) — 합계 줄은 이미 받은 수준별 값으로 셋을 나눠 그린다
 const ERR = [{ key: 'error', label: '심각·오류', levels: [1, 2], color: 'var(--critical)' }, { key: 'warn', label: '경고', levels: [3], color: 'var(--lvl-3)' }];
 export const MAX_LANES = 7;   // 서버가 이름을 나눠 주는 수 (routers/query._MAX_SERIES). 넘으면 합계만
 
@@ -27,8 +25,21 @@ const add = (lists, n) => Array.from({ length: n }, (_, i) => lists.reduce((sum,
 
 /** 수준별 값 {1: [...], …} → 쌓을 조각. 무거운 수준이 바닥 — 정보가 수백 배 많아도 오류가 같은 자리에서 보인다 */
 export function stackOf(levels, n, mode) {
-  if (mode === 'err') return ERR.map((s) => ({ ...s, values: add(s.levels.map((lv) => levels[lv]), n) }));
-  return [1, 2, 3, 4, 5].filter((lv) => levels[lv]).map((lv) => ({ key: String(lv), label: levelLabel(lv), color: levelColor(lv), values: levels[lv] }));
+  const shown = mode === 'err' ? [1, 2, 3] : [1, 2, 3, 4, 5].filter((lv) => levels[lv]);
+  return shown.map((lv) => ({ key: String(lv), label: levelLabel(lv), color: levelColor(lv), values: add([levels[lv]], n) }));
+}
+
+/**
+ * 눈금의 꼭대기. 몇 칸만 유난히 크면(장애·배포 직후) 거기에 맞춘 눈금에서 나머지가 모두 1px 로 눌려 평소의 오르내림을 읽을 수 없다 —
+ * 그때는 나머지에 맞추고, 넘는 칸은 꼭대기에서 끊어 그린 뒤 수를 적는다
+ */
+export function scaleTop(totals) {
+  const sorted = totals.filter((v) => v > 0).sort((a, b) => b - a);
+  const few = Math.max(1, Math.floor(totals.length * 0.1));
+  const rest = sorted[few] ?? 0;
+  // 스무 건이 안 되면 한 건도 2px 이상이라 끊지 않아도 읽힌다
+  const cut = sorted[0] >= 20 && sorted.length >= few * 3 && sorted[0] >= rest * 6;
+  return cut ? Math.ceil(rest * 1.5) : sorted[0] ?? 0;
 }
 
 /** 따로 물은 결과를 기준 칸에 맞춘다 — 상대 기간(24h)은 묻는 사이 칸이 하나 밀릴 수 있다 */
@@ -71,12 +82,12 @@ export function unitLabel(sec) {
 
 /**
  * @param {HTMLElement} el
- * @param {{onSelect: (range: {since: string, until: string}) => void, onView: () => void, onBack: () => void, onStat: (key: string, on: boolean) => void}} opt
- *   onStat: 왼쪽의 건수를 눌렀다 (on = 이미 그 조건으로 걸려 있었다)
- *   onView: '전체'·'PC별'을 바꿨다 — 필요한 값을 다시 물어 update() 를 부른다
+ * @param {{onSelect: (range: {since: string, until: string}) => void, onView?: () => void, onBack?: () => void, modeKey?: string, mode?: string}} opt
+ *   onView: '정보 포함'·'PC별'을 바꿨다 — 필요한 값을 다시 물어 update() 를 부른다
+ *   modeKey·mode: '정보 포함'을 기억하는 이름과 처음 값 (실시간 화면은 흐름을 보는 곳이라 처음부터 모두)
  */
-export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
-  let mode = store.get(MODE_KEY, 'err') === 'all' ? 'all' : 'err';
+export function logHistogram(el, { onSelect, onView = () => {}, onBack = () => {}, modeKey = MODE_KEY, mode: first = 'err' }) {
+  let mode = store.get(modeKey, first) === 'all' ? 'all' : 'err';
   let split = store.get(SPLIT_KEY, false) === true;
   let data = null;      // {buckets, intervalSec, since, until, levels, forceAll, picked, lanes: {error, warn, all}|null, laneError}
   let note = '';
@@ -88,12 +99,10 @@ export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
   let byKey = false;    // 키보드로 다루는 중 — 다시 그린 뒤 초점을 되돌린다(마우스로 눌렀을 때 되돌리면 테두리만 남는다)
 
   el.innerHTML = html`<h2 class="sr-only" data-title></h2>
-    <div class="lh-stats" role="group" aria-label="건수">${STATS.map((c) => html`<button type="button" class="lh-stat ${c.key}" data-stat="${c.key}" title="${c.title}" aria-pressed="false" disabled>
-      <span class="lh-label">${c.label}<em class="num" data-note></em></span><span class="lh-n num" data-n>–</span></button>`)}</div>
     <div class="lh-body chart-wrap" data-body><div class="skeleton"></div></div>
     <div class="lh-side">
-      <div class="seg" role="group" aria-label="표시할 수준" data-mode><button type="button" data-v="err">오류·경고</button><button type="button" data-v="all">전체</button></div>
-      <div class="seg" role="group" aria-label="PC별 보기" data-split hidden><button type="button" data-v="0">합계</button><button type="button" data-v="1">PC별</button></div>
+      <button type="button" class="lh-view" data-mode>정보 포함</button>
+      <button type="button" class="lh-view" data-split hidden>PC별</button>
       <button type="button" class="btn ghost sm" data-back hidden>${icon('back')}이전 구간</button>
       <span class="lh-warn" data-warn role="status" hidden>PC별 집계를 불러오지 못했습니다.</span>
     </div>`;
@@ -106,14 +115,11 @@ export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
     const now = shownMode();
     q('title').textContent = now === 'err' ? '시간대별 오류·경고' : '시간대별 로그';
     q('warn').hidden = !(data?.laneError && split && canSplit() && !lanesReady(data.lanes, now));
-    const press = (box, value) => box.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.v === value); b.setAttribute('aria-pressed', String(b.dataset.v === value)); });
-    press(q('mode'), now);
-    q('mode').querySelector('[data-v="err"]').disabled = Boolean(data?.forceAll);
-    q('mode').querySelector('[data-v="err"]').title = data?.forceAll ? '검색 문장의 수준 조건에 오류·경고가 없습니다.' : '';
+    el.dataset.shown = now;   // 그래프에 없는 수준은 범례의 표시를 비운다 (logs.css)
+    const set = (b, on, off, title) => { b.setAttribute('aria-pressed', String(on)); b.disabled = off; b.title = title; };
+    set(q('mode'), now === 'all', Boolean(data?.forceAll), data?.forceAll ? '검색 문장의 수준 조건에 오류·경고가 없습니다.' : '정보·상세 수준도 막대에 표시');
     q('split').hidden = !(data?.picked.length >= 2);
-    press(q('split'), split && canSplit() ? '1' : '0');
-    q('split').querySelector('[data-v="1"]').disabled = !canSplit();
-    q('split').querySelector('[data-v="1"]').title = canSplit() ? '' : `PC별 보기는 ${MAX_LANES}대까지입니다.`;
+    set(q('split'), split && canSplit(), !canSplit(), canSplit() ? '선택한 PC를 한 줄씩 표시' : `PC별 보기는 ${MAX_LANES}대까지입니다.`);
   }
 
   /** 그릴 줄 — [{name, stack}] . PC 별이면 고른 PC 마다(로그가 없어도 빈 줄), 아니면 합계 한 줄 */
@@ -136,16 +142,17 @@ export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
     const { buckets, intervalSec } = data;
     const rows = lanes();
     const totals = rows.map((r) => buckets.map((_, i) => r.stack.reduce((sum, s) => sum + (s.values[i] || 0), 0)));
-    const max = Math.max(0, ...totals.flat());
+    const many = rows.length > 1;
+    const max = scaleTop(totals.flat());   // PC 끼리도 같은 눈금으로 견준다
+    const labels = [];
     cursor = moveCursor(cursor, drawn, buckets);
     drawn = buckets;
     const unit = unitLabel(intervalSec);
-    if (!max) { cursor = null; empty(shownMode() === 'err' ? '이 기간에 오류·경고가 없습니다.' : '이 기간에 로그가 없습니다.'); return; }
+    if (!max) { cursor = null; empty(data.none ?? (shownMode() === 'err' ? '이 기간에 오류·경고가 없습니다.' : '이 기간에 로그가 없습니다.')); return; }
 
-    const many = rows.length > 1;
     const laneH = many ? LANE : PLOT;
     const top = many ? 0 : TOP;
-    const left = many ? Math.min(150, Math.max(76, Math.round(width * 0.2))) : Math.max(24, axisWidth([fmtCompact(max)]));   // 24: 첫 시각 글자의 왼쪽 절반
+    const left = many ? Math.min(150, Math.round(width * 0.3), Math.max(56, Math.round(axisWidth(rows.map((r) => r.name)) * 1.12) + 10)) : Math.max(24, axisWidth([fmtCompact(max)]));   // 24: 첫 시각 글자의 왼쪽 절반
     const right = many ? 48 : 0;
     const n = buckets.length;
     const band = (width - left - right) / n;
@@ -167,9 +174,18 @@ export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
       }
       buckets.forEach((_, i) => {
         const [x, w] = columnAt(left, band, i);
-        for (const p of stackColumn(r.stack.map((g) => ({ v: g.values[i] || 0, color: g.color })), floor - 1, room / max)) {
+        const sum = totals[k][i];
+        for (const p of stackColumn(r.stack.map((g) => ({ v: g.values[i] || 0, color: g.color })), floor - 1, room / Math.max(max, sum))) {
           s += html`<rect class="bar" x="${x}" y="${p.y}" width="${w}" height="${p.h}" fill="${p.color}"/>`;
         }
+        if (sum <= max) return;
+        // 눈금을 넘은 막대: 끊긴 틈과 실제 건수. 이웃한 여러 칸이 함께 넘으면 가장 큰 칸에만 적는다
+        s += html`<rect class="cut" x="${x - 1}" y="${many ? floor - room + 2 : top + 9}" width="${w + 2}" height="${many ? 1 : 2}"/>`;
+        if (many) return;   // 줄이 낮아 글자 자리가 없다 — 올리면 건수가 보인다
+        const near = totals[k].slice(Math.max(0, i - 6), i + 7);
+        if (sum < Math.max(...near) || totals[k].indexOf(sum, Math.max(0, i - 6)) < i) return;
+        const before = x - left > 48;
+        labels.push(html`<text class="tick over" x="${before ? x - 5 : x + w + 5}" y="${top + 6}" text-anchor="${before ? 'end' : 'start'}" dominant-baseline="middle">${fmtNum(sum)}</text>`);
       });
     });
     const every = Math.ceil(n / Math.max(2, Math.floor((width - left - right) / 84)));
@@ -179,6 +195,7 @@ export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
       if (x > width - unit.length * 9 - 26) break;   // 오른쪽 끝은 칸 단위의 자리
       s += html`<text class="tick" x="${x}" y="${height - 2}" text-anchor="middle">${tickLabel(buckets[i], intervalSec, span)}</text>`;
     }
+    s += html`${labels}`;   // 건수는 막대를 다 그린 뒤에 — 먼저 그리면 뒤에 오는 막대가 글자를 덮는다
     s += html`<text class="tick unit" x="${width}" y="${height - 2}" text-anchor="end">${unit}</text>`;
     redrawing = true;   // 초점이 있던 그림을 지우면 blur 가 먼저 온다 — 고르던 칸을 잃지 않게
     body.innerHTML = html`<svg class="chart selectable" width="${width}" height="${height}" tabindex="0" role="slider" aria-label="${q('title').textContent}. 좌우 화살표로 시간대를 고르고 Enter로 검색"
@@ -285,27 +302,19 @@ export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
     }
   }
 
-  q('mode').addEventListener('click', (e) => {
-    const v = e.target.closest('button')?.dataset.v;
-    if (!v || v === shownMode()) return;
-    mode = v;
-    store.set(MODE_KEY, v);
+  q('mode').addEventListener('click', () => {
+    mode = shownMode() === 'all' ? 'err' : 'all';
+    store.set(modeKey, mode);
     paintHead();
     if (split && canSplit()) onView(); else draw();
   });
-  q('split').addEventListener('click', (e) => {
-    const v = e.target.closest('button')?.dataset.v;
-    if (!v || (v === '1') === split) return;
-    split = v === '1';
+  q('split').addEventListener('click', () => {
+    split = !split;
     store.set(SPLIT_KEY, split);
     paintHead();
     if (split) onView(); else draw();
   });
   q('back').addEventListener('click', onBack);
-  el.querySelector('.lh-stats').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-stat]');
-    if (b) onStat(b.dataset.stat, b.getAttribute('aria-pressed') === 'true');
-  });
   observeWidth(body, (w) => { width = w; draw(); });
   paintHead();
 
@@ -316,20 +325,6 @@ export function logHistogram(el, { onSelect, onView, onBack, onStat }) {
     /** 결과를 못 얻었을 때: 이전 그래프가 새 조건의 것처럼 남지 않게 */
     clear(message) { data = null; note = message; cursor = null; dragging = false; paintHead(); draw(); },
     setBack(on) { q('back').hidden = !on; },
-    /**
-     * 왼쪽의 건수 {all: {n, on, note}, …} | null(모름). 단추는 한 번만 만들고 속만 바꾼다 —
-     * 실시간으로 몇 초마다 갈아 끼우면 누르던 단추가 사라지고 키보드 초점이 풀린다
-     */
-    setStats(next) {
-      for (const b of el.querySelectorAll('[data-stat]')) {
-        const c = next?.[b.dataset.stat];
-        b.disabled = !c;
-        b.classList.toggle('on', Boolean(c?.on));
-        b.setAttribute('aria-pressed', String(Boolean(c?.on)));
-        b.querySelector('[data-note]').textContent = c?.note ?? '';
-        b.querySelector('[data-n]').textContent = c?.n == null ? '–' : fmtNum(c.n);
-      }
-    },
     destroy() { body._ro?.disconnect(); tooltip.hide(); },
   };
 }

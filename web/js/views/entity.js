@@ -6,9 +6,9 @@ import { alertRows, bindAlertRows } from '../alertdetail.js';
 import { barList, columnChart, legend, seriesColors, seriesLabel } from '../charts.js';
 import { EVENT_HEAD, bindRows, emptyRow, eventRow } from '../eventtable.js';
 import { icon } from '../icons.js';
-import { categoryLabel, statusBadge } from '../levels.js';
+import { SEVERITIES, STATUS, categoryLabel, levelColor } from '../levels.js';
 import { setPage } from '../pagebar.js';
-import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, qs, replaceParams, ts, tzOffset } from '../util.js';
+import { ENTITY_LABELS, entityHash, errorBox, fmtNum, fmtRelative, fmtTime, html, navigate, qs, replaceParams, tzOffset, visible } from '../util.js';
 
 const PERIODS = [['24h', '24시간'], ['7d', '7일'], ['30d', '30일']];
 // 이 개체의 로그에 함께 나온 다른 개체: [검색 필드, 개체 종류, 제목]
@@ -18,6 +18,7 @@ const PEERS = {
   ip: [['host', 'host', '접속 대상 PC'], ['account', 'user', '관련 계정']],
 };
 const RECENT = 20;
+const ALERT_ROWS = 8;   // 더 있으면 접는다 — 아래의 관련 계정·로그가 화면 밖으로 밀리지 않게
 
 export async function mount(root, params, sub) {
   const slash = sub.indexOf('/');
@@ -31,32 +32,29 @@ export async function mount(root, params, sub) {
   let since = PERIODS.some(([v]) => v === params.since) ? params.since : '7d';
   let alive = true;
   let token = 0;
+  let alertsOpen = false;
   let recent = [];   // 최근 로그 표의 행 — 클릭 처리는 한 번만 붙이고 이 값만 바꾼다
 
-  // 이름은 헤더에 (관제 / PC / WEB-01). 이 화면은 메뉴에 없어 main.js 는 '개체'까지만 안다
+  // 이름은 헤더에. 이 화면은 메뉴에 없어 main.js 는 '개체'까지만 안다
   const showTitle = (v) => setPage({ title: v, count: ENTITY_LABELS[kind] });
   showTitle(value);
+  // 위에서 아래로 읽는다: 지금 상태 → 언제(로그의 흐름과 알림이 난 때) → 무엇(알림) → 누구와(관련 계정·PC·IP) → 원문(최근 로그)
   root.innerHTML = html`
+    <h1 class="page-title">${ENTITY_LABELS[kind]} <span data-title>${value}</span></h1>
     <div class="page-head">
-      <div class="toolbar"><h1 class="page-title">${ENTITY_LABELS[kind]} <span data-title>${value}</span></h1>
-        <div class="count-line" data-agent>${kind === 'user' ? html`<span class="muted">HOSP\\kim, kim@hosp.local, KIM 은 같은 계정으로 처리합니다.</span>` : ''}</div></div>
+      <div class="facts" data-agent>${kind === 'user' ? 'HOSP\\kim, kim@hosp.local, KIM 은 같은 계정으로 처리합니다.' : ''}</div>
       <div class="toolbar">
         <div class="seg" role="group" data-period aria-label="기간">${PERIODS.map(([v, l]) => html`<button type="button" data-v="${v}" class="${v === since ? 'on' : ''}" aria-pressed="${v === since}">${l}</button>`)}</div>
         <a class="btn" data-search href="#/events">${icon('search')}이벤트 검색에서 보기</a>
       </div>
     </div>
-    <div class="grid">
-      <section class="card" style="grid-column: span 3"><dl class="card-body flush stat-list">${[['alerts', '알림'], ['count', '로그'], ['warn', '경고 이상']].map(([k, label]) => html`
-        <div><dt>${label}<span data-note="${k}"></span></dt><dd class="stat-value" data-n="${k}">–</dd></div>`)}</dl></section>
-      <section class="card" style="grid-column: span 9"><div class="card-head"><h2 class="card-title">시간대별 로그</h2><div class="card-side" data-legend></div></div>
-        <div class="card-body" data-hist><div class="skeleton"></div></div></section>
-    </div>
-    <section class="card"><div class="card-head"><h2 class="card-title">알림 <span class="card-unit" data-alert-note></span></h2>
-        <p class="card-note">알림 대상이 아니어도 조건에 맞은 로그에 이 ${ENTITY_LABELS[kind]}의 값이 있으면 표시합니다.</p></div>
-      <div class="card-body flush ent-alerts" data-alerts><div class="skeleton"></div></div></section>
+    <section class="card"><div class="card-head"><h2 class="card-title">시간대별 로그 <span class="card-unit" data-total></span></h2><div class="card-side" data-legend></div></div>
+      <div class="card-body" data-hist><div class="skeleton"></div></div></section>
+    <section class="card"><div class="card-head"><h2 class="card-title">알림 <span class="card-unit" data-alert-note></span></h2></div>
+      <div class="ent-alerts" data-alerts><div class="skeleton"></div></div></section>
     <div class="grid">
       ${[['category', '분류'], ...PEERS[kind].map(([f, , t]) => [f, t])].map(([f, t]) => html`
-        <section class="card" style="grid-column: span 4"><div class="card-head"><h2 class="card-title">${t}</h2><span class="card-unit">건수</span></div>
+        <section class="card" style="grid-column: span 4"><div class="card-head"><h2 class="card-title">${t}</h2></div>
           <div class="card-body" data-top="${f}"><div class="skeleton"></div></div></section>`)}
     </div>
     <section class="card"><div class="card-head"><h2 class="card-title">최근 로그 <span class="card-unit" data-recent></span></h2></div>
@@ -88,20 +86,10 @@ export async function mount(root, params, sub) {
     root.querySelector('[data-search]').href = `#/events?${qs(q)}`;
     renderAgent(data.agent);
     renderAlerts(data);
-    const open = data.alerts.filter((a) => a.status !== 'resolved').length;
-    put('alerts', data.alerts.length, data.truncated ? '건 이상' : '건');
-    for (const k of ['count', 'warn']) root.querySelector(`[data-n="${k}"]`).textContent = '…';
-    root.querySelector('[data-note="alerts"]').textContent = open ? `미해결 ${fmtNum(open)}건` : '';
     // 로그 쪽은 서로 기다리지 않는다 — 하나가 시간 초과여도 나머지는 그린다
-    const part = async (fn, box, failed) => {
-      try { await fn(); } catch (err) { if (!stale() && box) { box.innerHTML = errorBox(err); failed?.(); } }
+    const part = async (fn, box) => {
+      try { await fn(); } catch (err) { if (!stale()) box.innerHTML = errorBox(err); }
     };
-    part(async () => {
-      const [all, warn] = await Promise.all([api.get('/api/stats/count', q), api.get('/api/stats/count', { ...q, query: `${data.query} level:심각,오류,경고` })]);
-      if (stale()) return;
-      put('count', all.current, '건');
-      put('warn', warn.current, '건');
-    }, root.querySelector('[data-n="count"]'), () => { root.querySelector('[data-n="warn"]').textContent = '–'; });
     part(async () => {
       const series = await api.get('/api/stats/timeseries', { ...q, group: 'level', buckets: 48, tz_offset: tzOffset() });
       if (stale()) return;
@@ -109,16 +97,20 @@ export async function mount(root, params, sub) {
       const ser = series.series.map((s) => ({ key: s.key, label: seriesLabel('level', s.key), color: colors[s.key], values: s.values, total: s.total }));
       const hist = root.querySelector('[data-hist]');
       root.querySelector('[data-legend]').innerHTML = html`${legend(ser)}`;
+      root.querySelector('[data-total]').textContent = `${fmtNum(ser.reduce((n, s) => n + s.total, 0))}건`;
       hist.innerHTML = '<div data-chart></div>';
-      columnChart(hist.querySelector('[data-chart]'), { buckets: series.buckets, intervalSec: series.interval_sec, series: [...ser].reverse(), height: 124 });
+      columnChart(hist.querySelector('[data-chart]'), { buckets: series.buckets, intervalSec: series.interval_sec, series: ser, height: 150,
+        marks: data.alerts.map((a) => ({ at: a.fired_at, label: a.rule, level: SEVERITIES[a.severity]?.level ?? 5 }))
+          .sort((a, b) => a.level - b.level).map((m) => ({ ...m, color: levelColor(m.level) })),   // 한 칸에 여럿이면 가장 무거운 것의 색
+        onSelect: (range) => navigate('events', { ...q, ...range }) });
     }, root.querySelector('[data-hist]'));
     for (const [field, peer] of [['category', null], ...PEERS[kind].map(([f, k]) => [f, k])]) {
       const box = root.querySelector(`[data-top="${field}"]`);
       part(async () => {
         const top = await api.get('/api/stats/top', { ...q, field, limit: 8 });
         if (stale()) return;
-        barList(box, top.items.map((t) => ({ label: field === 'category' ? categoryLabel(t.value) : html`<span class="${field === 'host' ? '' : 'mono'}">${t.value}</span>`,
-          title: t.value ?? '', value: t.n, raw: t.value })),
+        barList(box, top.items.map((t) => ({ label: field === 'category' ? categoryLabel(t.value) : html`<span class="${field === 'host' ? '' : 'mono'}">${visible(t.value)}</span>`,
+          title: t.value ?? '', value: t.n, raw: t.value ?? null })),
           (row) => { location.hash = peer ? entityHash(peer, row.raw) : `#/events?${qs({ ...q, query: `${data.query} category:${row.raw}` })}`; });
       }, box);
     }
@@ -132,27 +124,33 @@ export async function mount(root, params, sub) {
     }, root.querySelector('[data-events]'));
   }
 
-  function put(k, n, unit) {
-    root.querySelector(`[data-n="${k}"]`).innerHTML = html`${fmtNum(n)}<small>${unit}</small>`;
-  }
-
   function renderAgent(agent) {
     if (!agent) return;
-    root.querySelector('[data-agent]').innerHTML = html`${statusBadge(agent.status)}
+    root.querySelector('[data-agent]').innerHTML = html`<span class="pc-state ${agent.status}">${STATUS[agent.status] ?? agent.status}</span>
       <span title="${fmtTime(agent.last_seen)}">마지막 수신 ${fmtRelative(agent.last_seen)}</span>
-      <span>첫 수신 ${ts(agent.first_seen, { seconds: false })}</span>
-      ${agent.last_ip ? html`<span>보낸 곳 IP <a class="mono" href="${entityHash('ip', agent.last_ip)}">${agent.last_ip}</a></span>` : ''}
+      ${agent.last_ip ? html`<span>보낸 곳 <a class="mono" href="${entityHash('ip', agent.last_ip)}">${agent.last_ip}</a></span>` : ''}
+      <span>${fmtTime(agent.first_seen).slice(0, 10)}부터 수집</span>
       <a href="#/agents">수집 PC</a>`;
   }
 
   function renderAlerts(data) {
     const box = root.querySelector('[data-alerts]');
-    root.querySelector('[data-alert-note]').textContent = data.truncated ? `최근 ${fmtNum(data.alerts.length)}건만 표시` : '';
-    if (!data.alerts.length) {
+    const { alerts } = data;
+    const open = alerts.filter((a) => a.status !== 'resolved').length;
+    root.querySelector('[data-alert-note]').innerHTML = alerts.length
+      ? html`${data.truncated ? `최근 ${fmtNum(alerts.length)}건` : `${fmtNum(alerts.length)}건`}${open ? html`, <b class="tag-bad">미해결 ${fmtNum(open)}건</b>` : ', 모두 해결됨'}` : '';
+    if (!alerts.length) {
       box.innerHTML = html`<div class="empty">이 기간에 발생한 알림이 없습니다.</div>`;
       return;
     }
-    box.innerHTML = alertRows(data.alerts);
+    const rest = alerts.length - ALERT_ROWS;
+    const draw = (all) => {
+      box.innerHTML = html`${alertRows(all ? alerts : alerts.slice(0, ALERT_ROWS))}
+        <div class="table-note log-note"><span>알림 대상이 아니어도 조건에 맞은 로그에 이 ${ENTITY_LABELS[kind]}의 값이 있으면 표시합니다.</span>${
+          rest > 0 && !all ? html`<button type="button" class="btn sm" data-more>나머지 ${fmtNum(rest)}건 보기</button>` : ''}</div>`;
+      box.querySelector('[data-more]')?.addEventListener('click', () => { alertsOpen = true; draw(true); box.querySelectorAll('.row-open')[ALERT_ROWS]?.focus({ preventScroll: true }); });
+    };
+    draw(alertsOpen);   // 알림을 처리한 뒤 다시 불러와도 펼친 채로
   }
 
   root.querySelectorAll('[data-period] button').forEach((b) => b.addEventListener('click', () => {

@@ -40,18 +40,18 @@ export function openSavedSearches(ctx) {
               ${isAdmin() ? html`<label title="관리자만 수정하거나 삭제할 수 있습니다."><input type="checkbox" data-new-protected> 보호</label>` : ''}
             </div>
             <div class="toolbar"><button class="btn primary" data-new-save>저장</button></div>
-          </div>` : html`<p class="muted">저장할 검색 문장을 먼저 입력하세요.</p>`}
+          </div>` : html`<p class="muted saved-none">저장할 검색 문장을 먼저 입력하세요.</p>`}
       </section>
       <section class="form-section">
         <h3>저장한 검색 <span class="muted">${items.length}</span></h3>
-        ${items.length ? html`<ul class="saved-list">${items.map((s) => item(s))}</ul>` : html`<p class="muted">저장한 검색이 없습니다.</p>`}
+        ${items.length ? html`<ul class="saved-list">${items.map((s) => item(s))}</ul>` : html`<p class="muted saved-none">저장한 검색이 없습니다.</p>`}
       </section>
       <section class="form-section">
         <h3>최근 검색 <span class="muted">30일</span></h3>
         ${recent.length ? html`<ul class="saved-list">${recent.map((r, i) => html`<li class="saved-item">
             <button type="button" class="btn ghost sm saved-apply" data-recent="${i}" title="이 문장으로 검색"><code>${r.query}</code></button>
             <span class="muted small">${fmtRelative(r.last_at)}</span></li>`)}</ul>`
-          : html`<p class="muted">최근 30일 검색 기록이 없습니다.</p>`}
+          : html`<p class="muted saved-none">최근 30일 검색 기록이 없습니다.</p>`}
       </section>`;
 
     body.querySelector('[data-new-save]')?.addEventListener('click', async (e) => {

@@ -41,12 +41,7 @@ test('부르는 곳: 있는 이름만, 크기는 16·18 만', () => {
 });
 
 // 표에서 골라 그리는 아이콘 — icon() 은 모르는 이름이면 물음표를 그리므로, 표에 적은 이름도 확인한다
-const TABLES = {
-  'alertdetail.js': ['icon(mark)', /const DELIVERY = \{([\s\S]*?)\n\};/, /\['([^']+)'/g],
-  'dialog.js': ["icon(TOAST_ICONS[type] ?? 'info')", /const TOAST_ICONS = \{(.*?)\};/, /: '([^']+)'/g],
-  'views/readiness.js': ['icon(MARK[i.status][0])', /const MARK = \{(.*?)\};/, /\['([^']+)'/g],
-  'views/reports.js': ['icon(mark)', /const DELIVERY = \{(.*?)\};/, /\['([^']+)'/g],
-};
+const TABLES = {};   // 지금은 없다 — 수준·전송·준비도의 표식이 모두 글자가 됐다(ADR-085). 새로 생기면 여기에
 test('표에서 고르는 아이콘도 있는 이름만', () => {
   const calls = SOURCES.filter(([f]) => f !== 'icons.js').flatMap(([f, src]) => [...src.matchAll(/\bicon\([^()]*\)/g)].map(([call]) => `${f} ${call}`)
     .filter((call) => !/ icon\((?:'|[^,]*[^?]\? ')/.test(call)));

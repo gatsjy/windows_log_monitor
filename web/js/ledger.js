@@ -1,7 +1,7 @@
-// 감사·운영 화면이 함께 쓰는 조각: 해시 표시와 복사, 서명·승인 단계, 고칠 수 없는 기록, 규정 번호.
+// 감사·운영 화면이 함께 쓰는 조각: 해시 표시와 복사, 구역, 상태 글, 서명·승인 단계, 고칠 수 없는 기록.
 // 점검 보고서·접속기록 점검·권한 검토·보관·보안 연결이 같은 모양으로 보이게 여기 한 곳에서 그린다.
 import { icon } from './icons.js';
-import { confirmModal, fmtTime, html, ruleTag, stepper, toast, ts } from './util.js';
+import { confirmModal, fmtTime, html, stepper, toast, ts } from './util.js';
 
 /** 해시·지문: 앞부분만 보이고 전체는 title 과 복사 단추로 (bindCopy 를 함께 부른다) */
 export const hash = (value, shown = 16, label = 'SHA-256') => (value ? html`<span class="hash"><code title="${label} ${value}">${value.length > shown ? `${value.slice(0, shown)}…` : value}</code><button
@@ -26,12 +26,18 @@ export function bindCopy(root) {
   });
 }
 
-/** 근거 글 '제8조②, ISMS 2.9.4' → 글과 항목 배지 */
-export const references = (text) => String(text ?? '').split(/,\s*/).filter(Boolean)
-  .map((part) => (/^ISMS\s+\S+$/.test(part) ? ruleTag(part) : html`<span class="ref">${part}</span>`));
+/** 한 구역: 왼쪽에 이름과 설명(과 그 구역의 단추), 오른쪽에 내용 — 표도 양식도 같은 세로선에서 시작한다 */
+export const section = (title, note, content, action = '') => html`<section class="sec"><div class="sec-side"><h2>${title}</h2>${note ? html`<p>${note}</p>` : ''}${action}</div><div class="sec-body">${content}</div></section>`;
 
-/** 고칠 수 없다는 사실 한 줄 */
-export const lockNote = (text) => html`<p class="lock-note">${icon('lock')}<span>${text}</span></p>`;
+/** 상태는 색점이 아니라 글로: '' 평상시, 'quiet' 말할 것 없음, 'warn' 아직 할 일, 'bad' 문제 */
+export const state = (label, tone = '', title = '') => html`<span class="state ${tone}" title="${title}">${label}</span>`;
+
+/** 결재 상태 — 권한 검토와 접속기록 점검이 같은 낱말을 쓴다 */
+const APPROVAL = { open: ['진행 중', 'warn'], signed: ['승인 대기', 'warn'], approved: ['승인됨', 'quiet'] };
+export const approvalState = (status) => state(...(APPROVAL[status] ?? [status]));
+
+/** '누가 언제' 한 칸. 아직이면 빈칸을 줄표로 */
+export const signature = (who, at) => (who ? html`<span class="mono">${who}</span> <span class="when">${ts(at, { seconds: false })}</span>` : html`<span class="muted">–</span>`);
 
 const signedNote = (e) => html`<span class="mono">${e.author} · ${fmtTime(e.at, { seconds: false })}</span>`;
 
@@ -99,5 +105,5 @@ export async function confirmDrafts(body, what) {
 /** 고친 칸을 표시해 둔다 (redraw 가 본다) */
 export const trackDrafts = (body) => body.addEventListener('input', (e) => { if (e.target.dataset.field) e.target.dataset.dirty = '1'; });
 
-/** 이름 여러 개를 태그로. PC 이름은 보낸 쪽이 정하는 글이라 아주 길 수 있다 — 넘치면 줄이고 전체는 title 로 */
-export const tags = (list, cls = '') => html`<span class="tags">${list.map((x) => html`<span class="tag ${cls}" title="${x}">${x}</span>`)}</span>`;
+/** 이름 여러 개: 상자 없이 쉼표로 잇는다. 이름 하나는 중간에서 꺾지 않는다 (아주 긴 PC 이름만 꺾인다) */
+export const names = (list, cls = '') => html`<span class="names ${cls}">${list.map((x, i) => html`<span>${x}${i < list.length - 1 ? ',' : ''}</span> `)}</span>`;

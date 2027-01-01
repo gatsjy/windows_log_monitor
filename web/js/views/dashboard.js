@@ -11,7 +11,7 @@ import { applyVars, varValues } from '../dashvars.js';
 import { openDashboardEditor } from '../dasheditor.js';
 import { icon } from '../icons.js';
 import { matchesQuery } from '../livefilter.js';
-import { setLive, setPage } from '../pagebar.js';
+import { setLive } from '../pagebar.js';
 import { WIDGETS } from '../widgets/index.js';
 import { rateMeter } from '../eventtable.js';
 import { TIME_RANGES, errorBox, html, navigate, replaceParams, store } from '../util.js';
@@ -58,7 +58,7 @@ export async function mount(root, params, sub) {
     query: (cfg) => (takesQuery(cfg) ? withVars : (q) => q)({ since: cfg.since || since, ...(cfg.query || {}) }),
     // clicked = 카드·막대에서 누른 값 — 같은 키의 변수만 그 값에 자리를 내준다 (위젯 조건 q 에는 변수가 그대로 붙는다)
     drill: (q, clicked = {}) => navigate('events', withVars({ since, ...q, ...clicked }, { yieldKeys: Object.keys(clicked) })),
-    /** 카드 머리의 오른쪽(범례·단위·증감·바로 가기)에 그린다. 제목 없는 카드는 머리가 없어 null */
+    /** 카드 머리의 오른쪽(범례·단위·바로 가기)에 그린다. 제목 없는 카드는 머리가 없어 null */
     side: (body, content) => {
       const el = body.parentElement.querySelector('[data-side]');
       if (el) el.innerHTML = html`${content}`;
@@ -132,36 +132,34 @@ export async function mount(root, params, sub) {
 
   function render(dashboards) {
     const refresh = doc.refresh_sec ?? 60;
-    setPage({ title: doc.title || name });
+    const title = doc.title || name;
+    document.title = `${title} | Log Monitor`;   // 헤더에는 메뉴 이름 그대로 — 지금 대시보드의 이름은 바로 아래 탭에 있다
+    const { widgets = [] } = doc;
     root.innerHTML = html`
-      <div class="page-head dash-bar">
-        <div class="toolbar">
-          <h1 class="page-title">${doc.title || name}</h1>
-          <select class="select" data-dash aria-label="대시보드">
-            ${dashboards.map((d) => html`<option value="${d.name}" ${d.name === name ? 'selected' : ''}>${d.title}</option>`)}
-          </select>
-          ${(doc.variables || []).map((v) => html`<label class="dash-var"><span>${v.label || v.name}</span>
+      <h1 class="page-title">${title}</h1>
+      <div class="dash-bar">
+        <nav class="tabs" aria-label="대시보드">${dashboards.map((d) => html`<a href="#/dashboard/${d.name}" ${d.name === name ? html`class="on" aria-current="page"` : ''}>${d.title}</a>`)}</nav>
+        ${doc.variables?.length ? html`<div class="toolbar dash-vars">${doc.variables.map((v) => html`<label class="dash-var"><span>${v.label || v.name}</span>
             <input class="input" data-var="${v.name}" list="var-list-${v.name}" value="${vars[v.name] || ''}" placeholder="전체"
               aria-label="${v.label || v.name}"><datalist id="var-list-${v.name}"></datalist></label>`)}
-          <span data-var-error class="tag-bad small" role="status"></span>
-          ${doc.description ? html`<p class="page-sub" title="${doc.description}">${doc.description}</p>` : ''}
-        </div>
-        <div class="toolbar">
+          <span data-var-error class="tag-bad small" role="status"></span></div>` : ''}
+        <div class="toolbar dash-tools">
           <select class="select" data-since aria-label="기간">
             ${TIME_RANGES.map(([v, label]) => html`<option value="${v}" ${v === since ? 'selected' : ''}>${label}</option>`)}
           </select>
-          <button type="button" class="btn" data-refresh title="${refresh ? `${refresh}초마다 자동으로 새로고침합니다.` : ''}">${icon('reset')}새로고침</button>
-          ${can('dashboards.edit') ? html`<button type="button" class="btn" data-edit>${icon('settings')}편집</button>` : ''}
+          <button type="button" class="btn ghost" data-refresh title="${refresh ? `${refresh}초마다 자동으로 새로고침합니다.` : ''}">${icon('reset')}새로고침</button>
+          ${can('dashboards.edit') ? html`<button type="button" class="btn ghost" data-edit>${icon('settings')}편집</button>` : ''}
         </div>
       </div>
-      <div class="grid">${(doc.widgets || []).map((w, i) => html`
-        <section class="card ${w.type === 'stat' ? 'stat-card' : ''}" style="grid-column: span ${Math.min(12, Math.max(1, Number(w.w) || 12))}">
+      <div class="grid">${widgets.map((w, i) => html`
+        <section class="card w-${WIDGETS[w.type] ? w.type : 'unknown'}" style="grid-column: span ${Math.min(12, Math.max(1, Number(w.w) || 12))}">
           ${w.title ? html`<div class="card-head"><h2 class="card-title" title="${w.title}"><span>${w.title}</span></h2><div class="card-side" data-side></div></div>` : ''}
-          <div class="card-body ${WIDGETS[w.type]?.flush ? 'flush' : ''}" data-w="${i}"><div class="skeleton ${w.type === 'stat' ? 'short' : ''}"></div></div>
+          <div class="card-body ${WIDGETS[w.type]?.flush ? 'flush' : ''}" data-w="${i}"><div class="skeleton"></div></div>
         </section>`)}
-      </div>`;
+      </div>
+      ${doc.description ? html`<p class="dash-desc">${doc.description}</p>` : ''}`;
 
-    root.querySelector('[data-dash]').addEventListener('change', (e) => navigate(`dashboard/${e.target.value}`));
+    root.querySelector('.tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'center' });   // 이름이 많아 옆으로 밀리는 폭에서도 지금 것이 보이게
     root.querySelector('[data-since]').addEventListener('change', (e) => {
       since = e.target.value;
       replaceParams(`dashboard/${name}`, urlParams());

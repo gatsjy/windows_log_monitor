@@ -5,7 +5,7 @@ import { currentUser } from '../auth.js';
 import { openDrawer } from '../drawer.js';
 import { exportCsv } from '../exportcsv.js';
 import { icon } from '../icons.js';
-import { approvalForm, approvalSteps, confirmDrafts, lockNote, records, redraw, references, runOnce, trackDrafts } from '../ledger.js';
+import { approvalForm, approvalState, approvalSteps, confirmDrafts, records, redraw, runOnce, section, signature, state, trackDrafts } from '../ledger.js';
 import { setPage } from '../pagebar.js';
 import { errorBox, fmtNum, fmtTime, html, promptModal, toast, ts } from '../util.js';
 
@@ -15,24 +15,26 @@ export const REPORT_TABS = (on, actions = '') => html`<div class="tabbar"><div c
   <a role="tab" href="#/reports/inspections" class="${on === 'inspections' ? 'on' : ''}" aria-selected="${on === 'inspections'}">접속기록 점검</a></div>
   <div class="toolbar">${actions}</div></div>`;
 
-const STATUS = { open: ['stale', '진행 중'], signed: ['stale', '승인 대기'], approved: ['online', '승인됨'] };
 const RESULTS = [['ok', '적정'], ['issue', '부적정'], ['na', '해당 없음']];
 const RESULT_LABEL = Object.fromEntries(RESULTS);
-const RESULT_TAG = { ok: 'good', issue: 'bad', na: '' };
-const ENTRY_LABEL = { result: '결과', sign: '서명', approve: '승인', reject: '반려' };
-
-function statusChip(status) {
-  const [cls, label] = STATUS[status] ?? ['offline', status];
-  return html`<span class="status ${cls}"><span class="dot"></span>${label}</span>`;
+const RESULT_TONE = { ok: '', issue: 'bad', na: 'quiet' };
+/** 달 단위 점검의 기간은 날짜로 (끝은 다음 날 0시라 하루 앞을 적는다). 자정이 아니면 시각까지 */
+function period(r) {
+  const [from, to] = [new Date(r.period_start), new Date(r.period_end)];
+  if (from.getHours() + from.getMinutes() + to.getHours() + to.getMinutes()) return html`${ts(from, { seconds: false })} ~ ${ts(to, { seconds: false })}`;
+  return html`${fmtTime(from).slice(0, 10)} ~ ${fmtTime(new Date(to - 1)).slice(0, 10)}`;
 }
+const ENTRY_LABEL = { result: '결과', sign: '서명', approve: '승인', reject: '반려' };
 
 export async function mountInspections(root) {
   let disposed = false;
   root.innerHTML = html`
     <h1 class="page-title">접속기록 점검</h1>
     ${REPORT_TABS('inspections', html`<button type="button" class="btn sm primary" data-start>지난달 점검 시작</button>`)}
-    <section class="card"><div data-list><div class="skeleton"></div></div>
-      <div class="card-foot" data-foot>${lockNote('점검 결과, 서명, 승인, 반려 기록은 수정하거나 삭제할 수 없습니다. 점검자가 서명하면 다른 사람이 승인합니다 (ISMS 2.9.5).')}</div></section>`;
+    <div data-list><div class="skeleton"></div></div>
+    ${section('진행 방법', '', html`<dl class="kv"><dt>점검</dt><dd>달마다 지난달 접속기록을 항목별로 점검하고 결과와 조치를 입력합니다.</dd>
+      <dt>결재</dt><dd>점검자가 서명하면 다른 사람이 승인하거나 반려합니다 (ISMS 2.9.5).</dd>
+      <dt>기록</dt><dd>결과, 서명, 승인, 반려 기록은 수정하거나 삭제할 수 없습니다.</dd><dt data-cycle hidden>주기</dt><dd data-cycle hidden></dd></dl>`)}`;
 
   let defaults = null;
   async function load() {
@@ -46,22 +48,19 @@ export async function mountInspections(root) {
     if (disposed || !root.isConnected) return;
     defaults = data.default_period;
     setPage({ count: data.items.length ? `${fmtNum(data.items.length)}건` : '' });
-    root.querySelector('[data-list]').innerHTML = data.items.length ? html`<div class="table-wrap"><table class="table">
-        <thead><tr><th>점검</th><th>기간</th><th>상태</th><th class="r">결과 입력</th><th class="r">부적정</th><th>서명</th><th>승인</th><th>승인 시각</th></tr></thead>
+    root.querySelector('[data-list]').innerHTML = data.items.length ? html`<div class="table-wrap fit"><table class="table">
+        <thead><tr><th>점검</th><th>기간</th><th>상태</th><th class="r">결과 입력</th><th class="r">부적정</th><th>서명</th><th>승인</th></tr></thead>
         <tbody>${data.items.map((r) => html`<tr class="clickable" data-insp="${r.id}">
           <td class="nowrap"><button type="button" class="row-open">${r.title}</button></td>
-          <td class="nowrap run">${ts(r.period_start, { seconds: false })} ~ ${ts(r.period_end, { seconds: false })}</td>
-          <td class="nowrap">${statusChip(r.status)}</td>
+          <td class="nowrap run">${period(r)}</td>
+          <td class="nowrap">${approvalState(r.status)}</td>
           <td class="r num">${r.done} / ${r.items}</td>
-          <td class="r num">${r.issues ? html`<span class="tag bad">${r.issues}</span>` : html`<span class="muted">0</span>`}</td>
-          <td class="nowrap mono">${r.signed_by || html`<span class="muted">–</span>`}</td>
-          <td class="nowrap mono">${r.approved_by || html`<span class="muted">–</span>`}</td>
-          <td class="nowrap">${r.approved_by ? ts(r.approved_at, { seconds: false }) : html`<span class="muted">–</span>`}</td>
+          <td class="r num">${r.issues ? state(fmtNum(r.issues), 'bad') : html`<span class="muted">0</span>`}</td>
+          <td class="nowrap">${r.signed_by ? html`<span class="mono">${r.signed_by}</span>` : html`<span class="muted">–</span>`}</td>
+          <td class="nowrap run">${signature(r.approved_by, r.approved_at)}</td>
         </tr>`)}</tbody></table></div>` : html`<div class="empty">접속기록 점검이 없습니다. '지난달 점검 시작'을 누르세요.</div>`;
-    root.querySelector('[data-cycle]')?.remove();
-    if (data.days) {
-      root.querySelector('[data-foot]').insertAdjacentHTML('beforeend', html`<p class="form-note" data-cycle>점검 주기 ${data.days}일(<code>WLM_ACCESS_LOG_INSPECTION_DAYS</code>). 마지막 승인 점검의 기간이 끝나고 한 주기와 여유 ${data.grace_days}일이 지나도 다음 점검이 승인되지 않으면 운영 준비도와 점검 보고서에 표시됩니다.</p>`);
-    }
+    root.querySelectorAll('[data-cycle]').forEach((el) => { el.hidden = !data.days; });
+    root.querySelector('dd[data-cycle]').innerHTML = html`${data.days}일(<code>WLM_ACCESS_LOG_INSPECTION_DAYS</code>). 마지막 승인 점검의 기간이 끝나고 한 주기와 여유 ${data.grace_days}일이 지나도 다음 점검이 승인되지 않으면 운영 준비도와 점검 보고서에 표시됩니다.`;
     root.querySelectorAll('[data-insp]').forEach((tr) => tr.addEventListener('click', () => open(Number(tr.dataset.insp))));
   }
 
@@ -97,8 +96,7 @@ export async function mountInspections(root) {
 
   function item(it, editable) {
     return html`<li class="check-item">
-      <div class="check-head"><b>${it.label}</b><span class="refs">${references(it.basis)}</span>
-        ${it.result ? html`<span class="tag ${RESULT_TAG[it.result.result]}">${RESULT_LABEL[it.result.result]}</span>` : html`<span class="tag dashed">미입력</span>`}</div>
+      <div class="check-head"><b>${it.label}</b>${it.result ? state(RESULT_LABEL[it.result.result], RESULT_TONE[it.result.result]) : state('미입력', 'quiet')}</div>
       <p class="check-sum">${it.summary}</p>
       ${evidence(it)}
       ${editable ? html`<div class="check-form">
@@ -107,7 +105,7 @@ export async function mountInspections(root) {
           <input class="input" data-note="${it.key}" data-field="${it.key}/note" maxlength="2000" placeholder="조치·의견 (부적정은 필수)" value="${it.result?.note || ''}" aria-label="${it.label} 조치">
           <button type="button" class="btn" data-save="${it.key}">저장</button></div>`
         : it.result?.note ? html`<p class="check-note">${it.result.note}</p>` : ''}
-      ${it.result ? html`<p class="check-by"><span class="mono">${it.result.author}</span> ${ts(it.result.at, { seconds: false })}</p>` : ''}</li>`;
+      <p class="check-by">${it.result ? html`<span>${signature(it.result.author, it.result.at)}</span>` : ''}<span>근거 ${it.basis}</span></p></li>`;
   }
 
   /** into = 이미 열린 패널 본문(저장한 뒤) — 패널을 새로 열지 않고 본문만 다시 그린다 */

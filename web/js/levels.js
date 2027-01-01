@@ -36,10 +36,6 @@ export const STATUS = {
   offline: '오프라인',
 };
 
-export function statusBadge(status) {
-  return html`<span class="status pc ${status}"><span class="dot"></span>${STATUS[status] ?? status}</span>`;
-}
-
 export const SOURCE_LABELS = {
   winevtlog: 'Windows 이벤트',
   iis: 'IIS 로그',
