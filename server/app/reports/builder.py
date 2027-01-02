@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import Any
 
-from .. import archive, assets, backups, clock, db, inspection, partitions, quality, repository, tlsutil
+from .. import archive, assets, backups, clock, db, dbaccount, inspection, partitions, quality, repository, tlsutil
 from ..alerts import coverage, health
 from ..alerts.builtin import ADMIN_RULE
 from ..alerts.engine import engine
@@ -367,6 +367,7 @@ def _attention(p: dict[str, Any]) -> list[dict[str, str]]:
         if tls["plain_pcs"]:
             names = ", ".join(tls["plain_names"][:3]) + (f" 외 {tls['plain_pcs'] - 3:,}대" if tls["plain_pcs"] > 3 else "")
             out.append({"level": "warn", "text": f"평문으로 보내는 PC {tls['plain_pcs']:,}대: {names}. 새 설치 묶음(TLS)으로 다시 설치하세요"})
+    out.extend(dbaccount.attention(p.get("db_account")))   # ADR-086 이전 보고서에는 없다
     clk = p["agents"].get("clock")   # B-57 이전 보고서에는 없다
     if clk and clk["server_suspect"]:
         out.append({"level": "bad", "text": f"시계: {clk['server_suspect']['text']}"})
@@ -433,6 +434,8 @@ async def build(kind: str, start: datetime, end: datetime, now: datetime | None 
         "alerts": await _alerts(start, end),
         "agents": await _agents(now),
         "tls": await _tls(now),
+        # DB 계정 (ADR-086) — 비밀번호 만료가 다가왔나, 감사 표가 앱 손에 닿나
+        "db_account": await dbaccount.facts(now),
         # 수집 거절·격리 (B-40) — 에이전트 쪽 로그는 같은 출력이라 서버로 오지 못하니 여기서만 보인다
         "ingest": await repository.ingest_problem_counts(start, end),
         # 수집 품질 (B-56) — 들어오는데 해석이 깨진 것·늦게 오는 것 (PC·소스·채널마다, 날 단위)

@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
+from psycopg import conninfo, sql
 
 from app import main, rejects
 from app.main import BodyLimit, app
@@ -252,11 +253,58 @@ def test_startup_names_example_secrets_without_their_values(client):
 
 
 def test_startup_and_readiness_call_out_a_superuser_role(client):
-    with psycopg.connect(os.environ["WLM_DATABASE_URL"]) as conn:
-        [is_super] = conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetchone()
-    assert any(t.startswith("WARNING") and "슈퍼유저" in t for t in client.startup) is is_super
-    items = {i["key"]: i for i in client.get("/api/readiness", headers=CSRF).json()["items"]}
-    assert items["db_role"]["status"] == ("warn" if is_super else "ok") and items["example_secrets"]["status"] == "ok"
+    """앱이 DB 관리자로 붙으면 서버 로그와 운영 준비도가 알린다. 운영 권한(dbroles.py)으로 붙은 기동에는 없다."""
+    def look():
+        client.startup.clear()
+        client.portal.call(main.log_db_account)
+        items = {i["key"]: i for i in client.get("/api/readiness", headers=CSRF).json()["items"]}
+        assert items["example_secrets"]["status"] == "ok"
+        return items["db_role"]["status"], any(t.startswith("WARNING") and "슈퍼유저" in t for t in client.startup)
+
+    def connect_as(url):
+        object.__setattr__(main.settings, "database_url", url)
+        client.portal.call(main.db.close_pool)
+        client.portal.call(main.db.open_pool)
+
+    assert not any("슈퍼유저" in t for t in client.startup)
+    handler = logging.Handler()
+    handler.emit = lambda record: client.startup.append(f"{record.levelname} {record.getMessage()}")
+    main.log.addHandler(handler)
+    limited = main.settings.database_url
+    try:
+        assert look() == ("ok", False)
+        connect_as(os.environ["WLM_DATABASE_URL"])
+        assert look() == ("warn", True)
+    finally:
+        connect_as(limited)
+        main.log.removeHandler(handler)
+
+
+def test_open_audit_tables_are_logged_daily_but_not_at_startup(client):
+    """감사 표를 앱 쪽 역할이 가지면(harden.sh -- open 뒤에 잠그지 않음) 하루 한 번 알린다. 설치 중에는 늘 그 상태라 기동 때는 말하지 않는다."""
+    owner = conninfo.conninfo_to_dict(main.settings.database_url)["user"] + "_owner"
+    lines: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: lines.append(f"{record.levelname} {record.getMessage()}")
+
+    def look(*args):
+        lines.clear()
+        client.portal.call(main.log_db_account, *args)
+        return [t for t in lines if t.startswith("WARNING") and "harden.sh" in t]
+
+    main.log.addHandler(handler)
+    try:
+        with psycopg.connect(os.environ["WLM_DATABASE_URL"], autocommit=True) as conn:
+            [before] = conn.execute("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'audit_log'::regclass").fetchone()
+            assert before != owner and look() == []
+            conn.execute(sql.SQL("ALTER TABLE audit_log OWNER TO {}").format(sql.Identifier(owner)))
+            try:
+                assert len(look()) == 1 and look(True) == []
+            finally:
+                conn.execute(sql.SQL("ALTER TABLE audit_log OWNER TO {}").format(sql.Identifier(before)))
+            assert look() == []
+    finally:
+        main.log.removeHandler(handler)
 
 
 @pytest.mark.parametrize(("changes", "names"), [

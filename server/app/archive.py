@@ -242,7 +242,7 @@ async def restore(partition: str, hold_days: int, actor: str) -> int:
             raise ArchiveError(f"{checked['file']}: {checked['problem']}. 복원을 중지했습니다.")
     start, end = datetime.fromisoformat(checks[0]["from"]), datetime.fromisoformat(checks[0]["to"])
     restored = derived = 0
-    async with await db.connect_autocommit() as conn:
+    async with await db.connect_owner() as conn:
         await conn.execute(sql.SQL("CREATE TABLE IF NOT EXISTS {} PARTITION OF events FOR VALUES FROM ({}) TO ({})").format(
             sql.Identifier(partition), sql.Literal(start), sql.Literal(end)))
         existing = (await (await conn.execute(

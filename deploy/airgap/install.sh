@@ -64,30 +64,28 @@ done
 step() { printf '\n==> %s\n' "$*"; }
 die() { RESUME=0; printf '\n[중단] %s\n' "$*" >&2; exit 1; }   # 스스로 멈출 때는 api 를 멈춘 채 둔다 (DB·config 링크 — 문구가 알린다)
 RESUME=0
-on_exit() {   # RESUME=1 = 7단계에서 api·backup 을 멈춘 뒤(Ctrl+C·ssh 끊김). 손으로 멈춘 컨테이너는 서버를 다시 켜도 뜨지 않는다(unless-stopped)
+# RESUME=1 = 7단계에서 api·backup 을 멈춘 뒤(Ctrl+C·ssh 끊김). 손으로 멈춘 컨테이너는 서버를 다시 켜도 뜨지 않는다(unless-stopped)
+# RESUME=2 = 8단계에서 api 는 다시 띄운 뒤. 마이그레이션 중일 수 있어 api 는 건드리지 않고 backup 만 마저 띄운다
+on_exit() {
   # 해시가 없으면 쓰다 만 덤프(디스크 부족·끊김) — 남기면 자리만 차지하고 되돌릴 때 고를 파일로 보인다
   [ -z "${BACKUP:-}" ] || [ -e "$BACKUP.sha256" ] || rm -f "$BACKUP"
-  [ "$RESUME" = 1 ] || return 0
+  [ "$RESUME${PW_PENDING:-0}" != 00 ] || return 0
   trap '' HUP INT TERM
+  exec >&8 2>&8   # 출력을 버리는 명령(상태 확인 … >/dev/null) 도중에 끊겼으면 여기서 쓰는 말도 버려진다
+  db_passwords_settle   # 새 DB 비밀번호를 .env 에만 적고 DB 에는 넣지 못했으면 .env 를 예전 것으로 (deploy/db/lib.sh)
+  [ "$RESUME" != 0 ] || return 0
   local now="api·backup 을 다시 띄웠습니다"
   # 멈추는 도중에 끊겼으면 Docker 가 뒤에서 마저 멈춘다 — 다 멈춘 뒤에 시작해야 '이미 떠 있음'으로 넘어갔다가 꺼지지 않는다.
   # start 가 아니라 up: DB 를 새 망으로 이미 다시 만들었으면 옛 컨테이너는 옛 망에 남아 DB 를 찾지 못한다. 프로그램 파일·이미지·.env 는 이미 새 버전이다
-  (cd "$TARGET" && docker compose -f docker-compose.yml stop api backup && docker compose -f docker-compose.yml up -d --no-build --pull never api backup) >/dev/null 2>&1 \
+  (cd "$TARGET" && { [ "$RESUME" = 2 ] || docker compose -f docker-compose.yml stop api backup; } \
+     && docker compose -f docker-compose.yml up -d --no-build --pull never api backup) >/dev/null 2>&1 \
     || now="api·backup 이 멈춰 있습니다(재부팅해도 뜨지 않음)"
   printf '\n[중단] 업그레이드가 끝나기 전에 멈췄습니다 — %s. 같은 명령으로 다시 실행하세요\n' "$now" >&2 || true
 }
+exec 8>&2
 trap on_exit EXIT
 trap 'exit 130' INT   # 없으면 Ctrl+C 를 받은 docker 가 '실패'로 끝나 스크립트가 다음 줄로 가거나 진짜 실패로 보고 api 를 멈춘 채 둔다
 info() { sed -n "s/^$1=//p" "$BUNDLE/VERSION"; }
-env_get() { sed -n "s/^$1=\([^ #]*\).*/\1/p" "$TARGET/.env" | tail -1; }
-env_set() {  # 비밀값이 명령줄 인자(다른 계정이 ps 로 봄)에 남지 않게 printf(bash 내장)로 넘긴다. 값은 줄바꿈만 아니면 어떤 글자든
-  if grep -q "^$1=" "$TARGET/.env"; then
-    printf 's|^%s=.*|%s=%s|\n' "$1" "$1" "$(printf '%s' "$2" | sed 's/[\\&|]/\\&/g')" | sed -i -f - "$TARGET/.env"
-  else
-    printf '%s=%s\n' "$1" "$2" >> "$TARGET/.env"
-  fi
-}
-rand_hex() { openssl rand -hex "$1" 2>/dev/null || head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 # SELinux 레이블 — container_file_t 는 container-selinux 정책(docker-ce·podman RPM 이 함께 깖)이 있어야 있다. 묶음의 정적 Docker(--install-docker)는
 # 그 정책 없이 돌고 컨테이너에 SELinux 를 걸지 않아 레이블이 필요 없다 → 붙이지 못해도 멈추지 않고 알린다(예전에는 set -e 로 설치가 멈췄다)
 selinux_label() {
@@ -103,6 +101,8 @@ API_IMAGE=$(info api_image)
 . "$BUNDLE/deploy/airgap/docker-offline.sh"
 # shellcheck source=files.sh
 . "$BUNDLE/deploy/airgap/files.sh"
+# shellcheck source=../db/lib.sh
+. "$BUNDLE/deploy/db/lib.sh"   # .env 읽고 쓰기, DB 띄우기·권한·비밀번호
 case "$(uname -m)" in x86_64|amd64) HOST_ARCH=amd64 ;; aarch64|arm64) HOST_ARCH=arm64 ;; *) HOST_ARCH=$(uname -m) ;; esac
 CPU_MISMATCH="CPU 가 다릅니다: 서버 linux/${HOST_ARCH}, 묶음 ${PLATFORM} — make-bundle.sh --platform linux/${HOST_ARCH} 로 다시 만드세요"
 stop_on_config_links() {   # 더할 안내
@@ -210,7 +210,12 @@ if [ "$UPGRADE" = 1 ]; then
   chmod 700 "$TARGET/backups"
   BACKUP="$TARGET/backups/before-${VERSION}-$(date +%Y%m%d-%H%M%S).dump"
   if compose ps --status running --services 2>/dev/null | grep -qx db; then
-    (umask 077 && compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$BACKUP") \
+    # 권한을 나눈 DB 는 관리자(<앱>_dba)만 전부 읽는다. 관리자가 한 일은 조회까지 로그에 남기므로(harden.sh) 덤프의 표 읽기만 뺀다.
+    # 권한(GRANT)은 담지 않는다 — 앱이 뜰 때 스스로 다시 주고, 어느 버전으로 되돌리든 그 버전의 계정에 맞게 된다
+    # shellcheck disable=SC2016
+    (umask 077 && compose exec -T db sh -c 'u=${POSTGRES_USER}_dba
+        if psql -X -U "$u" -d "$POSTGRES_DB" -c "" >/dev/null 2>&1; then export PGOPTIONS="-c log_statement=ddl"; else u=$POSTGRES_USER; fi
+        exec pg_dump -U "$u" -Fc --no-privileges "$POSTGRES_DB"' > "$BACKUP") \
       || die "DB 백업 실패 — 업그레이드를 멈춥니다 (디스크 공간 확인: $TARGET/backups)"
     # 해시를 옆에 둔다 — 되돌릴 때 backup.sh restore 가 해시가 맞는 파일만 쓴다
     (umask 077 && cd "$TARGET/backups" && sha256sum "$(basename "$BACKUP")" > "$(basename "$BACKUP").sha256")
@@ -241,7 +246,8 @@ step "6. 설정 파일 (.env)"
 if [ "$UPGRADE" = 0 ]; then
   (umask 077 && cp "$TARGET/.env.example" "$TARGET/.env")   # 비밀값을 적기 전부터 소유자만 읽게
   INGEST_KEY=$(rand_hex 24)
-  env_set POSTGRES_PASSWORD "$(rand_hex 24)"
+  db_passwords_new || die "무작위 비밀번호를 만들지 못했습니다 (openssl 또는 /dev/urandom 확인)"   # 앱 계정과 백업 계정 (D-01, D-06)
+  PW_OLD_APP=$PW_NEW_APP PW_PENDING=0   # 새 DB 는 이 값으로 만들어진다 — 되돌릴 예전 값이 없다
   env_set WLM_INGEST_API_KEYS "$INGEST_KEY"
   env_set WLM_COLLECTOR_API_KEY "$INGEST_KEY"
   env_set WLM_SECRET_KEY "$(rand_hex 32)"
@@ -254,17 +260,17 @@ env_set WLM_API_IMAGE "$API_IMAGE"
 [ -z "$PORT" ] || env_set WLM_PORT "$PORT"
 [ -z "$INGEST_PORT" ] || env_set WLM_INGEST_PORT "$INGEST_PORT"
 chmod 600 "$TARGET/.env"
-# 비었거나(compose 가 공개된 기본값을 씀) 저장소에 공개된 예시 값이면 이름만 알린다. 업그레이드가 대신 바꾸지는 않는다 — DB 비밀번호는 DB 안의
-# 값도, 수집 키는 에이전트·수신기도 함께 바꿔야 하고, 암호화 키를 바꾸면 화면에서 넣은 비밀값을 다시 넣어야 한다
+# 비었거나(compose 가 공개된 기본값을 씀) 저장소에 공개된 예시 값이면 이름만 알린다. 업그레이드가 대신 바꾸지는 않는다 — 수집 키는
+# 에이전트·수신기도 함께 바꿔야 하고, 암호화 키를 바꾸면 화면에서 넣은 비밀값을 다시 넣어야 한다. DB 비밀번호는 8단계가 바꾼다
 LEFT=$({
-  for k in POSTGRES_PASSWORD WLM_INGEST_API_KEYS WLM_COLLECTOR_API_KEY WLM_SECRET_KEY; do
-    case ",$(env_get "$k" | tr -d "\"'\r")," in ,,|,wlm-dev-password,|*,dev-ingest-key,*|*,change-me*) echo "$k" ;; esac
+  for k in WLM_INGEST_API_KEYS WLM_COLLECTOR_API_KEY WLM_SECRET_KEY; do
+    case ",$(env_get "$k" | tr -d "\"'\r")," in ,,|*,dev-ingest-key,*|*,change-me*) echo "$k" ;; esac
   done
-  grep -E '^[A-Z_]+=change-me' "$TARGET/.env" | cut -d= -f1
+  grep -E '^[A-Z_]+=change-me' "$TARGET/.env" | cut -d= -f1 | grep -vx POSTGRES_PASSWORD
 } | sort -u | tr '\n' ' ' || true)
 if [ -n "$LEFT" ]; then
   echo "  [확인 필요] 비었거나 저장소에 공개된 예시 값입니다: ${LEFT}"
-  echo "    누구나 아는 값이라 DB 접속·로그 위조·저장한 비밀값 풀기에 쓰일 수 있습니다. .env 만 고치면 접속이 끊기는 값이 있습니다 — 바꾸는 순서: docs/AIRGAP.md §12 '예시 비밀값 바꾸기'"
+  echo "    누구나 아는 값이라 로그 위조·저장한 비밀값 풀기에 쓰일 수 있습니다. .env 만 고치면 접속이 끊기는 값이 있습니다 — 바꾸는 순서: docs/AIRGAP.md §12 '예시 비밀값 바꾸기'"
 fi
 # 컨테이너 메모리 상한(ADR-027)은 업그레이드 때 .env 에 없다 → 기본 상한(db 1536m)과 옛 DB 설정(shared_buffers 1GB)이
 # 겹치면 부하 때 DB 가 메모리 부족으로 종료될 수 있어, 서버 메모리에 맞는 값을 알려 준다
@@ -406,31 +412,29 @@ fi
 
 # ------------------------------------------------------------------ 8. 기동
 step "8. 기동"
-restarts() { if [ -n "$1" ]; then docker inspect -f '{{.RestartCount}}' "$1" 2>/dev/null || echo 99999; else echo 0; fi; }   # 컨테이너가 없어졌으면 '많이 다시 뜸'
-# DB 먼저. 처음 초기화나 강제로 꺼진 뒤의 복구는 오래 걸릴 수 있어 10분까지 기다린다 — compose 의 --wait·depends_on 은 상태 확인이
-# 한 번 '비정상'이 되면(몇 분) 바로 포기한다. 다시 뜨기를 되풀이하면 기다려도 소용없다
-compose up -d --no-build --pull never db || die "DB 컨테이너를 띄우지 못했습니다 (위 오류 참고) — 고친 뒤 install.sh --upgrade 로 다시 실행하세요 (api 는 멈춰 있습니다)"
-DB_ID=$(compose ps -a -q db)
-DB_RESTARTS0=$(restarts "$DB_ID")
-printf '  DB 준비 '
-for _ in $(seq 1 300); do
-  if [ "$(docker inspect -f '{{.State.Health.Status}}' "$DB_ID" 2>/dev/null)" = healthy ]; then DB_OK=1; break; fi
-  [ $(($(restarts "$DB_ID") - DB_RESTARTS0)) -lt 3 ] || break
-  printf '.'; sleep 2
-done
-echo
-[ "${DB_OK:-0}" = 1 ] || die "DB 가 준비되지 않았습니다 — 로그: (cd $TARGET && docker compose -f docker-compose.yml logs db). 복구 중(recovery)이면 끝나기를 기다리고, 오류면 고친 뒤 install.sh --upgrade 로 다시 실행하세요 (api 는 멈춰 있습니다)"
-# 앱 계정에서 DB 관리자(superuser) 권한을 떼고 비밀번호 없는 접속을 막는다. 여러 번 돌려도 되고, 실패하면 DB 는 예전 그대로다 → 알리고 계속
-if ! compose exec -T db sh -s < "$TARGET/deploy/db/harden.sh"; then
-  echo "  [확인 필요] DB 계정 권한을 나누지 못했습니다(위 이유) — DB 는 예전 권한 그대로 동작하므로 설치는 계속합니다."
-  echo "    원인을 고친 뒤 install.sh --upgrade 로 다시 실행하면 이어서 합니다 (docs/AIRGAP.md §12 'DB 계정 권한')"
+AGAIN="install.sh --upgrade"
+[ "$SYSLOG" = 0 ] || AGAIN="$AGAIN --syslog"
+# 프로필 없이 = 수신기는 빼고 — 먼저 다시 만들면 api 가 멈춘 동안 모은 syslog 를 보낼 곳 없이 버린다. api 가 받을 수 있게 된 뒤에 올린다
+up() { (cd "$TARGET" && docker compose -f docker-compose.yml up -d --no-build --pull never "$@"); }
+# 순서(ADR-086): DB → 열기 → api(마이그레이션) → 잠그기 → backup → 수신기.
+# DB 비밀번호는 업그레이드할 때마다 새로 만든다. 사용기간(WLM_DB_PASSWORD_DAYS)이 여기서 다시 시작하고(D-03), 예시 값이 남아 있던 서버도 바뀐다(D-01).
+# 사람이 쓰는 비밀번호가 아니라(api·backup 만) 바뀌어도 할 일이 없다
+[ "$UPGRADE" = 0 ] || db_passwords_new || die "무작위 비밀번호를 만들지 못했습니다 (openssl 또는 /dev/urandom 확인)"
+PW_PENDING=1   # .env 와 DB 의 비밀번호가 다를 수 있는 동안 — 여기서 끊기거나 멈추면 on_exit 이 맞춘다
+db_up || die "DB 가 준비되지 않았습니다 (위 로그) — 복구 중(recovery)이면 끝나기를 기다리고, 오류면 고친 뒤 $AGAIN 로 다시 실행하세요 (api 는 멈춰 있습니다)"
+# 앱 계정에서 관리자 권한을 떼고, 접속 규칙과 비밀번호를 맞춘다. 감사 표를 고치는 마이그레이션이 있을 수 있어 감사 표는 아직 열어 둔다.
+# 여러 번 돌려도 되고, 실패하면 바꾸던 것을 되돌린다 → 알리고 계속
+OPENED=0
+if db_harden open; then
+  OPENED=1 PW_PENDING=0
+  [ "$UPGRADE" = 0 ] || echo "  DB 비밀번호를 새로 만들어 $TARGET/.env 에 넣었습니다. 따로 보관하는 .env 사본이 있으면 바꿔 두세요"
+else
+  db_passwords_settle
+  echo "  [확인 필요] DB 계정 권한을 나누지 못했습니다(위 이유). 설치는 예전 권한으로 계속합니다."
+  echo "    원인을 고친 뒤 $AGAIN 로 다시 실행하면 이어서 합니다 (docs/AIRGAP.md §12 'DB 계정 권한')"
 fi
-# 수신기는 빼고(프로필 없이) — 먼저 다시 만들면 api 가 멈춘 동안 모은 syslog 를 보낼 곳 없이 버린다. api 가 받을 수 있게 된 뒤에 올린다
-(cd "$TARGET" && docker compose -f docker-compose.yml up -d --no-build --pull never --remove-orphans) \
-  || die "api·backup 을 띄우지 못했습니다 (위 오류 참고) — 고친 뒤 install.sh --upgrade 로 다시 실행하세요"
-RESUME=0
-SYSLOG_LATER=""
-[ "$SYSLOG" = 0 ] || SYSLOG_LATER=". 그 뒤 syslog 수신기도: docker compose -f docker-compose.yml --profile syslog up -d"
+up api || die "api 를 띄우지 못했습니다 (위 오류 참고) — 고친 뒤 $AGAIN 로 다시 실행하세요"
+[ "$RESUME" = 0 ] || RESUME=2
 # 마이그레이션을 적용하는 중인가 — migrate() 가 적용하는 동안 쥐는 DB 잠금(server/app/db.py _MIGRATION_LOCK_ID = 727001, 프로세스가 죽으면 풀림)으로 본다.
 # 로그 글('마이그레이션 적용' 뒤에 기동 줄이 없음)로 보면 실패해 다시 뜨기를 되풀이하는 것도 '적용 중'으로 보여 30분 동안 '다시 띄우지 말고
 # 기다리라'고 했다(검토에서 재현). 그사이 api 가 다시 떴으면(재시작 횟수가 늘면) 실패한 것이라 기다리지 않는다
@@ -462,9 +466,17 @@ for i in $(seq 1 900); do
 done
 echo
 if [ "${OK:-0}" != 1 ]; then
-  migrating && die "30분 안에 마이그레이션이 끝나지 않았습니다 — 컨테이너를 다시 띄우지 말고 기다리세요: (cd $TARGET && docker compose -f docker-compose.yml logs -f api)$SYSLOG_LATER"
-  die "기동하지 않았습니다 — (cd $TARGET && docker compose -f docker-compose.yml logs api db)$SYSLOG_LATER"
+  up backup >/dev/null 2>&1 || true   # 백업은 api 없이도 돈다
+  migrating && die "30분 안에 마이그레이션이 끝나지 않았습니다 — 컨테이너를 다시 띄우지 말고 기다리세요: (cd $TARGET && docker compose -f docker-compose.yml logs -f api). 화면이 열리면 $AGAIN 로 다시 실행하세요 (DB 잠그기가 남았습니다)"
+  die "기동하지 않았습니다 — (cd $TARGET && docker compose -f docker-compose.yml logs api). 고친 뒤 $AGAIN 로 다시 실행하세요 (DB 잠그기가 남았습니다)"
 fi
+# 마이그레이션이 끝났다 → 감사 표와 DB 의 주인을 관리자로(D-17). backup 보다 먼저: 덤프가 도는 동안에는 표의 주인을 바꿀 수 없다
+if [ "$OPENED" = 1 ] && ! db_harden; then
+  echo "  [확인 필요] DB 를 잠그지 못했습니다(위 이유). 로그 수집과 화면은 그대로 됩니다. 다시 잠그기:"
+  echo "    cd $TARGET && sudo docker compose -f docker-compose.yml exec -T db sh -s < deploy/db/harden.sh"
+fi
+up --remove-orphans || die "backup 을 띄우지 못했습니다 (위 오류 참고) — 고친 뒤 $AGAIN 로 다시 실행하세요"
+RESUME=0
 if [ "$SYSLOG" = 1 ]; then
   compose up -d --no-build --pull never --no-deps collector \
     || echo "  [확인 필요] syslog 수신기를 띄우지 못했습니다(위 오류 — 514 포트를 다른 프로그램이 쓰는지) — 고친 뒤: (cd $TARGET && docker compose -f docker-compose.yml --profile syslog up -d)"
@@ -473,6 +485,9 @@ if [ "$SYSLOG" = 1 ]; then
   if [ -n "$COLLECTOR_ID" ] && [ "$(compose ps -q collector 2>/dev/null)" = "$COLLECTOR_ID" ]; then compose restart collector; fi
 fi
 compose ps
+
+step "9. DB 설정 점검 (주요정보통신기반시설 DBMS 항목, docs/DB-SECURITY.md)"
+db_check summary || echo "  [확인 필요] 취약으로 나온 항목은 docs/DB-SECURITY.md 를 보고 고치세요"
 
 step "완료 — 버전 ${VERSION}"
 PORT=$(env_get WLM_PORT); PORT=${PORT:-8080}

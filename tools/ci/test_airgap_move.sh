@@ -169,9 +169,10 @@ for kind in bind default; do
   rm "$W/bin/cp"
   # 새 위치에서 DB 가 뜨지 않음 → 되돌림 (되돌린 뒤에는 뜬다)
   server $kind; cat > "$S/hook" <<'H'
-case "$*" in "volume create --driver local "*"device=$FAKE_W/data/"*) touch "$S/bad-db"; echo broken > "$FAKE_W/data/pgdata/global/pg_control" ;; "volume rm log-monitor_pgdata") rm -f "$S/bad-db" ;; esac
+case "$*" in "volume create --driver local "*"device=$FAKE_W/data/"*) touch "$S/bad-db"; echo broken > "$FAKE_W/data/pgdata/global/pg_control"; mkdir -p "$FAKE_W/data/pgdata/log"; echo "PANIC: 폴더 로그" > "$FAKE_W/data/pgdata/log/postgresql-001.log" ;; "volume rm log-monitor_pgdata") rm -f "$S/bad-db" ;; esac
 H
   stops "$kind: 새 위치에서 DB 가 뜨지 않음" "예전 위치로 되돌려 다시 띄웠습니다" --target "$T" --to "$NEW"; at rollback "$SRC"
+  says "FATAL: 시험"; says "PANIC: 폴더 로그"   # 까닭은 docker 로그가 아니라 데이터 폴더의 log/ 에 있다 (ADR-086)
   [ ! -e "$NEW" ] && ls -d "$NEW".failed-* >/dev/null || fail "rollback: 복사본 이름"; ls "$S"/vol-*_old_* >/dev/null 2>&1 && fail "rollback: 임시 볼륨이 남았습니다"
   if [ $kind = bind ]; then env_is "$OLD"; else env_is ""; fi
 done

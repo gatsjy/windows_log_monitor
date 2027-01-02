@@ -195,7 +195,8 @@ def test_other_cancel_is_not_a_timeout(client):
 
         async def cancel_when_running():
             # 쿼리가 실제로 돌기 시작한 뒤에 취소한다 (정해 둔 시간만 기다리면 느린 CI 에서 취소가 먼저 와 빗나간다)
-            async with await db.connect_autocommit() as conn:
+            # 관리자 연결로 — 앱 계정은 접속 중인 세션 목록(pg_stat_activity)을 볼 수 없다 (ADR-086)
+            async with await psycopg.AsyncConnection.connect(os.environ["WLM_DATABASE_URL"], autocommit=True) as conn:
                 for _ in range(200):
                     cur = await conn.execute("SELECT pg_cancel_backend(pid) AS ok FROM pg_stat_activity"
                                              " WHERE query = 'SELECT pg_sleep(30)' AND state = 'active'"

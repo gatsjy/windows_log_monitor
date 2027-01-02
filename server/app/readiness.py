@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import clock, db, inspection, partitions, quality, repository, tlsutil
+from . import clock, db, dbaccount, inspection, partitions, quality, repository, tlsutil
 from .auth import review
 from .config import settings
 
@@ -77,7 +77,7 @@ async def collect(now: datetime | None = None) -> dict[str, Any]:
     return {
         "admins": [u for u in users if u["role"] == "admin" and u["is_active"]],
         "mfa_required": settings.mfa_required, "secret_key": bool(settings.secret_key),
-        "example_secrets": settings.example_secrets, "db_superuser": await db.role_is_superuser(),
+        "example_secrets": settings.example_secrets, "db_account": await dbaccount.facts(now),
         "health": await health.current(now, fresh=True),
         "enabled_rules": len(enabled),
         "observing": [r.name for r in enabled if r.mode == "observe"],   # 관찰 모드 (B-52) — 기록만, 보내지 않음
@@ -168,11 +168,21 @@ def judge(f: dict[str, Any]) -> list[Item]:
              f"공개된 예시 값을 사용 중입니다: {', '.join(examples)}. 운영 서버는 아래 문서의 순서에 따라 무작위 값으로 변경하세요"
              " (.env 만 수정하면 접속이 끊길 수 있음). 개발 서버는 변경하지 않아도 됩니다"
              if examples else "수집 키·DB 비밀번호·암호화 키에 공개된 예시 값이 없습니다", "", "AIRGAP.md §12 '예시 비밀값 바꾸기', ISMS 2.7.2"))
-    superuser = f.get("db_superuser", False)
-    add(Item("db_role", "계정", "앱의 DB 역할", "warn" if superuser else "ok",
+    account = f["db_account"]
+    problems = dbaccount.attention({**account, "passwords": []})
+    add(Item("db_role", "계정", "앱의 DB 역할", "warn" if account["superuser"] or problems else "ok",
              "앱이 DB 관리자(슈퍼유저) 역할로 접속합니다. 운영 서버는 새 설치 묶음의 install.sh --upgrade 를 실행해 일반 역할로 전환하세요."
-             " 개발 서버는 변경하지 않아도 됩니다"
-             if superuser else "앱이 관리자 권한이 없는 DB 역할로 접속합니다", "", "AIRGAP.md §10, ISMS 2.5.5"))
+             " 개발 서버는 변경하지 않아도 됩니다" if account["superuser"]
+             else problems[0]["text"] if problems
+             else "앱이 관리자 권한이 없는 DB 역할로 접속하고, 감사 로그 표는 관리자만 변경할 수 있습니다", "", "DB-SECURITY.md, ISMS 2.5.5"))
+    # 비밀번호 사용기간 (주요정보통신기반시설 D-03) — 지나면 앱이 DB 에 새로 접속하지 못해 수집이 멈춘다
+    expiring = dbaccount.attention({**account, "audit_sealed": True})
+    if account["passwords"] and not account["superuser"]:
+        status = "bad" if any(p["level"] == "bad" for p in expiring) else "warn" if expiring else "ok"
+        detail = " / ".join(p["text"] for p in expiring) or f"DB 비밀번호 만료까지 {account['passwords'][0]['days_left']}일 남았습니다"
+    else:
+        status, detail = "skip", "DB 비밀번호 사용기간이 설정되지 않았습니다 (WLM_DB_PASSWORD_DAYS)"
+    add(Item("db_password", "계정", "DB 비밀번호 사용기간", status, detail, "", "DB-SECURITY.md, ISMS 2.5.4"))
     li = f.get("access_log_inspection")
     if li is not None:   # 접속기록 점검 (B-72 3단계)
         problems = inspection.attention(li)

@@ -56,7 +56,7 @@ class Settings:
     #   감사로그(이 시스템의 접속·권한 부여·변경·말소 기록): 최소 3년 — 로그와 같은 날 지우면 권한 변경 기록이 1년 만에 사라졌다
     #   점검 보고서(점검 증적): 기본 3년
     alert_retention_days: int = _int_opt("ALERT_RETENTION_DAYS") or retention_days
-    audit_retention_days: int = _int("AUDIT_RETENTION_DAYS", 1095)
+    audit_retention_days: int = max(365, _int("AUDIT_RETENTION_DAYS", 1095))   # 1년이 안 된 기록은 DB 가 지우지 못하게 막는다(마이그레이션 049)
     # 진료정보 등 민감정보를 처리하는 시스템의 접속기록을 모으는 사이트(병원) — 로그 보관 법정 최소를 2년으로 보고 경고한다 (제8조)
     sensitive_access_log: bool = _env("SENSITIVE_ACCESS_LOG", "off").lower() in ("1", "on", "true", "yes")
     report_retention_days: int = _int("REPORT_RETENTION_DAYS", 1095)

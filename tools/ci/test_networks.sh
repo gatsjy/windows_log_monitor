@@ -2,13 +2,13 @@
 # CI(B-84): 운영 compose 의 망 나누기 — syslog 수신기가 있는 망에서 DB 에 닿지 않고, DB 는 밖으로 나가지 못한다.
 #   bash tools/ci/test_networks.sh
 # 정의(누가 어느 망에 있나)를 보고, DB 를 실제로 띄워 두 망에서 붙어 본다. 자기 프로젝트 이름으로 띄우고 지운다(볼륨까지).
-# 필요: docker compose, postgres:17-alpine
+# 필요: docker compose, docker-compose.yml 에 적힌 postgres 이미지
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 export MSYS_NO_PATHCONV=1
 PROJECT=${PROJECT:-wlm-ci-net-$$}
-IMAGE=postgres:17-alpine
+IMAGE=$(sed -n 's/^    image: \(postgres:[^ ]*\).*/\1/p' docker-compose.yml | head -n 1)
 compose() { docker compose -p "$PROJECT" -f docker-compose.yml "$@"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 trap 'compose down -v -t 3 >/dev/null 2>&1 || true' EXIT

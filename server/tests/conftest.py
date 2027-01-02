@@ -2,6 +2,7 @@
 
 app 모듈이 import 되기 전에 환경변수를 바꿔야 한다 (settings 는 import 시점에 정해짐).
 - DB: 개발 DB 대신 같은 서버의 별도 DB(<이름>_test)를 쓴다. 통합 테스트(test_api_*.py)만 실제로 접속한다.
+  앱은 운영 서버와 같은 권한의 계정으로 붙는다(dbroles.py) — 시험이 직접 여는 연결(WLM_DATABASE_URL)은 관리자다.
 - 비밀번호 해시 비용을 낮춰 테스트를 빠르게 한다.
 - 알림 엔진이 실제 메일을 보내지 않도록 존재하지 않는 규칙 파일을 가리킨다.
 """
@@ -56,6 +57,14 @@ os.environ["WLM_ALERT_RULE_TIMEOUT_SEC"] = "20"
 os.environ["WLM_ALERT_TEST_WEEKDAY"] = "0"
 # 2단계 인증은 시험에서 끈다 — 로그인하는 모든 시험이 등록부터 해야 한다. MFA 시험(test_api_mfa.py)이 설정을 바꿔 켠다 (B-74)
 os.environ["WLM_MFA_REQUIRED"] = "off"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def db_roles():
+    """앱의 DB 권한을 운영 서버(deploy/db/harden.sh)와 같게 — 개발 DB 의 관리자 계정으로는 되고 운영에서만 막히는 SQL 을 잡는다 (ADR-086)."""
+    import dbroles
+
+    return dbroles.install()
 
 
 @pytest.fixture(scope="module", autouse=True)

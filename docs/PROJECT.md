@@ -39,17 +39,17 @@
 
 | 서비스 | 이미지 | 포트 | 비고 |
 |---|---|---|---|
-| `db` | postgres:17-alpine | (개발) 127.0.0.1:15432 | 볼륨 `pgdata` |
+| `db` | postgres:17.12-alpine3.25 | (개발) 127.0.0.1:15432 | 볼륨 `pgdata` |
 | `api` | server/Dockerfile | 8080 → 8000, **6976 → 8001**, **6977 → 8002** | 8000: UI + API(`WLM_TLS=on` 이면 https 만), 8001: **에이전트 수집 전용** 평문, 8002: 수집 전용 TLS, 8003: 수집기 전용 내부(게시 안 함) — 수집 리스너는 `/api/ingest`·`/healthz` 만. 한 프로세스(`app/serve.py`). 비 root(uid 10001). TLS 는 api 가 직접(ADR-036) |
-| `backup` | postgres:17-alpine | – | 매일 DB 백업·주 1회 복구 시험(`deploy/backup/backup.sh`, ADR-031, §13). `WLM_REPLICA=on` 이면 외부 저장소 복제(ADR-047) |
+| `backup` | postgres:17.12-alpine3.25 | – | 매일 DB 백업·주 1회 복구 시험(`deploy/backup/backup.sh`, ADR-031, §13). `WLM_REPLICA=on` 이면 외부 저장소 복제(ADR-047) |
 | `collector` | fluent/fluent-bit:5.2.2 | 514/udp·tcp, 1514/tcp | `--profile syslog` 일 때만 |
 | `mailpit` | axllent/mailpit | (개발) 127.0.0.1:8025 | **개발 전용.** 알림 메일을 실제로 보내지 않고 받아서 웹으로 보여줌 |
 
 - `docker-compose.override.yml` 은 개발용입니다. 코드 마운트, 코드 변경 시 재시작(`watchfiles`), DB 포트 노출을 담당합니다.
 - 운영에서는 `-f docker-compose.yml` 만 씁니다.
 - **망:** `db` 망(밖과 끊긴 `internal`)에 db·api·backup, 기본 망에 api·collector. 수신기에서 DB 에 닿지 않고 DB·backup 은 밖으로 나가지 못합니다(ADR-083). 새 서비스가 DB 를 쓰면 `networks: [db]` 를 적습니다.
-- 설치 스크립트는 기동 순서를 DB → 권한 나누기(`deploy/db/harden.sh`) → api·backup → syslog 수신기로 합니다. 수신기를 마지막에 바꾸는 것은 api 가 멈춘 동안 모은 syslog 를 버리지 않기 위해서입니다.
-- **DB 역할 (ADR-075):** 앱·백업은 `POSTGRES_USER`(기본 `wlm`, 일반 역할 — DB 와 테이블의 소유자, CREATEDB), 관리 작업은 `<이름>_dba`(슈퍼유저, 비밀번호 없음 — db 컨테이너 안의 소켓으로만). postgres 이미지는 처음 계정을 슈퍼유저로 만들므로 `deploy/db/harden.sh` 가 기동 뒤에 나눕니다. install.sh 를 쓰지 않고 띄운 서버는 손으로 한 번 돌립니다(AIRGAP §12 'DB 계정 권한'). 개발 서버는 그대로 두어도 됩니다.
+- 설치 스크립트는 기동 순서를 DB → 권한 열기(`deploy/db/harden.sh open`) → api(마이그레이션) → 잠그기(`harden.sh`) → backup → syslog 수신기로 합니다. 감사 표를 고치는 마이그레이션은 열려 있는 동안만 됩니다(ADR-086). 수신기를 마지막에 바꾸는 것은 api 가 멈춘 동안 모은 syslog 를 버리지 않기 위해서입니다.
+- **DB 역할 (ADR-075·ADR-086):** 앱은 `POSTGRES_USER`(기본 `wlm`, 표 읽기·쓰기만), 백업은 `<이름>_backup`(읽기, 감사로그에 결과 적기, CREATEDB), 표의 주인은 로그인할 수 없는 `<이름>_owner`(앱이 마이그레이션·파티션 때만 `SET ROLE`), 관리 작업과 감사 표 여섯의 주인은 `<이름>_dba`(슈퍼유저, 비밀번호 없음 — db 컨테이너 안의 소켓으로만)입니다. postgres 이미지는 처음 계정을 슈퍼유저로 만들므로 `deploy/db/harden.sh` 가 기동 뒤에 나눕니다. 접속 규칙(`pg_hba.conf`)과 비밀번호 사용기간도 이 스크립트가, 나머지 서버 설정은 `docker-compose.yml` 이 정합니다. 주요정보통신기반시설 DBMS 26개 항목의 점검은 `deploy/db/check.sh`, 항목별 근거는 [DB-SECURITY.md](DB-SECURITY.md)에 있습니다. install.sh 를 쓰지 않고 띄운 서버는 손으로 한 번 돌립니다(AIRGAP §12 'DB 계정 권한'). 개발 서버는 그대로 두어도 됩니다.
 - **컨테이너 권한:** 네 서비스 모두 `cap_drop: ALL`·`no-new-privileges`·읽기 전용 루트·`pids_limit`. 새로 쓰는 경로가 필요하면 `volumes` 나 `tmpfs` 에 더합니다. 개발용 override 는 api 의 읽기 전용만 풉니다.
 
 ## 3. 데이터 흐름과 형식
@@ -835,7 +835,7 @@ escalations:
 ### 6.7 운영 준비도 (`#/readiness`, 관리자, B-75)
 
 설치·운영에서 아직 안 된 것을 한 화면에 — 빨강(조치 필요)·노랑(확인 필요)·초록(정상). 새로 판단하지 않고 각 화면·점검 보고서와 같은 원천을 모은다(`app/readiness.py`: `collect()` → `judge()`).
-- 계정: 첫 관리자 임시 비밀번호, 담당자별 관리자 계정(공용 admin 만이면 노랑), 2단계 인증(필수 꺼짐·키 없음·등록 안 한 관리자)
+- 계정: 첫 관리자 임시 비밀번호, 담당자별 관리자 계정(공용 admin 만이면 노랑), 2단계 인증(필수 꺼짐·키 없음·등록 안 한 관리자), 앱의 DB 역할(관리자로 접속하거나 감사 표가 잠기지 않았으면 노랑), DB 비밀번호 사용기간(30일 노랑·7일 빨강, `app/dbaccount.py`)
 - 알림: 알림 기능 상태(health), 받는 곳 시험(8일 안 시험 전송 성공 — 없는 곳·쓸 수 없는 곳·실패), 메일 서버(수신 그룹을 쓰는데 없음), 알림 기능 문제 받는 곳, 점검 보고서 받는 곳
 - 수집: TLS(평문·인증서 만료 30·7일·평문 PC), 규칙에 필요한 데이터(B-37 채널 공백), 수집 PC(오프라인·채널 수신 끊김)
 - 보관: 법정 보관기간(ADR-040), DB 백업·복구 시험, 외부 저장소 복제(꺼짐 노랑·문제 빨강)
@@ -879,7 +879,7 @@ escalations:
   - 관리자만: 사용자·사용자 그룹 관리 (권한 상승 방지)
 - **감사로그(audit_log):**
   - 기록 대상: 로그인 성공·실패·잠금·로그아웃·세션 만료, 비밀번호 변경, 사용자 관리, 이벤트 검색 조건·상세 조회, 모든 설정 변경, Oracle 쿼리 실행, 보관·삭제
-  - DB 트리거로 **수정·삭제·TRUNCATE 를 막습니다**(보관기간 만료 삭제만 예외). 트리거를 끄고 고친 것은 해시 체인으로 드러납니다(§9.1, ADR-050).
+  - DB 트리거로 **수정·삭제·TRUNCATE 를 막습니다**(보관기간 만료 삭제만 예외, 1년이 안 된 기록은 그것도 거부). 표와 트리거의 주인은 DB 관리자라 앱 계정으로는 트리거를 끄거나 표를 지울 수 없습니다(ADR-086). 관리자가 트리거를 끄고 고친 것은 해시 체인으로 드러납니다(§9.1, ADR-050).
   - 화면 '감사 로그'에서 조회하고 CSV(엑셀 호환)로 내려받습니다. 내려받은 사실도 기록합니다.
   - **개인정보가 보이는 조회의 접속기록 (ADR-042, B-38):** 이벤트 상세(`events.view`)에는 누구의 기록을 봤는지(이벤트의 사용자·IP·분류), 사용자·IP·원본 필드의 상위 값·시계열 조회는 `events.stats`, 실시간 스트림 열기는 `events.live`, 앞뒤 로그는 `events.context`, 점검 보고서 열람·인쇄는 `report.view`·`report.print`, 감사로그 목록은 `audit.list` 로 남깁니다(같은 사람·같은 조건은 10분에 한 번, `app/accesslog.py`).
   - 인쇄용으로 연 점검 보고서에는 맨 위·아래에 출력자·시각·IP 가 찍힙니다. 점검 보고서의 '개인정보 내려받기' 절에 기간의 내려받기 수와 사유가 짧은 내려받기가 나옵니다.
@@ -1007,6 +1007,7 @@ docker compose exec api python -m app.cli verify-chain                 # 감사�
   - 예전 형식(v1) 보관 파일을 복원하면 공통 필드와 함께 Windows 이벤트의 EventData 이름(ADR-038)도 다시 붙여, 복원한 달에서도 `f.EventData.*` 조건이 맞습니다.
 - **그 밖의 로테이션:**
   - **Docker 컨테이너 로그:** 서비스마다 `json-file` 50MB × 5개로 제한합니다(`docker-compose.yml` 의 `x-logging`).
+  - **DB 로그:** DB 데이터 폴더의 `log/` 에 하루 한 파일로 1년 남고, 이듬해 같은 날 덮어씁니다(접속·끊김·구조 변경·관리자가 실행한 SQL, ADR-086). `docker compose logs db` 에는 기동할 때의 몇 줄만 나옵니다.
   - **에이전트 버퍼:** 서버 장애 때 디스크에 쌓는 버퍼의 상한은 1GB 입니다(`storage.total_limit_size`). 넘치면 오래된 것부터 버립니다.
     하트비트는 디스크 버퍼에 두지 않습니다 — 로그와 따로 보내는 출력(메모리, 재시도 2번 뒤 버림)이라 장애가 길어도 PC 메모리에 쌓이지 않습니다(설정 Windows 0.4.1·Linux 0.2.1 부터, ADR-039 — 그 전 설정은 장애 하루에 약 720MB). Windows PC 의 메모리는 설치 묶음의 `check-memory.ps1` 로 잽니다.
   - **Windows 이벤트 로그 자체:** 로그가 넘쳐 덮어써지기 전에 에이전트가 읽어야 합니다. 보안 로그 크기를 GPO 로 충분히 키웁니다(`agent/windows/README.md`).
@@ -1067,13 +1068,21 @@ HTTPS·에이전트 TLS (ADR-036, AIRGAP.md §7.5):
 | `WLM_RETENTION_DAYS` | `365` | 로그 전체 보관기간(보관 파일 포함). 접속기록 법정 최소 1년, 진료정보 처리 시스템이면 730 (그 시스템의 로그만 길게 두려면 보관 등급) |
 | `WLM_RETENTION_CONFIG` | `/app/config/retention.yaml` | 이벤트 보관 등급 파일 (B-70) — 없으면 등급 없음 |
 | `WLM_ALERT_RETENTION_DAYS` | (로그와 같음) | 알림 이력·처리 기록·끝난 무음 |
-| `WLM_AUDIT_RETENTION_DAYS` | `1095` | 감사로그(이 시스템의 접속·권한 부여·변경·말소 기록). 법정 최소 3년 |
+| `WLM_AUDIT_RETENTION_DAYS` | `1095` | 감사로그(이 시스템의 접속·권한 부여·변경·말소 기록). 법정 최소 3년. 365 보다 작게 적으면 365 로 씀(DB 가 1년이 안 된 기록의 삭제를 거부, ADR-086) |
 | `WLM_REPORT_RETENTION_DAYS` | `1095` | 점검 보고서(점검 증적) |
 | `WLM_EVENT_DIGEST_VERIFY_HOURS` | `24` | 매일 검증에서 다시 계산할 수집 로그 시간 수 (위·변조 증명 2단계, 행마다 약 55µs, 0 = 끔 — 보관할 때 그 달 전체는 늘 봄) |
 | `WLM_REPLICA` | `off` | `on`: 매일 백업 뒤 백업·보관 파일을 `WLM_REPLICA_DIR`(NAS 마운트)에 복제 (B-17) |
 | `WLM_REPLICA_DIR` | `./replica` | 복제 대상 호스트 경로 (backup 서비스의 `/replica`) |
 | `WLM_REPLICA_BACKUP_DAYS` | `35` | 복제한 DB 백업을 남길 날 수 |
 | `WLM_SENSITIVE_ACCESS_LOG` | `off` | `on`: 진료정보(민감정보) 처리 시스템의 접속기록을 받는 설치 — 로그 보관 경고 기준이 2년(730일) |
+
+DB 계정 (ADR-086, [DB-SECURITY.md](DB-SECURITY.md)). 운영 서버에서는 설치 스크립트가 채웁니다:
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `POSTGRES_PASSWORD` | – | 앱 계정(`POSTGRES_USER`)의 비밀번호. 업그레이드와 `deploy/db/rotate-password.sh` 가 새 무작위 값으로 바꿈 |
+| `WLM_DB_BACKUP_PASSWORD` | (빈 값) | 백업 계정(`<POSTGRES_USER>_backup`)의 비밀번호. 비우면 백업도 앱 계정으로(개발) |
+| `WLM_DB_PASSWORD_DAYS` | `365` | 두 비밀번호의 사용기간. 지나면 DB 에 접속하지 못함(30일 전부터 운영 준비도·점검 보고서가 알림). `0` = 제한 없음 |
 
 ## 12. 확장 가이드
 
@@ -1109,7 +1118,7 @@ HTTPS·에이전트 TLS (ADR-036, AIRGAP.md §7.5):
     덮어쓰지 않고(원본이 암호화돼도 복제본 보존), 만료된 것만 지웁니다. 결과는 감사로그 `backup.replicate`, 로그 보관 화면, 점검 보고서(밀림·실패·만료 전에 사라진 원본).
   - 매주 `WLM_BACKUP_VERIFY_WEEKDAY`(일요일) 백업 뒤 **임시 DB 에 실제로 복원**해 해시·마이그레이션 버전·주요 테이블 행 수를 확인합니다. 행 수는 pg_dump 와 같은 스냅숏에서 세어 두었으므로 정확히 같아야 합니다. DB 디스크 여유(DB 크기 + 1GB)가 없으면 시험하지 않고 실패로 남깁니다.
   - 결과는 감사로그 `backup.create`·`backup.failed`·`backup.verify`·`backup.restore` 와 환경설정 > 백업·로그 보관 화면. 백업이 36시간 넘게 없거나(복원했으면 복원 시각부터), 마지막 백업이 실패했거나, 복구 시험 실패가 같은·더 새 백업의 성공으로 풀리지 않았거나, 8일 넘게 성공한 복구 시험이 없으면 경고합니다.
-  - 명령: `docker compose exec backup backup.sh backup | verify [파일] | list`, 장애 복구 `docker compose stop api && docker compose run --rm backup restore <파일> --yes`(연결된 세션이 있으면 거부, 지금 DB 를 `before-restore-*.dump` 로 남기고 임시 DB 에 복원한 뒤 바꿔 끼움), 자체 시험 `docker compose run --rm backup selftest` (docs/AIRGAP.md §11).
+  - 명령: `docker compose exec backup backup.sh backup | verify [파일] | list`, 장애 복구 `docker compose run --rm backup restore <파일> --yes`(먼저 api 를 멈추고 `deploy/db/harden.sh open` 으로 DB 를 열고 끝나면 다시 잠금 — 연결된 세션이 있거나 잠겨 있으면 거부, 지금 DB 를 `before-restore-*.dump` 로 남기고 임시 DB 에 복원한 뒤 바꿔 끼움), 자체 시험 `docker compose run --rm backup selftest` (docs/AIRGAP.md §11).
 - **보관기간·로테이션:** §9 참고.
   - `backups/`·`archive/` 는 다른 매체로 복사합니다. `.env`(암호화 키)는 DB 백업과 **따로** 보관합니다(ISMS 2.7.2).
 - **알림 운영:**

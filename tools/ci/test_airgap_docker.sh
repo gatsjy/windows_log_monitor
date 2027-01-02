@@ -127,7 +127,8 @@ exit 3
 FAKE
 chmod +x "$WORK/bin/systemctl"
 BU="$WORK/ib"
-mkdir -p "$BU/deploy/airgap" "$BU/images"
+mkdir -p "$BU/deploy/airgap" "$BU/deploy/db" "$BU/images"
+cp "$REPO/deploy/db/lib.sh" "$BU/deploy/db/"
 cp "$REPO/deploy/airgap/install.sh" "$REPO/deploy/airgap/pgdata.sh" "$REPO/deploy/airgap/docker-offline.sh" "$REPO/deploy/airgap/files.sh" "$REPO/deploy/airgap/preflight.sh" "$BU/deploy/airgap/"
 cp "$REPO/docker-compose.yml" "$BU/"
 case "$A" in x86_64) plat=amd64 ;; aarch64) plat=arm64 ;; *) plat=$A ;; esac
@@ -254,7 +255,7 @@ esac
 [ -f .env ] || [ -n "${WLM_API_IMAGE:-}" ] || echo "$*" >> "$S/no-image"
 syslog=0; if [ "$1" = --profile ]; then syslog=1; shift 2; fi
 case "$*" in
-  "config --images") printf 'postgres:17-alpine\nlog-monitor-api:latest\nfluent/fluent-bit:5.2.2\n' ;;
+  "config --images") printf 'postgres:17.12-alpine3.25\nlog-monitor-api:latest\nfluent/fluent-bit:5.2.2\n' ;;
   config) printf 'name: log-monitor\nvolumes:\n  pgdata:\n    name: log-monitor_pgdata\n' ;;
   "ps --status running --services") echo db ;;
   ps*collector)   # $S/collector: '<상태> <ID>' — 수신기 컨테이너 (없으면 빈 파일)
@@ -269,11 +270,23 @@ case "$*" in
   "up -d --no-build --pull never db") [ ! -f "$S/on-up-db" ] || . "$S/on-up-db" ;;
   "up -d "*) exit "${FAKE_UP_RC:-0}" ;;
   "restart collector") ;;
-  "exec -T db sh -s") cat > "$S/harden"; [ "${FAKE_HARDEN_RC:-0}" = 0 ] || echo "DB 권한 나누기 실패: 시험" >&2; exit "${FAKE_HARDEN_RC:-0}" ;;
+  # DB 의 비밀번호는 $S/db-app·db-bak. harden.sh 는 .env 의 것을 DB 에 넣는다. FAKE_HARDEN_RC: 1 = 아무것도 못 하고 실패, 2 = 비밀번호까지 바꾸고 실패
+  "exec -T db sh -s -- open"|"exec -T db sh -s --")
+    cat > "$S/harden"
+    case "$*" in *open) rc=${FAKE_HARDEN_RC:-0} ;; *) rc=${FAKE_LOCK_RC:-0}; [ ! -f "$S/on-lock" ] || . "$S/on-lock" ;; esac
+    [ "$rc" = 1 ] || { sed -n 's/^POSTGRES_PASSWORD=//p' .env > "$S/db-app"; sed -n 's/^WLM_DB_BACKUP_PASSWORD=//p' .env > "$S/db-bak"; }
+    [ "$rc" = 0 ] || echo "DB 권한 설정 실패: 시험" >&2
+    exit "$rc" ;;
+  "exec -T db sh -s -- summary") cat > "$S/check"; echo "  양호 16, 취약 ${FAKE_CHECK_RC:-0}"; exit "${FAKE_CHECK_RC:-0}" ;;
+  "exec -T db sh -c "*PGPASSWORD*" sh "*)   # db_accepts: 비밀번호는 표준 입력으로만 온다
+    read -r given; f=db-app; case "$*" in *_backup) f=db-bak ;; esac
+    [ -n "$given" ] && [ "$given" = "$(cat "$S/$f" 2>/dev/null)" ]; exit ;;
+  "logs --no-log-prefix --tail 10 db") echo "FATAL: from docker logs" ;;
+  "run --rm --no-deps -T --entrypoint sh db -c "*) echo "FATAL: from the log file" ;;
   "exec -T db sh -c "*pg_dump*) echo dump; exit "${FAKE_DUMP_RC:-0}" ;;
   "exec -T db sh -c "*last_login_at*) echo "${FAKE_LOGINS:-1}" ;;
   "exec -T db sh -c "*) cat > /dev/null ;;
-  "exec -T api python -m app.healthcheck") exit "${FAKE_API_RC:-0}" ;;
+  "exec -T api python -m app.healthcheck") [ ! -f "$S/on-health" ] || . "$S/on-health"; exit "${FAKE_API_RC:-0}" ;;
   "logs api") echo "INFO 첫 관리자 임시 비밀번호 TempPw1 (첫 로그인 때 변경)" ;;
   *) echo "fake docker compose: $*" >&2; exit 1 ;;
 esac
@@ -298,10 +311,10 @@ printf 'print(1)\n' > "$FB/server/app/main.py"
 printf '{"new": 1}\n' > "$FB/config/dashboards/overview.json"
 printf 'rules: []\n' > "$FB/config/alerts.yaml"
 gzip -c < /dev/null > "$FB/images/images.tar.gz"
-printf 'postgres:17-alpine sha256:x\n' > "$FB/images/IMAGES.txt"
+printf 'postgres:17.12-alpine3.25 sha256:x\n' > "$FB/images/IMAGES.txt"
 cp "$BU/VERSION" "$FB/VERSION"
 
-fresh_state() { rm -rf "$ST" "$FT"; mkdir -p "$ST"; echo healthy > "$ST/health"; echo 0 > "$ST/restarts"; : > "$ST/collector"; : > "$ST/calls"; }
+fresh_state() { rm -rf "$ST" "$FT"; mkdir -p "$ST"; echo healthy > "$ST/health"; echo 0 > "$ST/restarts"; : > "$ST/collector"; : > "$ST/calls"; echo dbsecret > "$ST/db-app"; }
 installed() {   # 0.9.1 로 설치해 둔 서버처럼 (archive/ 는 0755)
   fresh_state
   mkdir -p "$FT/config/dashboards" "$FT/archive" "$FT/backups" "$FT/replica"
@@ -330,28 +343,40 @@ in_order() {   # 이름 명령... — 처음 부른 차례대로 (--profile sysl
 }
 STOP="stop api backup"
 UP_DB="up -d --no-build --pull never db"
-HARDEN="exec -T db sh -s"
+OPEN="exec -T db sh -s -- open"
+UP_API="up -d --no-build --pull never api"
+LOCK="exec -T db sh -s --"
+CHECK="exec -T db sh -s -- summary"
 UP_AGAIN="up -d --no-build --pull never api backup"   # 끊겼을 때 다시 띄우기 — start 면 망이 바뀐 DB 를 찾지 못한다
 UP_ALL="up -d --no-build --pull never --remove-orphans"
 HEALTH="exec -T api python -m app.healthcheck"
 UP_COL="up -d --no-build --pull never --no-deps collector"
+env_is() { [ "$(sed -n "s/^$2=//p" "$FT/.env")" = "$3" ] || fail "$1: $2 in .env must be '$3'"; }
+new_db_passwords() {   # 이름 — .env 와 DB 에 같은 새 무작위 값, 두 계정이 서로 다르게
+  local a b
+  a=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$FT/.env"); b=$(sed -n 's/^WLM_DB_BACKUP_PASSWORD=//p' "$FT/.env")
+  [[ $a =~ ^[0-9a-f]{48}$ && $b =~ ^[0-9a-f]{48}$ && $a != "$b" ]] || fail "$1: .env must have two new random database passwords"
+  [ "$a" = "$(cat "$ST/db-app")" ] && [ "$b" = "$(cat "$ST/db-bak")" ] || fail "$1: .env and the database must agree"
+  ! grep -qF -e "$a" -e "$b" "$ST/sed-args" "$ST/calls" || fail "$1: a database password is visible on a command line"
+}
 
-echo "  새 설치: DB 먼저 → 권한 나누기 → 나머지, .env·archive 권한"
+echo "  새 설치: DB → 열기 → api → 잠그기 → 나머지 → 점검, .env·archive 권한"
 fresh_state
 printf 'starting\nunhealthy\nhealthy\n' > "$ST/health"    # 복구가 길면 상태 확인이 '비정상'이 됐다가 살아난다 — 포기하지 않는다
 (umask 022; must "new install" --public-url 'http://logmon.ci.local:8080/?a=1&b=2|3'
  says "new install" "Docker 내부 대역: 172.18.0.0/16 172.19.0.0/16 — ")
 out=$(full --public-url http://x 2>&1) && fail "a second new install must stop"
 says "second install" "이미 설치되어 있습니다"
-in_order "new install" "$STOP" "$UP_DB" "$HARDEN" "$UP_ALL" "$HEALTH"
-cmp -s "$ST/harden" "$REPO/deploy/db/harden.sh" 2>/dev/null || [ "$(sha256sum < "$ST/harden")" = "$(sha256sum < "$REPO/deploy/db/harden.sh")" ] || fail "harden.sh must reach the db container unchanged"
+in_order "new install" "$STOP" "$UP_DB" "$OPEN" "$UP_API" "$HEALTH" "$LOCK" "$UP_ALL" "$CHECK"
+for f in harden check; do [ "$(sha256sum < "$ST/$f")" = "$(sha256sum < "$REPO/deploy/db/$f.sh")" ] || fail "$f.sh must reach the db container unchanged"; done
+new_db_passwords "new install"
 not_called "new install without --syslog" "up -d --no-build --pull never --no-deps collector"
 [ "$(stat -c %a "$FT/.env")" = 600 ] || fail ".env must be 600"
 grep -qx 'WLM_API_IMAGE=log-monitor-api:ci' "$FT/.env" || fail "the image must be written to .env: $(grep '^WLM_API_IMAGE' "$FT/.env")"
 { [ -s "$ST/env-modes" ] && ! grep -vqx '[67]00' "$ST/env-modes"; } || fail ".env was open to others while secrets were written: $(sort -u "$ST/env-modes" | tr '\n' ' ')"
 for d in archive backups replica; do [ "$(stat -c %a "$FT/$d")" = 700 ] || fail "$d/ must be 700"; done
 grep -qxF 'WLM_PUBLIC_URL=http://logmon.ci.local:8080/?a=1&b=2|3' "$FT/.env" || fail "WLM_PUBLIC_URL: $(grep '^WLM_PUBLIC_URL' "$FT/.env")"
-for k in POSTGRES_PASSWORD WLM_INGEST_API_KEYS WLM_COLLECTOR_API_KEY WLM_SECRET_KEY; do
+for k in POSTGRES_PASSWORD WLM_DB_BACKUP_PASSWORD WLM_INGEST_API_KEYS WLM_COLLECTOR_API_KEY WLM_SECRET_KEY; do
   v=$(grep "^$k=" "$FT/.env" | cut -d= -f2)
   [[ $v =~ ^[0-9a-f]{48,64}$ ]] || fail "$k must be a random value"
   ! grep -qF "$v" "$ST/sed-args" || fail "$k is visible on a command line (sed argument)"
@@ -399,20 +424,24 @@ out=$(FAKE_ST="$ST" PATH="$F:$WORK/bin:$PATH" bash "$FB/deploy/airgap/preflight.
 says "preflight --pgdata" "[통과] --pgdata: create"; [ ! -e "$ST/no-image" ] || { cat "$ST/no-image" >&2; fail "preflight: compose without WLM_API_IMAGE"; }
 rm -f "$F/ip"
 
-echo "  예시 비밀값: 이름만 알리고 바꾸지 않는다"
+echo "  예시 비밀값: DB 비밀번호는 새로 만들고, 나머지는 이름만 알리고 바꾸지 않는다"
 installed; must "upgrade, good secrets" --upgrade
 silent "good secrets" "예시 값입니다"
 installed
 printf 'POSTGRES_PASSWORD=\nWLM_INGEST_API_KEYS=key1,dev-ingest-key\nWLM_SECRET_KEY="change-me-generate-with-openssl-rand-hex-32"\nWLM_API_IMAGE=x\nWLM_DB_MEM_LIMIT=1g\n' > "$FT/.env"   # WLM_COLLECTOR_API_KEY 는 줄이 없음
 must "upgrade, example secrets" --upgrade
-says "example secrets" "예시 값입니다: POSTGRES_PASSWORD WLM_COLLECTOR_API_KEY WLM_INGEST_API_KEYS WLM_SECRET_KEY"
+says "example secrets" "예시 값입니다: WLM_COLLECTOR_API_KEY WLM_INGEST_API_KEYS WLM_SECRET_KEY"
 silent "example secrets" "dev-ingest-key"; silent "example secrets" "change-me"
-grep -qx 'POSTGRES_PASSWORD=' "$FT/.env" && grep -qx 'WLM_INGEST_API_KEYS=key1,dev-ingest-key' "$FT/.env" || fail "an upgrade must not change secrets"
+new_db_passwords "example secrets"
+env_is "example secrets" WLM_INGEST_API_KEYS "key1,dev-ingest-key"; env_is "example secrets" WLM_SECRET_KEY '"change-me-generate-with-openssl-rand-hex-32"'
 
 echo "  업그레이드: archive/ 0755 → 700, 새 기본 설정은 .new, 되돌릴 백업"
 installed; printf 'old\n' > "$FT/config/other"; ln "$FT/config/other" "$FT/config/dashboards/overview.json.new"
 must "upgrade" --upgrade
-in_order "upgrade" "$STOP" "$UP_DB" "$HARDEN" "$UP_ALL" "$HEALTH"
+in_order "upgrade" "$STOP" "$UP_DB" "$OPEN" "$UP_API" "$HEALTH" "$LOCK" "$UP_ALL" "$CHECK"
+new_db_passwords "upgrade"; env_is "upgrade" WLM_SECRET_KEY aabb; env_is "upgrade" WLM_INGEST_API_KEYS key1
+says "upgrade" "DB 비밀번호를 새로 만들어"
+{ [ -s "$ST/env-modes" ] && ! grep -vqx '[67]00' "$ST/env-modes"; } || fail "upgrade: .env was open to others while the database passwords were written"
 [ "$(stat -c %a "$FT/archive")" = 700 ] || fail "upgrade must close archive/"
 grep -q mine "$FT/config/dashboards/overview.json" || fail "an edited dashboard must stay"
 grep -q new "$FT/config/dashboards/overview.json.new" || fail "the new default must replace the old .new"
@@ -421,17 +450,19 @@ grep -q old "$FT/config/other" || fail "the old .new must be replaced, not writt
 ls "$FT"/backups/before-*.dump.sha256 >/dev/null || fail "no dump before the upgrade"
 not_called "no collector" "--no-deps collector"; not_called "no collector" "restart collector"
 
-echo "  권한 나누기가 실패해도 설치는 계속"
-installed
-export FAKE_HARDEN_RC=1
-must "harden fails" --upgrade
-unset FAKE_HARDEN_RC
-says "harden fails" "DB 권한 나누기 실패: 시험"; says "harden fails" "[확인 필요] DB 계정 권한을 나누지 못했습니다"; says "harden fails" "완료 — 버전"
+echo "  권한 나누기가 실패해도 설치는 계속하고, .env 는 DB 가 받는 비밀번호로"
+installed; sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD='dbsecret'   # 손으로 적은 줄/" "$FT/.env"
+FAKE_HARDEN_RC=1 must "harden fails" --upgrade
+says "harden fails" "DB 권한 설정 실패: 시험"; says "harden fails" "[확인 필요] DB 계정 권한을 나누지 못했습니다"; says "harden fails" "완료 — 버전"
 called "harden fails" "$UP_ALL"
-installed; mv "$FB/deploy/db" "$WORK/db-away"             # 파일이 없는 묶음도 멈추지 않는다
-must "no harden.sh" --upgrade
-mv "$WORK/db-away" "$FB/deploy/db"
-says "no harden.sh" "[확인 필요] DB 계정 권한을 나누지 못했습니다"
+[ "$(grep -cxF -- "compose -f docker-compose.yml $LOCK" "$ST/calls")" = 0 ] || fail "harden fails: nothing to lock"
+env_is "harden fails" POSTGRES_PASSWORD "'dbsecret'   # 손으로 적은 줄"; env_is "harden fails" WLM_DB_BACKUP_PASSWORD ""   # 백업은 앱 계정으로
+installed; FAKE_HARDEN_RC=2 must "harden fails after the passwords" --upgrade
+new_db_passwords "harden fails after the passwords"
+installed; FAKE_LOCK_RC=1 must "lock fails" --upgrade
+says "lock fails" "[확인 필요] DB 를 잠그지 못했습니다"; says "lock fails" "exec -T db sh -s < deploy/db/harden.sh"; called "lock fails" "$UP_ALL"
+installed; FAKE_CHECK_RC=1 must "check finds something" --upgrade
+says "check finds something" "[확인 필요] 취약으로 나온 항목은"; says "check finds something" "완료 — 버전"
 
 echo "  api·backup 을 멈춘 뒤 끊기면(ssh 끊김·종료·Ctrl+C) 다시 띄워 두고 끝난다"
 for sig in HUP TERM INT; do
@@ -439,14 +470,32 @@ for sig in HUP TERM INT; do
   installed; if [ $sig = INT ]; then echo "trap '' INT; kill -INT 0; exit 1"; else echo "kill -$sig 0"; fi > "$ST/on-up-db"
   if out=$(FAKE_ST="$ST" PATH="$F:$PATH" setsid -w bash "$FB/deploy/airgap/install.sh" --target "$FT" --upgrade 2>&1); then fail "$sig must stop install.sh"; fi
   in_order "$sig" "$STOP" "$UP_DB" "$UP_AGAIN"
+  env_is "$sig" POSTGRES_PASSWORD dbsecret; env_is "$sig" WLM_DB_BACKUP_PASSWORD ""   # DB 는 아직 예전 비밀번호만 안다
   [ "$(tail -n 2 "$ST/calls" | head -n 1)" = "compose -f docker-compose.yml $STOP" ] || fail "$sig: the stop must be finished before the start"
   not_called "$sig" "$UP_ALL"
   says "$sig" "api·backup 을 다시 띄웠습니다"
 done
+# api 를 새로 띄운 뒤(마이그레이션이 돌고 있을 수 있다)에는 api 를 멈추지 않고 backup 만 마저
+installed; echo "kill -TERM 0" > "$ST/on-lock"
+if out=$(FAKE_ST="$ST" PATH="$F:$PATH" setsid -w bash "$FB/deploy/airgap/install.sh" --target "$FT" --upgrade 2>&1); then fail "TERM must stop install.sh"; fi
+[ "$(tail -n 1 "$ST/calls")" = "compose -f docker-compose.yml $UP_AGAIN" ] && [ "$(grep -cxF -- "compose -f docker-compose.yml $STOP" "$ST/calls")" = 1 ] || { cat "$ST/calls" >&2; fail "interrupted while locking: api must not be stopped again"; }
+new_db_passwords "interrupted while locking"
+# 화면이 열리기를 기다리다 끊으면(가장 흔한 자리) — 출력을 버리는 상태 확인 도중이라도 지금 상태를 말한다
+for sig in HUP TERM INT; do
+  installed; if [ $sig = INT ]; then echo "trap '' INT; kill -INT 0; exit 1"; else echo "kill -$sig 0"; fi > "$ST/on-health"
+  if out=$(FAKE_ST="$ST" PATH="$F:$PATH" setsid -w bash "$FB/deploy/airgap/install.sh" --target "$FT" --upgrade 2>&1); then fail "$sig must stop install.sh"; fi
+  [ "$(tail -n 1 "$ST/calls")" = "compose -f docker-compose.yml $UP_AGAIN" ] || { cat "$ST/calls" >&2; fail "$sig while waiting: backup must be started"; }
+  says "$sig while waiting" "api·backup 을 다시 띄웠습니다"
+done
 installed; export FAKE_UP_RC=1                             # 포트가 겹치는 등 — 이유를 알리고, 고장 난 것을 다시 띄우지 않는다
 if out=$(full --upgrade); then fail "must stop when api cannot start"; fi
 unset FAKE_UP_RC
-says "api cannot start" "api·backup 을 띄우지 못했습니다"; not_called "api cannot start" "$UP_AGAIN"
+says "api cannot start" "api 를 띄우지 못했습니다"; not_called "api cannot start" "$UP_AGAIN"
+installed; export FAKE_API_RC=1                            # 떴지만 준비되지 않는다 — 백업은 돌게 두고, 다시 실행하라고 알린다
+if out=$(full --upgrade); then fail "must stop when api is not ready"; fi
+unset FAKE_API_RC
+says "api not ready" "기동하지 않았습니다"; says "api not ready" "install.sh --upgrade 로 다시 실행하세요"; called "api not ready" "up -d --no-build --pull never backup"
+[ "$(grep -cxF -- "compose -f docker-compose.yml $LOCK" "$ST/calls")" = 0 ] || fail "api not ready: a migration may still run, do not lock"
 installed; export FAKE_DUMP_RC=1                           # 디스크가 찼다 — 쓰다 만 덤프를 남기지 않고, 아무것도 멈추기 전에 끝난다
 if out=$(full --upgrade); then fail "must stop when the dump fails"; fi
 unset FAKE_DUMP_RC
@@ -460,7 +509,8 @@ installed; export FAKE_LOGINS=0; must "nobody logged in" --upgrade; unset FAKE_L
 echo "  DB 가 뜨지 않으면 오래 기다리지 않고 멈춘다"
 installed; echo starting > "$ST/health"; printf '0\n1\n2\n5\n' > "$ST/restarts"
 if out=$(full --upgrade); then fail "must stop when the db keeps restarting"; fi
-says "db down" "DB 가 준비되지 않았습니다"
+says "db down" "DB 가 준비되지 않았습니다"; says "db down" "FATAL: from docker logs"; says "db down" "FATAL: from the log file"
+env_is "db down" POSTGRES_PASSWORD dbsecret; env_is "db down" WLM_DB_BACKUP_PASSWORD ""
 not_called "db down" "$UP_ALL"; not_called "db down" "sh -s"; not_called "db down" "$UP_AGAIN"
 [ "$(grep -c 'Health' "$ST/calls")" -lt 10 ] || fail "a restarting db must not be waited for 10 minutes"
 
@@ -468,7 +518,7 @@ echo "  syslog 수신기"
 installed; echo "running c-old" > "$ST/collector"          # 떠 있는데 --syslog 를 빠뜨림, 정의는 그대로
 must "running collector" --upgrade
 says "running collector" "syslog 수신기가 떠 있어 함께 올립니다"
-in_order "running collector" "$STOP" "$HARDEN" "$UP_ALL" "$HEALTH" "$UP_COL" "restart collector"
+in_order "running collector" "$STOP" "$OPEN" "$UP_API" "$HEALTH" "$LOCK" "$UP_ALL" "$UP_COL" "restart collector"
 not_called "running collector" "--profile syslog $UP_ALL"    # 수신기를 api 보다 먼저 바꾸면 모아 둔 syslog 를 버린다
 installed; echo "restarting c-old" > "$ST/collector"; : > "$ST/recreate"   # 다시 뜨기를 되풀이하던 것, 정의가 바뀌어 새로 만들어짐
 must "restarting collector" --upgrade
@@ -478,7 +528,7 @@ installed; echo "exited c-old" > "$ST/collector"           # 운영자가 멈춰
 must "stopped collector" --upgrade
 silent "stopped collector" "수신기가 떠 있어"; not_called "stopped collector" "--no-deps collector"
 fresh_state; must "new install --syslog" --public-url http://logmon.ci.local:8080 --syslog
-in_order "new install --syslog" "$UP_ALL" "$HEALTH" "$UP_COL"
+in_order "new install --syslog" "$UP_API" "$HEALTH" "$UP_ALL" "$UP_COL"
 called "new install --syslog" "--profile syslog $UP_COL"
 fresh_state; export FAKE_COLLECTOR_RC=1                    # 514 를 다른 프로그램이 씀 — 첫 관리자 비밀번호는 보여야 한다
 must "collector cannot start" --public-url http://logmon.ci.local:8080 --syslog
@@ -512,8 +562,9 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 echo "  .env 에 쓰기: 어떤 글자든 그대로"
-eval "$(sed -n '/^env_set() {/,/^}/p' "$REPO/deploy/airgap/install.sh")"
 (
+  # shellcheck source=../../deploy/db/lib.sh
+  . "$REPO/deploy/db/lib.sh"
   TARGET="$WORK/envset"; mkdir -p "$TARGET"
   # shellcheck disable=SC2016
   for v in 'a|b&c\d/e' '$HOME `id` "q" '\''s'\''' '\1\n&&||' '한글 #x' ''; do
@@ -521,8 +572,28 @@ eval "$(sed -n '/^env_set() {/,/^}/p' "$REPO/deploy/airgap/install.sh")"
     env_set KEY "$v"; env_set NEWKEY "$v"
     printf 'A=1\nKEY=%s\nKEY2=keep\nNEWKEY=%s\n' "$v" "$v" > "$TARGET/want"
     [ "$(cat "$TARGET/.env")" = "$(cat "$TARGET/want")" ] || fail "env_set '$v': $(cat "$TARGET/.env")"
+    [ "$(env_raw KEY)" = "$v" ] || fail "env_raw '$v'"
   done
+  # 계정 이름이 든 비밀번호는 DB 가 거부한다 — 이름이 16진 글자여도 넣지 않는다
+  printf 'POSTGRES_USER="a"   # 이름\n' > "$TARGET/.env"
+  for _ in 1 2 3 4 5; do v=$(new_password); [[ $v =~ ^[0-9b-f]{48}$ ]] || fail "new_password must not contain the account name"; done
 )
+
+echo "== rotate-password.sh (docker 흉내)"
+installed; must "before rotate" --upgrade
+OLD_PW=$(cat "$ST/db-app"); : > "$ST/calls"; : > "$ST/sed-args"
+rotate() { FAKE_ST="$ST" PATH="$F:$PATH" bash "$FT/deploy/db/rotate-password.sh" "$@" 2>&1; }
+out=$(rotate) || { echo "$out" >&2; cat "$ST/calls" >&2; fail "rotate-password.sh failed"; }
+in_order "rotate" "$STOP" "$UP_DB" "$LOCK" "$UP_AGAIN" "$HEALTH"; new_db_passwords "rotate"
+[ "$OLD_PW" != "$(cat "$ST/db-app")" ] || fail "rotate: the password must change"
+[ "$(stat -c %a "$FT/.env")" = 600 ] || fail "rotate: .env must stay 600"
+says "rotate" "완료"; silent "rotate" "$(cat "$ST/db-app")"
+OLD_PW=$(cat "$ST/db-app"); OLD_BAK=$(cat "$ST/db-bak"); : > "$ST/calls"
+if out=$(FAKE_LOCK_RC=1 rotate); then fail "rotate must fail when harden.sh fails"; fi
+env_is "rotate fails" POSTGRES_PASSWORD "$OLD_PW"; env_is "rotate fails" WLM_DB_BACKUP_PASSWORD "$OLD_BAK"
+says "rotate fails" "비밀번호를 바꾸지 못했습니다"; says "rotate fails" "api·backup 을 다시 띄웠습니다"; called "rotate fails" "$UP_AGAIN"
+if out=$(FAKE_ST="$ST" PATH="$F:$PATH" bash "$FB/deploy/db/rotate-password.sh" 2>&1); then fail "rotate must refuse the bundle folder"; fi
+says "rotate in the bundle folder" "설치 폴더"
 
 echo "== 사전 점검: firewalld·ufw 는 Docker 포트를 막지 못한다"
 printf '#!/bin/sh\necho "8080/tcp 6977/tcp"\n' > "$WORK/bin/firewall-cmd"; chmod +x "$WORK/bin/firewall-cmd"
@@ -553,7 +624,7 @@ out=$(FAKE_ST="$ST" PATH="$F:$PATH" bash "$REPO/deploy/airgap/make-bundle.sh" --
 grep -q -- '^buildx build --pull --no-cache ' "$ST/calls" || fail "the api image must be built from a fresh base without cache"
 grep -q '^pull .* python:' "$ST/calls" || fail "the base image must be pulled (its digest is recorded)"
 mkdir "$WORK/ub"; tar -xzf "$WORK"/dist/log-monitor-*.tar.gz -C "$WORK/ub" --strip-components=1
-for f in deploy/db/harden.sh deploy/backup/backup.sh deploy/airgap/files.sh deploy/airgap/install.sh collector/collector.yaml docker-compose.yml .env.example VERSION; do
+for f in deploy/db/harden.sh deploy/db/check.sh deploy/db/lib.sh deploy/db/rotate-password.sh deploy/backup/backup.sh deploy/airgap/files.sh deploy/airgap/install.sh collector/collector.yaml docker-compose.yml .env.example VERSION; do
   [ -s "$WORK/ub/$f" ] || fail "bundle: $f is missing"
 done
 [ ! -e "$WORK/ub/.env" ] || fail "bundle must not contain .env"
@@ -582,7 +653,7 @@ if docker compose version >/dev/null 2>&1; then
 elif [ -n "${CI:-}" ]; then fail "docker compose is needed on CI"
 else echo "  (docker compose 가 없어 묶음 폴더에서 멈추는지는 건너뜀)"; fi
 I="$WORK/ub/images/IMAGES.txt"
-for l in "postgres:17-alpine sha256:id" "PG_VERSION=17.12" "FLUENT_BIT_VERSION=5.2.2" "PYTHON_VERSION=3.13.9" "digest postgres:17-alpine postgres@sha256:0123"; do
+for l in "postgres:17.12-alpine3.25 sha256:id" "PG_VERSION=17.12" "FLUENT_BIT_VERSION=5.2.2" "PYTHON_VERSION=3.13.9" "digest postgres:17.12-alpine3.25 postgres@sha256:0123"; do
   grep -qxF -- "$l" "$I" || { cat "$I" >&2; fail "IMAGES.txt: no line '$l'"; }
 done
 grep -q '^digest python:[^ ]* python@sha256:' "$I" || { cat "$I" >&2; fail "IMAGES.txt: base image digest missing"; }

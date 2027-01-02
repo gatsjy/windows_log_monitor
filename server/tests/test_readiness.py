@@ -34,7 +34,8 @@ def _facts(**overrides):
         "backup": {"problems": []}, "replica": True, "integrity": [], "weakened": [], "observing": [],
         "clock": {"known": 3, "off": [], "bad": 0, "warn": 0, "server_suspect": None},
         "dormant": {"days": 90, "soon": [], "kept": []},
-        "example_secrets": [], "db_superuser": False,
+        "example_secrets": [],
+        "db_account": {"superuser": False, "audit_sealed": True, "passwords": [{"name": "wlm", "days_left": 300}, {"name": "wlm_backup", "days_left": 300}]},
     }
     facts.update(overrides)
     return facts
@@ -48,7 +49,7 @@ def test_a_finished_install_is_all_green():
     items = readiness.judge(_facts())
     assert set(_status(items).values()) == {"ok"}
     # 서버의 .env·DB 역할은 화면에서 고칠 수 없어 '열기'가 없다
-    assert {i.key for i in items if not i.link} == {"example_secrets", "db_role"}
+    assert {i.key for i in items if not i.link} == {"example_secrets", "db_role", "db_password"}
     assert all((not i.link or i.link.startswith("#/")) and i.doc for i in items)
 
 
@@ -92,7 +93,13 @@ def test_a_finished_install_is_all_green():
                 "server_suspect": None}}, "clock", "bad", "DC-01 PC 시계가 6분 늦음"),
     ({"clock": {"known": 0, "off": [], "bad": 0, "warn": 0, "server_suspect": None}}, "clock", "skip", "시계 정보를 보낸 PC가 없습니다"),
     ({"example_secrets": ["WLM_INGEST_API_KEYS", "POSTGRES_PASSWORD"]}, "example_secrets", "bad", "WLM_INGEST_API_KEYS, POSTGRES_PASSWORD"),
-    ({"db_superuser": True}, "db_role", "warn", "install.sh --upgrade"),
+    ({"db_account": {"superuser": True, "audit_sealed": False, "passwords": []}}, "db_role", "warn", "install.sh --upgrade"),
+    ({"db_account": {"superuser": True, "audit_sealed": False, "passwords": []}}, "db_password", "skip", "WLM_DB_PASSWORD_DAYS"),
+    ({"db_account": {"superuser": False, "audit_sealed": False, "passwords": []}}, "db_role", "warn", "harden.sh"),
+    ({"db_account": {"superuser": False, "audit_sealed": True, "passwords": [{"name": "wlm", "days_left": 29}]}}, "db_password", "warn", "wlm 의 비밀번호가 29일 뒤"),
+    ({"db_account": {"superuser": False, "audit_sealed": True, "passwords": [{"name": "wlm_backup", "days_left": 6}, {"name": "wlm", "days_left": 90}]}},
+     "db_password", "bad", "wlm_backup 의 비밀번호가 6일 뒤"),
+    ({"db_account": {"superuser": False, "audit_sealed": True, "passwords": [{"name": "wlm", "days_left": -1}]}}, "db_password", "bad", "만료되었습니다"),
 ])
 def test_each_gap_is_called_out(overrides, key, status, text):
     items = {i.key: i for i in readiness.judge(_facts(**overrides))}
