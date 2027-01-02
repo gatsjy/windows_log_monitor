@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Log Monitor 표시: 로그 네 줄 가운데 문제가 있는 한 줄 -->
-  <rect width="64" height="64" rx="15" fill="#5e6ad2"/>
-  <path d="M17 19h30M17 28h20M17 46h25" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/>
-  <path d="M17 37h30" stroke="#ffb3b0" stroke-width="4.6" stroke-linecap="round"/>
+  <!-- Log Monitor 표시: 로그 네 줄 가운데 문제가 있는 한 줄. 탭에서 16px 로 보이므로 선은 픽셀에 맞춘 네모 -->
+  <rect width="64" height="64" fill="#111215"/>
+  <path d="M10 12h44v8H10zM10 24h28v8H10zM10 48h36v8H10z" fill="#ececef"/>
+  <path d="M10 36h44v8H10z" fill="#f2685f"/>
 </svg>

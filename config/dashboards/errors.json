@@ -11,11 +11,11 @@
     {"type": "stat", "title": "심각", "w": 4, "metric": "count", "query": {"query": "level:심각"}, "up_is_good": false, "color": "var(--lvl-1)"},
     {"type": "stat", "title": "오류", "w": 4, "metric": "count", "query": {"query": "level:오류"}, "up_is_good": false, "color": "var(--lvl-2)"},
     {"type": "stat", "title": "온라인 PC", "w": 4, "metric": "agents"},
-    {"type": "timeseries", "title": "시간대별 오류 (PC별)", "w": 12, "group": "host", "query": {"query": "level:심각,오류"}},
-    {"type": "top", "title": "오류가 많은 PC", "w": 4, "field": "host", "limit": 10, "query": {"query": "level:심각,오류"}, "color": "var(--serious)"},
-    {"type": "top", "title": "오류가 많은 프로그램 (공급자)", "w": 4, "field": "provider", "limit": 10, "query": {"query": "level:심각,오류"}},
+    {"type": "timeseries", "title": "시간대별 오류 (수준별)", "w": 8, "height": 176, "group": "level", "query": {"query": "level:심각,오류"}},
+    {"type": "top", "title": "오류가 많은 PC", "w": 4, "field": "host", "query": {"query": "level:심각,오류"}},
+    {"type": "top", "title": "오류가 많은 프로그램 (공급자)", "w": 8, "field": "provider", "limit": 10, "query": {"query": "level:심각,오류"}},
     {"type": "top", "title": "분류별 오류", "w": 4, "field": "category", "limit": 10, "query": {"query": "level:심각,오류"}},
     {"type": "events", "title": "최근 오류", "w": 12, "limit": 50, "query": {"query": "level:심각,오류"}},
-    {"type": "text", "title": "오류 분류 기준", "w": 12, "text": "심각: Windows '위험'(Level 1), SQL Server 심각도 20 이상, syslog emerg·alert·crit.\n오류: Windows '오류'(Level 2), IIS 5xx 응답, SQL Server 심각도 17~19, syslog err.\n온라인 PC 가 줄었으면 수집 PC 화면에서 수신이 끊긴 PC 를 확인하세요. 오류를 메일·메신저로 받으려면 알림 > 규칙 관리에서 규칙을 켜거나 추가하세요."}
+    {"type": "text", "title": "오류 분류 기준", "w": 12, "text": "심각: Windows '위험'(Level 1), SQL Server 심각도 20 이상, syslog emerg·alert·crit.\n오류: Windows '오류'(Level 2), IIS 5xx 응답, SQL Server 심각도 17~19, syslog err.\n온라인 PC가 줄었으면 수집 PC 화면에서 수신이 끊긴 PC를 확인하세요. 오류를 메일·메신저로 받으려면 탐지 규칙에서 규칙을 켜거나 추가하세요."}
   ]
 }

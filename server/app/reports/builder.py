@@ -347,7 +347,7 @@ def _attention(p: dict[str, Any]) -> list[dict[str, str]]:
                                              + (f" 외 {more:,}개" if more > 0 else "") + ". 감사 정책·에이전트 설정을 확인하세요"})
     for g in p["agents"].get("coverage_gaps", [])[:3]:   # B-37 2단계 이전 보고서에는 없다
         names = ", ".join(g["hosts"][:3]) + (f" 외 {g['total'] - 3:,}대" if g["total"] > 3 else "")
-        out.append({"level": "warn", "text": f"규칙에 필요한 채널 {g['channel']} 을(를) 보내지 않는 PC {g['total']:,}대: {names}"
+        out.append({"level": "warn", "text": f"규칙에 필요한 {g['channel']} 로그가 없는 PC {g['total']:,}대: {names}"
                                              f". 이 PC에서는 규칙 {len(g['rules'])}개가 동작하지 않습니다. 감사 정책·에이전트 설정을 확인하세요"})
     listed = p["agents"].get("assets")   # B-55 이전 보고서에는 없다
     if listed and listed["critical_missing"]:

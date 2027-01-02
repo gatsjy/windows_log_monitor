@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Log Monitor</title>
-  <meta name="theme-color" content="#08090a">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <!-- 순서가 뜻이 있다: 토큰 → 뼈대·공용 부품 → 화면 묶음 (ADR-082) -->
@@ -19,47 +19,54 @@
 </head>
 <body>
   <div class="app">
-    <!-- 헤더: 화면 이름 · 실시간 연결(일시정지) · 빠른 검색 · 미확인 알림 · 테마. 화면은 pagebar.js 로 값을 준다 -->
-    <header class="topbar">
+    <!-- 위의 두 줄: 큰 메뉴 · 빠른 검색 · 미확인 알림 · 테마 · 계정 / 세부 메뉴 · 건수 · 실시간 연결. 화면은 pagebar.js 로 값을 주고, 좁은 화면에서는 main.js 가 자리를 옮긴다 -->
+    <header class="topbar" id="topbar">
       <button id="nav-toggle" class="btn ghost icon" type="button" aria-label="메뉴 열기" aria-controls="sidebar" aria-expanded="false"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      <div class="crumb" id="topbar-page" aria-hidden="true"><span class="crumb-group" id="crumb-group"></span><span class="crumb-title" id="crumb-title"></span><span class="crumb-count" id="crumb-count"></span></div>
+      <a class="wordmark" href="#/events">Log Monitor</a>
+      <nav class="gnb" id="gnb" aria-label="주 메뉴"></nav>
+      <div class="crumb" id="topbar-page" aria-hidden="true"><span class="crumb-title" id="crumb-title"></span><span class="crumb-count" id="crumb-count"></span></div>
       <div class="tb-live plain" id="topbar-live"><span class="pulse off"></span><span class="tb-state lbl">연결 중</span><span class="tb-rate"></span><button id="live-toggle" class="btn" type="button" data-paused="false" hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg><span class="lbl">일시정지</span></button></div>
       <button id="quick-search" class="quick-search" type="button" aria-label="이벤트 검색"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20.5 20.5l-4.5-4.5"/></svg><span>이벤트 검색</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       <a id="topbar-alerts" class="btn ghost icon" href="#/alerts?status=open" aria-label="미확인 알림" title="미확인 알림"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 5.4 1.4 7.2 2.5 8h-17C4.6 16.2 6 14.4 6 9zM10 20.4a2.2 2.2 0 0 0 4 0"/></svg><span class="tb-count" id="topbar-alert-count" hidden></span></a>
       <button id="theme-toggle" class="btn ghost icon" type="button" aria-label="화면 테마" title="화면 테마"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 8h7.5M12 12.5h9M12 17h7"/></svg></button>
     </header>
+    <div class="subbar" id="subbar"><div class="lnb" id="lnb"></div></div>
     <aside class="sidebar" id="sidebar" aria-label="메뉴와 로그 탐색">
-      <a class="wordmark" href="#/events"><img src="/favicon.svg" width="18" height="18" alt="">Log Monitor</a>
       <button id="host-picker" class="host-picker" type="button" aria-haspopup="dialog" aria-expanded="false" title="PC 선택"></button>
       <div class="sb-scroll">
-        <nav class="nav sb-section" aria-label="관제" data-nav-section>
-          <h2 class="sb-label">관제</h2>
-          <a href="#/events" data-nav="events"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20.5 20.5l-4.5-4.5"/></svg><span>이벤트 검색</span></a>
-          <a href="#/live" data-nav="live"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>실시간 로그</span></a>
-          <a href="#/dashboard" data-nav="dashboard"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3h4a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-6a1.5 1.5 0 0 1 1.5-1.5zM15.5 3h4a1.5 1.5 0 0 1 1.5 1.5v2a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-2a1.5 1.5 0 0 1 1.5-1.5zM15.5 12h4a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-6a1.5 1.5 0 0 1 1.5-1.5zM4.5 16h4a1.5 1.5 0 0 1 1.5 1.5v2a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-2a1.5 1.5 0 0 1 1.5-1.5z"/></svg><span>대시보드</span></a>
-          <a href="#/dashboard/errors" data-nav="dashboard/errors"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 4.4L2.7 17.7a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.4a2 2 0 0 0-3.4 0zM12 9.5v4M12 17v.1"/></svg><span>오류 모니터링</span></a>
-          <a href="#/fields" data-nav="fields"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg><span>필드 탐색</span></a>
-        </nav>
-        <nav class="nav sb-section" aria-label="탐지" data-nav-section>
-          <h2 class="sb-label">탐지</h2>
-          <a href="#/alerts?status=open" data-nav="alerts" title="미확인 알림 수"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 5.4 1.4 7.2 2.5 8h-17C4.6 16.2 6 14.4 6 9zM10 20.4a2.2 2.2 0 0 0 4 0"/></svg><span>알림 이력</span><span class="nav-badge" id="alert-badge" hidden></span></a>
-          <a href="#/alerts/rules" data-nav="alerts/rules"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5M13.7 4.5l-3.4 15"/></svg><span>탐지 규칙</span></a>
-        </nav>
-        <nav class="nav sb-section" aria-label="수집" data-nav-section>
-          <h2 class="sb-label">수집</h2>
-          <a href="#/agents" data-nav="agents"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM8 20h8M12 16v4"/></svg><span>수집 PC</span></a>
-          <a href="#/agents/install" data-nav="agents/install" data-perm="agents.deploy" hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4 16.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1.5"/></svg><span>에이전트 설치</span></a>
-        </nav>
-        <nav class="nav sb-section" aria-label="감사·운영" data-nav-section hidden>
-          <h2 class="sb-label">감사·운영</h2>
-          <a href="#/reports" data-nav="reports" data-perm="reports.view" hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7.5L19 7.5V19.5a1.5 1.5 0 0 1-1.5 1.5h-10.5a1.5 1.5 0 0 1-1.5-1.5v-15a1.5 1.5 0 0 1 1.5-1.5zM14.5 3v4.5H19M9 12h7M9 16h5"/></svg><span>점검 보고서</span></a>
-          <a href="#/settings/retention" data-nav="settings/retention" data-perm="settings.manage" hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1h-16a1 1 0 0 1-1-1v-2.5a1 1 0 0 1 1-1zM5 8.5v10a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-10M10 12.5h4"/></svg><span>백업·로그 보관</span></a>
-          <a href="#/audit" data-nav="audit" data-perm="audit.view" hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.1-8 9-4.6-.9-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/></svg><span>감사 로그</span></a>
-          <a href="#/compliance" data-nav="compliance" data-perm="reports.view" hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5l1.5 1.5L8.5 5M4 16.5l1.5 1.5 3-3M12 7h8M12 17h8"/></svg><span>심사 대응</span></a>
-          <a href="#/readiness" data-nav="readiness" data-admin hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 18.5a9 9 0 1 1 14.2 0M12 13.5l4-4.5M12 13.5v.1"/></svg><span>운영 준비도</span></a>
-          <a href="#/users" data-nav="users" data-admin hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg><span>사용자·권한</span></a>
-          <a href="#/settings" data-nav="settings" data-perm="settings.manage" hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg><span>환경설정</span></a>
-        </nav>
+        <div id="nav-home">
+          <nav class="nav sb-section" aria-label="관제" data-nav-section>
+            <h2 class="sb-label">관제</h2>
+            <a href="#/events" data-nav="events"><span>이벤트 검색</span></a>
+            <a href="#/live" data-nav="live"><span>실시간 로그</span></a>
+            <a href="#/dashboard" data-nav="dashboard"><span>대시보드</span></a>
+            <a href="#/dashboard/errors" data-nav="dashboard/errors"><span>오류 모니터링</span></a>
+            <a href="#/fields" data-nav="fields"><span>필드 탐색</span></a>
+          </nav>
+          <nav class="nav sb-section" aria-label="탐지" data-nav-section>
+            <h2 class="sb-label">탐지</h2>
+            <a href="#/alerts?status=open" data-nav="alerts" title="미확인 알림 수"><span>알림 이력</span><span class="nav-badge" id="alert-badge" hidden></span></a>
+            <a href="#/alerts/rules" data-nav="alerts/rules"><span>탐지 규칙</span></a>
+            <a href="#/alerts/targets" data-nav="alerts/targets"><span>알림 대상</span></a>
+            <a href="#/alerts/silences" data-nav="alerts/silences"><span>무음</span></a>
+            <a href="#/alerts/exceptions" data-nav="alerts/exceptions" data-perm="alerts.manage" hidden><span>예외</span></a>
+          </nav>
+          <nav class="nav sb-section" aria-label="수집" data-nav-section>
+            <h2 class="sb-label">수집</h2>
+            <a href="#/agents" data-nav="agents"><span>수집 PC</span></a>
+            <a href="#/agents/install" data-nav="agents/install" data-perm="agents.deploy" hidden><span>에이전트 설치</span></a>
+          </nav>
+          <nav class="nav sb-section" aria-label="감사·운영" data-nav-section hidden>
+            <h2 class="sb-label">감사·운영</h2>
+            <a href="#/reports" data-nav="reports" data-perm="reports.view" hidden><span>점검 보고서</span></a>
+            <a href="#/settings/retention" data-nav="settings/retention" data-perm="settings.manage" hidden><span>백업·로그 보관</span></a>
+            <a href="#/audit" data-nav="audit" data-perm="audit.view" hidden><span>감사 로그</span></a>
+            <a href="#/compliance" data-nav="compliance" data-perm="reports.view" hidden><span>심사 대응</span></a>
+            <a href="#/readiness" data-nav="readiness" data-admin hidden><span>운영 준비도</span></a>
+            <a href="#/users" data-nav="users" data-admin hidden><span>사용자·권한</span></a>
+            <a href="#/settings" data-nav="settings" data-perm="settings.manage" hidden><span>환경설정</span></a>
+          </nav>
+        </div>
         <section class="sb-section" aria-label="서버 로그">
           <button class="sb-label" type="button" data-fold="servers" aria-controls="server-tree" aria-expanded="true">서버 로그<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>
           <div id="server-tree"></div>
@@ -73,18 +80,17 @@
           <div id="saved-views"></div>
         </section>
       </div>
-      <div class="sidebar-foot">
-        <div class="ingest-status" data-ingest></div>
+      <div class="sidebar-foot" id="sidebar-foot">
         <div class="account" id="account">
           <button id="account-toggle" class="account-toggle" type="button" aria-controls="account-panel" aria-expanded="false"><span class="account-name">계정</span><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14.5l6-6 6 6"/></svg></button>
           <div class="account-panel" id="account-panel">
             <div id="user-box"></div>
-            <button id="password-change" class="account-item" type="button"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM11.2 11.8L20 3M16 7l3 3"/></svg><span>비밀번호 변경</span></button>
-            <button id="mfa-open" class="account-item" type="button"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h6a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18h2"/></svg><span>2단계 인증</span><small></small></button>
+            <button id="password-change" class="account-item" type="button"><span>비밀번호 변경</span></button>
+            <button id="mfa-open" class="account-item" type="button"><span>2단계 인증</span><small></small></button>
             <!-- 서버가 API 문서를 켰을 때만(WLM_API_DOCS) main.js 가 보인다 — 꺼진 서버에서 404 로 가던 링크 -->
-            <a id="api-docs-link" class="account-item" href="/docs" target="_blank" rel="noopener" hidden><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v18H7.5A2.5 2.5 0 0 1 5 18.5zM5 18.5A2.5 2.5 0 0 1 7.5 16H19"/></svg><span>API 문서</span></a>
+            <a id="api-docs-link" class="account-item" href="/docs" target="_blank" rel="noopener" hidden><span>API 문서</span></a>
             <div class="account-foot">
-              <button id="logout" class="account-item" type="button"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9.5"/></svg><span>로그아웃</span></button>
+              <button id="logout" class="account-item" type="button"><span>로그아웃</span></button>
               <span id="app-version" class="app-version" hidden></span>
             </div>
           </div>

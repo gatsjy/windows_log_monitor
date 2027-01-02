@@ -26,7 +26,7 @@ import * as users from './views/users.js';
 
 const VIEWS = { dashboard, live, events, alerts, agents, fields, users, audit, reports, compliance, readiness, entity, settings: settingsView };
 // 메뉴에 없는 화면의 헤더 제목 (개체 페이지는 알림·로그 상세의 링크로만 연다, B-67)
-const VIEW_TITLES = { entity: ['관제', '개체'] };
+const VIEW_TITLES = { entity: '개체' };
 // 화면별 필요한 권한 ('admin' = 관리자만). 서버도 같은 권한으로 API 를 막는다
 const VIEW_PERMS = { users: 'admin', readiness: 'admin', audit: 'audit.view', reports: 'reports.view', compliance: 'reports.view', settings: 'settings.manage' };
 const allowedView = (name) => !VIEW_PERMS[name] || (VIEW_PERMS[name] === 'admin' ? auth.isAdmin() : auth.can(VIEW_PERMS[name]));
@@ -68,9 +68,9 @@ async function route() {
     if (a.dataset.nav === navKey) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   const current = links.find((a) => a.dataset.nav === navKey);
-  const [group, title] = current ? [current.closest('nav').querySelector('.sb-label').textContent, current.querySelector('span').textContent] : VIEW_TITLES[name] ?? ['', ''];
   resetPage();
-  setPage({ group, title });   // 화면이 더 자세한 이름(대시보드 제목 등)·건수를 이어서 준다
+  markMenu();
+  setPage({ title: current?.querySelector('span').textContent ?? VIEW_TITLES[name] ?? '' });   // 화면이 더 자세한 이름(대시보드 제목 등)·건수를 이어서 준다
   setNavOpen(false);
   setAccountOpen(false);
   // 화면마다 새 그릇 — 첫 불러오기가 늦게 끝난 앞 화면(정리 함수를 아직 돌려주지 않음)이 새 화면을 덮어 그렸다(검토에서 재현).
@@ -88,18 +88,12 @@ async function route() {
 
 // ------------------------------------------------------------ 상태 표시
 async function refreshStatus() {
-  const show = (content) => document.querySelectorAll('[data-ingest]').forEach((el) => { el.innerHTML = content; });
   try {
     const s = await api.get('/api/stats/summary');
     const flowing = s.ingest_per_min > 0;
     // 조회 범위가 있으면 전체 수집 속도는 오지 않는다(B-27) — 범위 안 PC 수만
-    const pcs = html`PC ${s.agents.online}/${s.agents.total}`;
     setIngest(s.scoped ? { kind: s.agents.online ? '' : 'off', label: `PC ${s.agents.online}/${s.agents.total}`, hint: '조회 범위의 온라인 PC / 전체' }
       : { kind: flowing ? '' : 'off', label: flowing ? '수집 중' : '수집 대기', rate: `${fmtNum(Math.round(s.ingest_per_min))}건/분`, hint: '최근 1분 수집 건수' });
-    show(s.scoped
-      ? html`<div class="row" title="조회 범위의 온라인 PC / 전체"><span class="pulse ${s.agents.online ? '' : 'off'}"></span>${pcs}</div>`
-      : html`<div class="row" title="최근 1분 수집 건수, 온라인 PC / 전체"><span class="pulse ${flowing ? '' : 'off'}"></span>${flowing ? '수집 중' : '대기 중'}
-        <span class="num">${fmtNum(Math.round(s.ingest_per_min))}건/분</span><span class="ingest-pcs num">${pcs}</span></div>`);
     // 확인하지 않은 알림 수 (누가 '확인'하면 줄어든다). 메뉴와 헤더의 종은 그 목록(처리 안 됨)으로 연다
     for (const id of ['alert-badge', 'topbar-alert-count']) {
       const badge = document.getElementById(id);
@@ -109,7 +103,6 @@ async function refreshStatus() {
     document.getElementById('topbar-alerts').setAttribute('aria-label', s.alerts_open ? `미확인 알림 ${s.alerts_open}건` : '미확인 알림 없음');
   } catch (err) {
     if (err.status !== 401 && err.status !== 403) {
-      show(html`<div class="row"><span class="pulse bad"></span>서버 연결 끊김</div>`);
       setIngest({ kind: 'bad', label: '서버 연결 끊김' });
     }
   }
@@ -133,10 +126,29 @@ function renderUser(me) {
   const version = document.getElementById('app-version');
   version.hidden = !me.server?.version;
   version.textContent = `v${me.server?.version ?? ''}`;
-  document.querySelectorAll('[data-nav-section]').forEach((nav) => { nav.hidden = ![...nav.querySelectorAll('[data-nav]')].some((el) => !el.hidden); });
+  navs.forEach((nav) => { nav.hidden = ![...nav.querySelectorAll('[data-nav]')].some((el) => !el.hidden); });
+  // 큰 메뉴는 묶음의 이름. 누르면 그 묶음에서 이 사람이 볼 수 있는 첫 화면
+  document.getElementById('gnb').innerHTML = html`${navs.filter((nav) => !nav.hidden).map((nav) => html`<a href="${nav.querySelector('[data-nav]:not([hidden])').getAttribute('href')}" data-group="${nav.getAttribute('aria-label')}">${nav.getAttribute('aria-label')}</a>`)}`;
 }
 
-// ------------------------------------------------- 계정 메뉴 (사이드바 아래 이름을 누르면 위로 펼침)
+// ------------------------------------------------- 메뉴 자리: 넓은 화면은 위의 두 줄(큰 메뉴 · 세부 메뉴), 좁은 화면은 왼쪽에서 밀어 여는 목록 하나
+// 메뉴·계정·상태를 두 벌 그리지 않고 같은 것을 옮긴다 — 번호와 고른 표시가 어긋날 일이 없다
+const wide = matchMedia('(min-width: 1000px)');
+const navs = [...document.querySelectorAll('[data-nav-section]')];
+function placeMenu() {
+  const el = (id) => document.getElementById(id);
+  (wide.matches ? el('lnb') : el('nav-home')).append(...navs);
+  (wide.matches ? el('topbar') : el('sidebar-foot')).append(el('account'));
+  if (wide.matches) el('subbar').append(el('topbar-page'), el('topbar-live')); else el('nav-toggle').after(el('topbar-page'), el('topbar-live'));
+}
+function markMenu() {
+  const now = navs.find((nav) => nav.querySelector('.active'));
+  navs.forEach((nav) => nav.classList.toggle('now', nav === now));
+  document.querySelectorAll('#gnb a').forEach((a) => { const on = a.dataset.group === now?.getAttribute('aria-label'); a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+}
+placeMenu();
+
+// ------------------------------------------------- 계정 메뉴 (헤더 오른쪽 끝, 좁은 화면에서는 메뉴 아래)
 function setAccountOpen(open) {
   document.getElementById('account').classList.toggle('open', open);
   accountToggle.setAttribute('aria-expanded', String(open));
@@ -160,7 +172,7 @@ function setNavOpen(open) {
   navToggle.setAttribute('aria-label', open ? '메뉴 닫기' : '메뉴 열기');
   // 메뉴가 덮은 화면으로 탭 이동하지 않게
   root.inert = open;
-  if (open) sidebar.querySelector('.nav a.active, .nav a')?.focus({ preventScroll: true });
+  if (open) (sidebar.querySelector('.nav a.active') ?? sidebar.querySelector('.nav a'))?.focus({ preventScroll: true });
 }
 navToggle.addEventListener('click', () => setNavOpen(!document.body.classList.contains('nav-open')));
 // 지금 화면의 메뉴를 다시 누르면 주소가 그대로라 route() 가 돌지 않는다 — 여기서 닫는다
@@ -180,18 +192,18 @@ document.addEventListener('keydown', (e) => {
   if (accountToggle.getAttribute('aria-expanded') === 'true') { setAccountOpen(false); accountToggle.focus(); }
 });
 // 넓은 화면으로 돌아가면 열린 상태를 정리
-matchMedia('(min-width: 1000px)').addEventListener('change', (e) => { if (e.matches) setNavOpen(false); });
+wide.addEventListener('change', (e) => { placeMenu(); if (e.matches) setNavOpen(false); });
 
 // ----------------------------------------------------------------- 테마
 const isLight = () => document.documentElement.dataset.theme === 'light';
 function applyTheme(theme) {
-  if (theme === 'light') document.documentElement.dataset.theme = 'light';
-  else delete document.documentElement.dataset.theme;   // 기본 = 다크
+  if (theme === 'dark') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = 'light';   // 처음에는 밝은 화면 (theme-init.js 와 같은 판단)
   const next = isLight() ? '어두운 화면으로' : '밝은 화면으로';
   const btn = document.getElementById('theme-toggle');
   btn.title = next;
   btn.setAttribute('aria-label', next);
-  document.querySelector('meta[name="theme-color"]').content = isLight() ? '#fafafa' : '#08090a';
+  document.querySelector('meta[name="theme-color"]').content = isLight() ? '#ffffff' : '#08090a';
 }
 
 document.getElementById('theme-toggle').addEventListener('click', () => {

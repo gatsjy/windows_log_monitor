@@ -554,7 +554,7 @@ PC 에 반입·배포할 것은 **서버 화면에서 내려받는 zip 하나**�
 | 7-1 | 알림 기능 상태 | 알림 화면 상태 띠, `curl -s http://<서버>:8080/healthz/alerts` (TLS 면 위 2번처럼) | '알림 엔진 동작 중', `"status":"ok"`. 병원 감시 도구(Zabbix·PRTG 등)가 있으면 이 주소를 등록 — 멈추면 503 (ADR-045) |
 | 8 | 감사 로그 | 감사 로그 화면 | 로그인·설정 변경 기록 |
 | 9 | 시각 | 이벤트의 발생 시각과 수신 시각 차이 | 수 초 이내 (NTP) |
-| 10 | 백업·복구 시험 | §11 의 `backup.sh backup` → `backup.sh verify` 1회 | 환경설정 > 로그 보관에 '백업과 복구 시험이 정상입니다', `backups/wlm-*.dump` 생성 |
+| 10 | 백업·복구 시험 | §11 의 `backup.sh backup` → `backup.sh verify` 1회 | 환경설정 > 백업·로그 보관에 '백업과 복구 시험이 정상입니다', `backups/wlm-*.dump` 생성 |
 | 11 | DB 설정 점검 | 설치 화면의 9단계. 항목별 근거는 [DB-SECURITY.md](DB-SECURITY.md) §1 의 명령 | '취약 0' |
 
 ## 10. 업그레이드와 되돌리기
@@ -643,7 +643,7 @@ sudo docker compose -f docker-compose.yml --profile syslog up -d --no-build --pu
   - 매시간 유지보수(00:00 UTC 전후에 새 달 파티션 생성)와 겹쳐도 수집은 멈추지 않습니다. 파티션 작업이 잠금을 5초만 기다리고 다음 주기로 미룹니다.
 - **매주** `WLM_BACKUP_VERIFY_WEEKDAY`(기본 7 = 일요일) 백업 뒤 임시 DB 에 실제로 복원해 해시·마이그레이션 버전·행 수(백업과 정확히 같은지)를 확인합니다.
   - DB 크기 + 1GB 의 여유 디스크가 필요합니다. 모자라면 시험하지 않고 '실패(공간 부족)'로 남깁니다 — 디스크를 늘리거나 0 으로 끄고 시험 서버에서 수동으로 합니다.
-- 결과는 감사로그(DB 백업 / DB 백업 실패 / 백업 복구 시험 / 백업으로 DB 복원)와 **환경설정 > 로그 보관** 화면에 남습니다. 백업이 36시간 넘게 없거나 복구 시험이 실패하면 화면에 경고합니다.
+- 결과는 감사로그(DB 백업 / DB 백업 실패 / 백업 복구 시험 / 백업으로 DB 복원)와 **환경설정 > 백업·로그 보관** 화면에 남습니다. 백업이 36시간 넘게 없거나 복구 시험이 실패하면 화면에 경고합니다.
   - 실패한 복구 시험은 **같은 백업이나 더 새 백업**의 시험이 성공해야 경고에서 빠집니다.
 
 ```bash
@@ -679,7 +679,7 @@ sudo docker compose -f docker-compose.yml exec -T db sh -s < deploy/db/harden.sh
   2. `.env` 에 `WLM_REPLICA=on`, `WLM_REPLICA_DIR=/mnt/wlm-replica` 를 넣고 `sudo docker compose -f docker-compose.yml up -d`(api·backup).
   3. 매일 백업 뒤 새 파일만 복사하고 SHA-256 으로 확인합니다. **이미 있는 파일은 덮어쓰지 않습니다**(원본이 암호화돼도 복제본은 그대로).
      보관기간이 지난 보관 파일과 `WLM_REPLICA_BACKUP_DAYS`(기본 35일)가 지난 DB 백업만 지웁니다. 원본이 만료 전에 사라지면 복제본은 지우지 않고 화면에 알립니다.
-  4. 확인: `sudo docker compose -f docker-compose.yml exec backup backup.sh replicate` → 환경설정 > 로그 보관 '외부 저장소 복제'가 정상, 감사로그 '외부 저장소 복제'.
+  4. 확인: `sudo docker compose -f docker-compose.yml exec backup backup.sh replicate` → 환경설정 > 백업·로그 보관 '외부 저장소 복제'가 정상, 감사로그 '외부 저장소 복제'.
   - NAS 가 지원하면 그 폴더에 **스냅숏·객체 잠금(WORM)** 을 켭니다(잠금 기간 = `WLM_RETENTION_DAYS`). 서버를 빼앗겨도 지난 복제본은 지우지 못합니다.
     잠금 때문에 만료 파일을 지우지 못하면 남긴 채 셉니다(`kept`).
 - **감사로그 위·변조 증명 (B-71, ADR-050):** api 가 매일 `archive/integrity-YYYY-MM-DD.json`(감사로그 마지막 번호·해시·시각)을 남기고 외부 저장소 복제가 함께 옮깁니다. 복제본·점검 보고서 메일에 남은 앵커가 'DB 밖 증거'이므로 복제를 켜 두는 것을 권합니다(가능하면 WORM). 앵커는 작아서(하루 1개, 수백 바이트) 만료로 지우지 않습니다.
@@ -741,9 +741,9 @@ sudo docker compose -f docker-compose.yml exec -T db sh -s < deploy/db/harden.sh
 | Fluent Bit 서비스가 계속 다시 시작 | `tls.ca_file` 파일 없음 (설정 검사는 통과하지만 실행 때 종료) | 설치 스크립트로 다시 설치(CA 를 `C:\ProgramData\wlm-agent\ca.crt` 로 복사) |
 | http 북마크로 화면이 빈 응답 | TLS 를 켠 뒤 화면은 https 만 받음 | `https://<인증서 이름>:8080` 으로 |
 | 로그인했는데 바로 로그인 화면 / 'HTTPS 주소로 접속하세요' | `WLM_COOKIE_SECURE=true` 인데 http 로 접속 | https 로 접속 (https 요청은 자동으로 Secure 쿠키라 보통 이 값은 false 로 둠) |
-| '감사 로그 만료 삭제 중지' (로그 보관 화면·점검 보고서) | 보관기간이 지난 감사로그 중 체인과 맞지 않는 행이 있음(누군가 고친 행의 시각을 과거로 돌림) | 지우지 않고 남겨 둡니다(증거 — 고쳐진 행은 되돌릴 수 없으므로 만료 삭제는 계속 멈춰 있습니다). 아래 '검증 실패'와 같이 조사하고, 감사로그가 법정 기간보다 오래 남는 것은 조사 기록과 함께 둡니다 |
+| '감사 로그 만료 삭제 중지' (백업·로그 보관 화면·점검 보고서) | 보관기간이 지난 감사로그 중 체인과 맞지 않는 행이 있음(누군가 고친 행의 시각을 과거로 돌림) | 지우지 않고 남겨 둡니다(증거 — 고쳐진 행은 되돌릴 수 없으므로 만료 삭제는 계속 멈춰 있습니다). 아래 '검증 실패'와 같이 조사하고, 감사로그가 법정 기간보다 오래 남는 것은 조사 기록과 함께 둡니다 |
 | 'DB 복원 기록 전에 남긴 앵커 n개를 대조하지 않았습니다' (노란 줄, 한 달) | 백업으로 DB 를 되돌림 — 그 사이에 남긴 앵커는 버려진 갈래 | 그 무렵 `backup.sh restore` 를 했다면 정상(감사로그 '백업으로 DB 복원'). 하지 않았다면 누군가 끝을 지우고 복원 기록을 꾸민 것 — '검증 실패'와 같이 조사 |
-| '감사 로그 위·변조 검증 실패' (로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대의 DB 로그([DB-SECURITY.md](DB-SECURITY.md) §4 — 관리자 `wlm_dba` 가 실행한 SQL 이 모두 남음)와 서버 접속 기록을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
+| '감사 로그 위·변조 검증 실패' (백업·로그 보관 화면·점검 보고서) | 누군가 DB 에서 트리거를 끄고 감사로그를 고침·지움, 또는 `backup.sh restore` 없이 DB 를 바꿔 끼움 (백업으로 복원한 것은 실패가 아니라 '참고'로 나옴 ) | 증거 보존 먼저: DB 백업을 지금 한 벌 더(`backup.sh backup`), 외부 복제본의 `integrity-*.json` 과 점검 보고서 메일을 보관. `verify-chain` 의 행 번호·시각으로 그 시간대의 DB 로그([DB-SECURITY.md](DB-SECURITY.md) §4 — 관리자 `wlm_dba` 가 실행한 SQL 이 모두 남음)와 서버 접속 기록을 조사. `backup.sh restore` 를 거치지 않고 DB 를 바꿨다면(직접 `pg_restore` 등) 그 사실을 기록에 남기고 앵커와 날짜를 대조 |
 | 알림 메일이 안 옴 | 릴레이 주소·포트·인증 | 환경설정 > 메일 서버 > 테스트의 오류 문구 확인 |
 
 ### Docker 내부 대역

@@ -25,14 +25,14 @@ export const wrongLogKey = (detail) => EXTRA_LOGS.find((x) => String(detail).sta
 
 // ---- 수집 PC 화면의 카드: 그 로그가 들어오는지, 아니면 무엇을 해야 하는지. 판단과 순서(고칠 것부터)는 서버가 한다 (server/app/logsources.py)
 const KINDS = { iis: 'IIS', mssql: 'SQL Server' };
-// [점 모양, 글자] — 점은 위의 PC 표와 같은 것(app.css .status)
+// [글자의 색, 글자] — 고칠 것만 색을 띠고, 고르지 않았거나 정상인 것은 흐린 글자
 const STATUS = {
-  missing: ['down', '위치를 못 찾음'],
-  quiet: ['stale', '받은 로그 없음'],
-  available: ['offline', '수집 안 함'],
-  absent: ['offline', '24시간 수신 없음'],
-  offline: ['offline', '오프라인'],
-  receiving: ['online', '수신 중'],
+  missing: ['tag-bad', '위치를 못 찾음'],
+  quiet: ['tag-warn', '받은 로그 없음'],
+  available: ['', '수집 안 함'],
+  absent: ['', '24시간 수신 없음'],
+  offline: ['', '오프라인'],
+  receiving: ['muted', '수신 중'],
 };
 const TODO = ['missing', 'quiet', 'available'];
 const FOLD_OVER = 8;    // 이보다 길면 급하지 않은 것(수신 중·오프라인·설치 때 없던 것)은 접는다
@@ -55,7 +55,7 @@ function advice(row, bundle) {
       : '로그 위치가 맞는지, SQL Server가 실행 중인지 확인하세요.';
     case 'absent': return html`설치할 때 이 PC에 ${kind}가 없었습니다. 지금 사용하는 서버면 ${bundle}으로 다시 설치하세요.`;
     case 'offline': return 'PC가 켜져 있는지, 에이전트 서비스가 실행 중인지 확인하세요.';
-    default: return '–';
+    default: return '';
   }
 }
 
@@ -68,18 +68,19 @@ export function logSourcesHtml(rows, { all = false, canDeploy = false } = {}) {
   const shown = !long || all ? rows : rows.filter((r) => TODO.includes(r.status)).slice(0, TODO_MAX);
   const bundle = canDeploy ? html`<a href="#/agents/install">새 설치 묶음</a>` : '새 설치 묶음';
   const counts = Object.keys(STATUS).map((s) => [STATUS[s][1], rows.filter((r) => r.status === s).length]).filter(([, n]) => n);
+  const todo = shown.some((r) => r.status !== 'receiving');   // 모두 수신 중이면 빈 조치 열을 두지 않는다
+  const note = !shown.length ? '확인할 항목이 없습니다.'
+    : shown.some((r) => TODO.includes(r.status)) ? '다시 설치할 때는 제거하지 않고 새 묶음의 install.cmd만 실행하세요.' : '';
+  const more = long && (all || shown.length < rows.length) ? html`<button type="button" class="btn sm" data-log-all data-key="log-all" aria-expanded="${all}">${
+    all ? '간단히 보기' : shown.length ? `나머지 ${fmtNum(rows.length - shown.length)}건 보기` : `${fmtNum(rows.length)}건 모두 보기`}</button>` : '';
   return html`<div class="card-head"><h2 class="card-title">IIS, SQL Server 로그</h2>
       <span class="card-unit">${counts.map(([label, n]) => `${label} ${fmtNum(n)}건`).join(', ')}</span></div>
-    ${shown.length ? html`<div class="table-wrap"><table class="table tight packed"><thead><tr><th>PC</th><th>종류</th><th>상태</th><th>마지막 수신</th><th>조치</th></tr></thead>
+    ${shown.length ? html`<div class="table-wrap"><table class="table packed log-src"><thead><tr><th>PC</th><th>종류</th><th>상태</th><th>마지막 수신</th>${todo ? html`<th>조치</th>` : ''}</tr></thead>
       <tbody>${shown.map((r) => html`<tr class="clickable" data-log-href="${searchHash(r)}">
         <td class="nowrap pk-name"><a class="cell-link" href="${searchHash(r)}" data-key="log ${r.kind} ${r.host}" title="${visible(r.host)} ${KINDS[r.kind]} 로그 검색">${visible(r.host)}</a></td>
         <td class="nowrap">${KINDS[r.kind]}</td>
-        <td class="nowrap pk-status"><span class="status pc ${STATUS[r.status][0]}"><span class="dot"></span>${
-          r.status === 'quiet' && r.last_at ? '24시간 수신 없음' : STATUS[r.status][1]}</span></td>
-        <td class="nowrap ink-2" title="${fmtTime(r.last_at)}">${fmtRelative(r.last_at)}</td>
-        <td class="ink-2">${advice(r, bundle)}</td></tr>`)}</tbody></table></div>` : ''}
-    <div class="table-note log-note${shown.length ? '' : ' first'}"><span>${shown.length
-      ? '행을 누르면 해당 로그를 검색합니다. 다시 설치할 때는 제거하지 않고 새 묶음의 install.cmd만 실행하세요.' : '확인할 항목이 없습니다.'}</span>
-      ${long && (all || shown.length < rows.length) ? html`<button type="button" class="btn sm" data-log-all data-key="log-all" aria-expanded="${all}">${
-        all ? '간단히 보기' : shown.length ? `나머지 ${fmtNum(rows.length - shown.length)}건 보기` : `${fmtNum(rows.length)}건 모두 보기`}</button>` : ''}</div>`;
+        <td class="nowrap pk-status"><span class="${STATUS[r.status][0]}">${r.status === 'quiet' && r.last_at ? '24시간 수신 없음' : STATUS[r.status][1]}</span></td>
+        <td class="nowrap ink-2" title="${fmtTime(r.last_at)}">${fmtRelative(r.last_at)}</td>${todo ? html`
+        <td class="ink-2 run">${advice(r, bundle)}</td>` : ''}</tr>`)}</tbody></table></div>` : ''}
+    ${note || more ? html`<div class="table-note log-note${shown.length ? '' : ' first'}"><span>${note}</span>${more}</div>` : ''}`;
 }

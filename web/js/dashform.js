@@ -28,7 +28,7 @@ export const METRICS = [['count', '건수'], ['agents', 'PC 수 (온라인/전�
 export const GROUPS = [['level', '수준'], ['channel', '채널'], ['host', 'PC'], ['source', '소스'], ['event_id', '이벤트 ID']];
 export const TOP_FIELDS = [['host', 'PC'], ['user', '사용자'], ['account', '계정(표기 통일)'], ['ip', 'IP'], ['event_id', '이벤트 ID'],
   ['channel', '채널'], ['provider', '공급자'], ['category', '분류'], ['source', '소스'], ['level', '수준']];
-export const COLORS = [['var(--critical)', '심각·오류(빨강)'], ['var(--warning)', '경고(주황)'], ['var(--accent)', '강조(남보라)']];   // var(--serious)는 심각과 같은 색 — 저장된 것만 그대로
+export const COLORS = [['var(--critical)', '심각·오류(빨강)'], ['var(--warning)', '경고(주황)'], ['var(--accent)', '강조(무채색)']];   // var(--serious)는 심각과 같은 색 — 저장된 것만 그대로
 
 // ---- 서버와 같은 규칙 (routers/dashboards.py — NUMBER_RANGES·REFRESH_MAX·RELATIVE_RE·UNIT_SEC·RELATIVE_MAX_SEC·COLOR_RE·MAX_TITLE)
 export const NUMBER_RANGES = { w: [1, 12], limit: [1, 1000], buckets: [4, 400], height: [60, 2000] };

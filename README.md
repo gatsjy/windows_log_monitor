@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9.5-5e6ad2" alt="버전 0.9.5"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5e6ad2" alt="MIT 라이선스"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9.5-0a74dc" alt="버전 0.9.5"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0a74dc" alt="MIT 라이선스"></a>
   <img src="https://img.shields.io/badge/PostgreSQL-17-4f6d9e" alt="PostgreSQL 17">
   <img src="https://img.shields.io/badge/Fluent%20Bit-4.0-4f6d9e" alt="Fluent Bit 4.0">
 </p>
@@ -26,7 +26,7 @@
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/events-dark.webp">
-  <img src="docs/images/events-light.webp" width="100%" alt="이벤트 검색 화면. 왼쪽은 메뉴, 가운데는 로그 목록과 시간대별 오류 막대, 오른쪽은 고른 로그의 상세">
+  <img src="docs/images/events-light.webp" width="100%" alt="이벤트 검색 화면. 왼쪽은 PC와 로그 종류, 가운데는 로그 목록과 시간대별 오류 막대, 오른쪽은 고른 로그의 상세">
 </picture></p>
 
 <p align="center"><sub>이벤트 검색 화면입니다. 이 문서의 PC 이름, 계정, IP는 모두 예시입니다.</sub></p>
@@ -57,7 +57,7 @@ IP 하나로 검색하면 Windows 로그온, IIS 요청, SQL Server 로그인, S
 
 ### IIS와 SQL Server
 
-왼쪽 메뉴에서 IIS나 SQL Server를 누르면 그 로그만 열립니다. 서버 오류, 인증·차단, 로그인 실패, 백업 실패는 단추로 고릅니다.
+이벤트 검색 왼쪽에서 IIS나 SQL Server를 누르면 그 로그만 열립니다. 서버 오류, 인증·차단, 로그인 실패, 백업 실패는 단추로 고릅니다.
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/iis-dark.webp">
@@ -94,7 +94,7 @@ IP 하나로 검색하면 Windows 로그온, IIS 요청, SQL Server 로그인, S
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/rule-dark.webp">
-  <img src="docs/images/rule-light.webp" width="100%" alt="규칙 편집 화면. 규칙 문장, 우리말 요약, 최근 24시간 예상 알림 8회">
+  <img src="docs/images/rule-light.webp" width="100%" alt="규칙 편집 화면. 규칙 문장, 우리말 요약, 최근 24시간 예상 알림 12회">
 </picture></p>
 
 ### 대시보드
@@ -190,7 +190,7 @@ docker compose -f docker-compose.yml --profile syslog up -d --build
 
 ## 에이전트 설치
 
-화면 왼쪽 메뉴 **에이전트 설치**에서 zip을 받습니다. 서버 주소와 수집 키가 들어 있으니 설치한 뒤에는 지웁니다.
+화면 위쪽 메뉴 **수집 > 에이전트 설치**에서 zip을 받습니다. 서버 주소와 수집 키가 들어 있으니 설치한 뒤에는 지웁니다.
 
 | 대상 | 설치 |
 |---|---|

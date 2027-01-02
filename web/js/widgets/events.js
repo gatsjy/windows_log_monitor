@@ -18,7 +18,7 @@ export default {
     const limit = cfg.limit || 10;
     const data = await api.get('/api/events', { ...ctx.query(cfg), limit });
     body._live = { limit, items: data.items };
-    ctx.side(body, html`<button type="button" class="card-link" data-more>검색에서 보기${icon('right')}</button>`)
+    ctx.side(body, html`<button type="button" class="card-link" data-more>이벤트 검색에서 보기${icon('right')}</button>`)
       ?.querySelector('[data-more]').addEventListener('click', () => ctx.drill(cfg.query || {}));
     draw(body, body._live);
   },

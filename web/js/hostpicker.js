@@ -48,6 +48,12 @@ export function forgetHosts() {
 export const statusOf = (host) => hosts.find((h) => h.host === host)?.status ?? 'offline';
 export const statusDot = (status) => html`<span class="status ${status}" title="${STATUS[status] ?? status}"><span class="dot"></span></span>`;
 
+/** 켜져 있는 PC 는 말하지 않는다 — 지연·오프라인만 글자로. 목록이 아직 안 왔거나 모르는 이름이면 빈 글 */
+export function hostTrouble(host) {
+  const status = hosts.find((h) => h.host === host)?.status;
+  return status === 'stale' || status === 'offline' ? html`<span class="host-trouble ${status}">${STATUS[status]}</span>` : '';
+}
+
 /** 지금 검색 문장의 PC 조건. picked: 고른 PC([] = 없음, null = 조건끼리 겹치지 않음), excluded: 제외한 PC(-host:) */
 export function hostScope() {
   try {
@@ -132,7 +138,7 @@ export function openHostPicker(anchor, { align = 'start', onClosed = null } = {}
       const h = known.get(name);
       const on = draft.has(name);
       return html`<button type="button" class="pop-item host-opt${on ? ' on' : ''}" role="option" id="host-opt-${i}" tabindex="-1" aria-selected="${on}" data-host="${name}">
-        <span class="cbx">${icon('check')}</span>${statusDot(h?.status ?? 'offline')}<span class="hp-name">${name}</span>${
+        <span class="cbx">${icon('check')}</span><span class="hp-name">${name}</span>${hostTrouble(name)}${
         h?.errors ? html`<span class="host-err num" title="최근 24시간 심각·오류">${fmtNum(h.errors)}</span>` : ''}</button>`;
     })}
       ${found.length ? '' : html`<p class="muted pop-empty">${loadedAt ? '일치하는 PC가 없습니다.' : failed ? 'PC 목록을 불러오지 못했습니다.' : 'PC 목록을 불러오는 중입니다.'}</p>`}
