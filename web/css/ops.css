@@ -245,10 +245,13 @@
 .life small { color: var(--muted); font-size: var(--fs-sm); }
 
 /* ------------------------------------------------------------------ 로그인 */
-/* 가운데 한 줄: 이름 · 단계 · 양식 · 접속한 서버와 연결 방식. 할 일이 하나라 다른 것을 두지 않는다 */
+/* 왼쪽 = 흐르는 로그 줄 그림과 큰 제목, 오른쪽 = 이름 · 단계 · 양식 · 접속한 서버와 연결 방식. 1000px 미만에서는 오른쪽만 가운데에 */
+body.auth-open { overflow: hidden; }   /* 뒤에 숨은 화면의 스크롤 막대가 양식의 것과 나란히 보이지 않게 */
 body.auth-open .app { visibility: hidden; }
-.auth-screen { --ctl: 46px; position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; padding: clamp(32px, 13vh, 132px) 24px 28px; overflow: auto; background: var(--surface); }
-.auth-screen > * { flex: none; }
+.auth-screen { --ctl: 46px; position: fixed; inset: 0; z-index: 200; display: grid; background: var(--surface); }
+.auth-hero { display: none; }
+.auth-pane { display: flex; flex-direction: column; align-items: center; min-height: 0; padding: clamp(32px, 13vh, 132px) 24px 28px; overflow: auto; }
+.auth-pane > * { flex: none; }
 .auth-rail { display: contents; }
 .auth-rail .wordmark { order: 1; margin: 0 0 22px; font-size: var(--fs-xl); }
 .auth-path { order: 2; list-style: none; counter-reset: step; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin: 0 0 14px; padding: 0; color: var(--muted); font-size: var(--fs-sm); }
@@ -264,6 +267,29 @@ body.auth-open .app { visibility: hidden; }
 .auth-foot { order: 5; margin-top: auto; padding-top: 24px; max-width: 60ch; color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; text-align: center; word-break: keep-all; overflow-wrap: anywhere; }
 .auth-foot b { color: var(--ink); font-weight: 500; }
 .auth-body > * { min-width: 0; }
+@media (min-width: 1000px) {
+  .auth-screen { grid-template-columns: minmax(0, 1.25fr) minmax(460px, 1fr); }
+  .auth-hero { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; padding: 36px 48px 44px; overflow: hidden; border-right: 1px solid var(--border); background: var(--hero); }
+  .auth-hero > :not(.auth-lines) { position: relative; }
+  .auth-hero .wordmark { margin: 0; }
+  .auth-lead { margin: 0; max-width: 11em; font-size: var(--fs-hero); font-weight: 700; letter-spacing: -0.045em; line-height: 1.1; word-break: keep-all; }
+  .auth-lead-sub { margin: 18px 0 0; color: var(--ink-2); font-size: var(--fs-md); line-height: 1.65; word-break: keep-all; }
+  /* --u = 그림의 1칸. 화면이 넓어지면 줄도 함께 커져 오른쪽이 비지 않는다 */
+  .auth-lines { --u: clamp(1px, 0.07vw, 2px); position: absolute; inset: 0 0 0 34%; display: flex; flex-direction: column; justify-content: center; gap: calc(15 * var(--u)); opacity: 0.85; transform: rotate(-9deg) scale(1.12); mask-image: linear-gradient(100deg, transparent 4%, #000 60%); }
+  .auth-lines i { display: flex; align-items: center; gap: calc(12 * var(--u)); height: calc(9 * var(--u)); animation: auth-drift 9s ease-in-out infinite alternate; }
+  .auth-lines i:nth-child(even) { animation-duration: 12s; animation-direction: alternate-reverse; }
+  .auth-lines i::before { content: ""; flex: none; width: calc(9 * var(--u)); height: 100%; border-radius: var(--radius-xs); background: var(--c, var(--surface-3)); }
+  .auth-lines b { flex: none; width: calc(var(--w, 100) * var(--u)); height: calc(7 * var(--u)); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--c, var(--ink)) 24%, var(--surface)); }
+  .auth-pane { padding: 40px 48px 28px; }
+  .auth-pane::before, .auth-pane::after { content: ""; flex: 1 0 0; }
+  .auth-pane::after { order: 5; }
+  .auth-rail .wordmark { display: none; }
+  .auth-path, .auth-host { width: min(400px, 100%); justify-content: flex-start; }
+  .auth-title { text-align: left; font-size: var(--fs-xl); }
+  .auth-foot { order: 6; margin-top: 0; width: min(400px, 100%); text-align: left; }
+}
+@media (min-width: 1000px) and (max-height: 760px) { .auth-lines { bottom: 36%; opacity: 0.6; } }   /* 낮은 창: 줄이 큰 제목 뒤로 지나가지 않게 */
+@keyframes auth-drift { from { transform: translateX(-14px); } to { transform: translateX(14px); } }
 .auth-text { margin: 0; color: var(--ink-2); }
 .auth-text b { color: var(--ink); font-weight: 600; }
 /* 이름 위, 칸 아래로 쌓는 양식 */
