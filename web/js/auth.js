@@ -32,14 +32,26 @@ let opener = null;   // 앱 안에서 연 화면(비밀번호 변경·2단계 �
 
 let passed = [];   // 앱이 열릴 때까지 이번에 마친 단계 (비밀번호 확인 → 인증 코드 …). 로그인 화면으로 돌아오면 비운다
 
-/** 가운데 한 줄: 제품 이름 · 단계 · 화면 이름과 양식 · 접속한 서버와 연결 방식 · 안내.
- *  @param {{title: string, now?: string, next?: string[], foot?: unknown}} page now·next = 지금 단계와 남은 단계 (하나뿐이면 보이지 않는다), foot = 사이드바 맨 아래 */
+// 왼쪽 그림의 흐르는 줄: [색, 너비…]. 로그 목록을 본뜬 장식이라 글자를 넣지 않고 화면 읽기에서도 뺀다
+const LINES = [['', 46, 120, 260], ['', 60, 90, 340], ['var(--lvl-3)', 46, 150, 210], ['', 52, 110, 300], ['', 46, 70, 380], ['var(--lvl-2)', 60, 130, 290],
+  ['', 46, 100, 240], ['', 52, 160, 320], ['var(--select)', 46, 90, 360], ['', 60, 120, 200], ['var(--lvl-2)', 46, 80, 330], ['', 52, 140, 270],
+  ['', 46, 110, 350], ['var(--lvl-3)', 60, 90, 230], ['', 46, 130, 310], ['var(--select)', 52, 100, 280], ['', 46, 150, 340], ['', 60, 80, 250]];
+
+/** 왼쪽 = 그림과 큰 제목(좁은 화면에서는 없음), 오른쪽 = 단계 · 화면 이름과 양식 · 접속한 서버와 연결 방식 · 안내.
+ *  @param {{title: string, now?: string, next?: string[], foot?: unknown}} page now·next = 지금 단계와 남은 단계 (하나뿐이면 보이지 않는다), foot = 양식 쪽 맨 아래 */
 function shell({ title, now = title, next = [], foot = who() }, content) {
   const tls = location.protocol === 'https:';
   if (!document.body.classList.contains('auth-open') && document.activeElement?.closest('.app')) opener = document.activeElement;
   document.body.classList.add('auth-open');
   const steps = [...passed, now, ...next];
   root().innerHTML = html`<div class="auth-screen">
+    <div class="auth-hero">
+      <div class="auth-lines" aria-hidden="true">${LINES.map(([color, ...widths]) => html`<i style="${color ? `--c:${color}` : ''}">${widths.map((w) => html`<b style="--w:${w}"></b>`)}</i>`)}</div>
+      <div class="wordmark">Log Monitor</div>
+      <div><p class="auth-lead">서버·PC 로그 통합 모니터링</p>
+        <p class="auth-lead-sub">Windows 이벤트, IIS, SQL Server, Linux, 네트워크 장비 로그의 수집·검색·알림</p></div>
+    </div>
+    <div class="auth-pane">
     <header class="auth-rail">
       <div class="wordmark">Log Monitor</div>
       <div class="auth-host"><span class="mono">${location.host}</span>
@@ -47,7 +59,7 @@ function shell({ title, now = title, next = [], foot = who() }, content) {
       ${steps.length > 1 ? html`<ol class="auth-path" aria-label="로그인 단계">${steps.map((label, i) => html`<li ${i === passed.length ? html`class="now" aria-current="step"` : ''}>${label}</li>`)}</ol>` : ''}
     </header>
     <main class="auth-main"><h1 class="auth-title">${title}</h1><div class="auth-body">${content}</div></main>
-    ${foot ? html`<footer class="auth-foot">${foot}</footer>` : ''}</div>`;
+    ${foot ? html`<footer class="auth-foot">${foot}</footer>` : ''}</div></div>`;
   root().querySelector('[autofocus]')?.focus();   // autofocus 속성은 문서마다 처음 한 번만 듣는다
 }
 
